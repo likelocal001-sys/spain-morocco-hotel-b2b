@@ -127,6 +127,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
     saveHotel({
       ...form,
       nameEs: form.nameEs.trim(),
+      address: form.address?.trim() || undefined,
+      phone: form.phone?.trim() || undefined,
       city: form.city.trim(),
       contacts,
       bank: cleanBank(form.bank),
@@ -230,6 +232,32 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   </button>
                 </p>
               )}
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <Label htmlFor="h-address">{t.hotelAddress}</Label>
+              <Input
+                id="h-address"
+                value={form.address ?? ''}
+                placeholder="Calle Mayor 1, 28013 Madrid"
+                autoComplete="off"
+                onChange={(e) => set('address', e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <Label htmlFor="h-phone">{t.hotelPhone}</Label>
+              <Input
+                id="h-phone"
+                type="tel"
+                inputMode="tel"
+                value={form.phone ?? ''}
+                placeholder="+34 910 00 00 00"
+                autoComplete="off"
+                aria-describedby="h-phone-hint"
+                onChange={(e) => set('phone', e.target.value)}
+              />
+              <p id="h-phone-hint" className="text-xs text-muted-foreground">
+                {t.hotelContactHint}
+              </p>
             </div>
             {form.location && <HotelMapEmbed hotel={form} className="sm:col-span-2" />}
             <div className="flex flex-col gap-1.5">

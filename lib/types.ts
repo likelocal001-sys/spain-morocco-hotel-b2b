@@ -130,6 +130,10 @@ export interface Hotel {
   id: string
   nameEs: string
   location?: HotelLocation
+  /** Street address shown on the voucher. */
+  address?: string
+  /** Front-desk phone shown on the voucher (not the sales contact). */
+  phone?: string
   city: City
   stars: number
   contacts: HotelContact[]

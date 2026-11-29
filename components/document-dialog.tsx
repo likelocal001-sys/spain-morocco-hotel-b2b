@@ -1,16 +1,19 @@
 'use client'
 
-import { Download, Printer } from 'lucide-react'
+import { Copy, Download, Printer } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
 import { formatDate, formatEUR, getStays, nightsBetween, stayPayments, toISODate, totalRooms } from '@/lib/format'
 import { printElement } from '@/lib/print'
+import { hasLocation, mapsLinkFor } from '@/lib/maps'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/brand-logo'
-import type { Reservation } from '@/lib/types'
+import type { Dict } from '@/lib/i18n'
+import type { Hotel, Lang, Reservation } from '@/lib/types'
 
 export type DocumentKind = 'voucher' | 'payment'
 
@@ -126,6 +129,45 @@ function HotelPaymentList({ reservation }: { reservation: Reservation }) {
   )
 }
 
+/** The whole itinerary as plain text, ready to paste into a message or email. */
+function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
+  const lines = [`[${reservation.id}] ${reservation.groupName}`, t.itinerary, '']
+  getStays(reservation).forEach((stay, index) => {
+    const hotel = hotelById(stay.hotelId)
+    const name = hotel ? `${hotel.nameEs} (${hotel.stars}★)` : `${t.unassigned} (${stay.stars}★)`
+    lines.push(`${index + 1}. ${cityLabel(stay.city, lang)} · ${name}`)
+    lines.push(
+      `   ${formatDate(stay.checkIn, lang)} – ${formatDate(stay.checkOut, lang)} (${nightsBetween(stay.checkIn, stay.checkOut)}${t.nightsUnit})`,
+    )
+    if (hotel?.address) lines.push(`   ${t.addressShort}: ${hotel.address}`)
+    if (hotel?.phone) lines.push(`   ${t.phoneShort}: ${hotel.phone}`)
+    if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
+    const requests = stayRequestLabels(stay, lang)
+    if (requests.length) lines.push(`   ${t.requests}: ${requests.join(', ')}`)
+    lines.push('')
+  })
+  return lines.join('\n').trim()
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Older in-app browsers: fall back to a hidden textarea.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  }
+}
+
 export function DocumentDialog({
   reservation,
   kind,
@@ -174,6 +216,35 @@ export function DocumentDialog({
                           {nightsBetween(stay.checkIn, stay.checkOut)}
                           {t.nightsUnit})
                         </span>
+                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone) && (
+                          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                            {hotel.address && (
+                              <span className="block">
+                                {t.addressShort}:{' '}
+                                {hasLocation(hotel) ? (
+                                  <a
+                                    href={mapsLinkFor(hotel)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-foreground underline decoration-border underline-offset-2"
+                                  >
+                                    {hotel.address}
+                                  </a>
+                                ) : (
+                                  <span className="text-foreground">{hotel.address}</span>
+                                )}
+                              </span>
+                            )}
+                            {hotel.phone && (
+                              <span className="block">
+                                {t.phoneShort}:{' '}
+                                <a href={`tel:${hotel.phone.replace(/[^+\d]/g, '')}`} className="font-mono text-foreground">
+                                  {hotel.phone}
+                                </a>
+                              </span>
+                            )}
+                          </span>
+                        )}
                         {stayRequests.length > 0 && (
                           <span className="mt-1 block rounded bg-warning/15 px-2 py-1 text-xs font-normal">
                             <span className="font-semibold">{t.requests}: </span>
@@ -206,6 +277,19 @@ export function DocumentDialog({
         </div>
 
         <div className="no-print flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {kind === 'voucher' && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const ok = await copyText(itineraryText(reservation, t, lang, hotelById))
+                if (ok) toast.success(t.itineraryCopied)
+                else toast.error(t.copyFailed)
+              }}
+            >
+              <Copy aria-hidden="true" />
+              {t.copyItinerary}
+            </Button>
+          )}
           {kind === 'voucher' && reservation.voucherFile && (
             <Button
               variant="outline"

@@ -5,7 +5,16 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
-import { formatDate, formatEUR, getStays, nightsBetween, stayPayments, toISODate, totalRooms } from '@/lib/format'
+import {
+  formatDate,
+  formatEUR,
+  getStays,
+  nightsBetween,
+  stayEstimateBreakdown,
+  stayPayments,
+  toISODate,
+  totalRooms,
+} from '@/lib/format'
 import { printElement } from '@/lib/print'
 import { hasLocation, mapsLinkFor } from '@/lib/maps'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
@@ -13,7 +22,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/brand-logo'
 import type { Dict } from '@/lib/i18n'
-import type { Hotel, Lang, Reservation } from '@/lib/types'
+import type { Hotel, Lang, Reservation, RoomType, Stay } from '@/lib/types'
 
 export type DocumentKind = 'voucher' | 'payment'
 
@@ -129,6 +138,18 @@ function HotelPaymentList({ reservation }: { reservation: Reservation }) {
   )
 }
 
+const ROOM_LABEL: Record<RoomType, string> = { single: 'Single', twin: 'Twin', triple: 'Triple' }
+
+/** Rooms booked at one hotel with the negotiated rate per room-night, and what the stay costs in total. */
+function stayRoomSummary(reservation: Reservation, stay: Stay, t: Dict, lang: Lang) {
+  const breakdown = stayEstimateBreakdown(reservation, stay)
+  const lines = breakdown.lines.map(
+    (l) => `${ROOM_LABEL[l.type]} ${l.rooms} × ${l.rate != null ? `${formatEUR(l.rate, lang)}${t.perNight}` : t.rateTbd}`,
+  )
+  const amount = stayPayments(reservation).find((p) => p.stay.id === stay.id)?.amount
+  return { lines, nights: breakdown.nights, total: amount || undefined }
+}
+
 /** The whole itinerary as plain text, ready to paste into a message or email. */
 function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
   const lines = [`[${reservation.id}] ${reservation.groupName}`, t.itinerary, '']
@@ -142,6 +163,9 @@ function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById:
     if (hotel?.address) lines.push(`   ${t.addressShort}: ${hotel.address}`)
     if (hotel?.phone) lines.push(`   ${t.phoneShort}: ${hotel.phone}`)
     if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
+    const rooms = stayRoomSummary(reservation, stay, t, lang)
+    if (rooms.lines.length) lines.push(`   ${t.roomRates}: ${rooms.lines.join(', ')}`)
+    if (rooms.total) lines.push(`   ${t.hotelTotal}: ${formatEUR(rooms.total, lang)} (${rooms.nights}${t.nightsUnit})`)
     const requests = stayRequestLabels(stay, lang)
     if (requests.length) lines.push(`   ${t.requests}: ${requests.join(', ')}`)
     lines.push('')
@@ -245,6 +269,31 @@ export function DocumentDialog({
                             )}
                           </span>
                         )}
+                        {kind === 'voucher' &&
+                          (() => {
+                            const rooms = stayRoomSummary(reservation, stay, t, lang)
+                            if (!rooms.lines.length) return null
+                            return (
+                              <span className="mt-1 block rounded border border-dashed px-2 py-1 text-xs font-normal">
+                                <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+                                  {rooms.lines.map((line) => (
+                                    <span key={line} className="font-mono">
+                                      {line}
+                                    </span>
+                                  ))}
+                                </span>
+                                {rooms.total != null && (
+                                  <span className="mt-0.5 flex justify-between border-t border-dashed pt-0.5">
+                                    <span className="text-muted-foreground">
+                                      {t.hotelTotal} ({rooms.nights}
+                                      {t.nightsUnit})
+                                    </span>
+                                    <span className="font-mono font-bold">{formatEUR(rooms.total, lang)}</span>
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          })()}
                         {stayRequests.length > 0 && (
                           <span className="mt-1 block rounded bg-warning/15 px-2 py-1 text-xs font-normal">
                             <span className="font-semibold">{t.requests}: </span>
@@ -266,6 +315,16 @@ export function DocumentDialog({
               value={`Single ${single} · Twin ${twin} · Triple ${triple} = ${totalRooms(reservation.rooms)}${t.roomsUnit}`}
             />
             <DocRow label={t.board} value={reservation.breakfast ? t.boardBB : t.boardRO} />
+            {kind === 'voucher' &&
+              (() => {
+                const total = stayPayments(reservation).reduce((sum, p) => sum + (p.amount ?? 0), 0)
+                return total > 0 ? (
+                  <DocRow
+                    label={t.totalAmount}
+                    value={<span className="font-mono text-base font-bold text-primary">{formatEUR(total, lang)}</span>}
+                  />
+                ) : null
+              })()}
             {kind === 'voucher' && reservation.requests?.trim() && (
               <DocRow label={t.commonRequests} value={reservation.requests} />
             )}

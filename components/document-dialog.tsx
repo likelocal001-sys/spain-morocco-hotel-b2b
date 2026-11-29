@@ -17,6 +17,7 @@ import {
 } from '@/lib/format'
 import { printElement } from '@/lib/print'
 import { hasLocation, mapsLinkFor } from '@/lib/maps'
+import { conditionStatus, describeCondition, openConditions } from '@/lib/conditions'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -53,7 +54,7 @@ export function DocHeader({ title, subtitle }: { title: string; subtitle: string
   )
 }
 
-export function PrintButton({ title }: { title?: string }) {
+export function PrintButton({ title, disabled }: { title?: string; disabled?: boolean }) {
   const { t } = useApp()
   const handlePrint = (event: React.MouseEvent<HTMLButtonElement>) => {
     const scope = event.currentTarget.closest('[data-slot="dialog-content"], [role="dialog"]') ?? document
@@ -62,7 +63,7 @@ export function PrintButton({ title }: { title?: string }) {
     else window.print()
   }
   return (
-    <Button onClick={handlePrint} className="no-print">
+    <Button onClick={handlePrint} className="no-print" disabled={disabled}>
       <Printer aria-hidden="true" />
       {t.print}
     </Button>
@@ -150,6 +151,20 @@ function stayRoomSummary(reservation: Reservation, stay: Stay, t: Dict, lang: La
   return { lines, nights: breakdown.nights, total: amount || undefined }
 }
 
+/** Each special condition with the stay that fulfils it once the team has verified it. */
+function conditionLines(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
+  return (reservation.specialConditions ?? []).map((c) => {
+    const status = conditionStatus(reservation, c, hotelById)
+    const where =
+      status.state === 'verified'
+        ? status.assigned
+            .map((s) => `${cityLabel(s.city, lang)} · ${hotelById(s.hotelId)?.nameEs ?? ''}`)
+            .join(', ')
+        : undefined
+    return { id: c.id, text: describeCondition(c, t, lang), where, verified: status.state === 'verified' }
+  })
+}
+
 /** The whole itinerary as plain text, ready to paste into a message or email. */
 function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
   const lines = [`[${reservation.id}] ${reservation.groupName}`, t.itinerary, '']
@@ -170,6 +185,13 @@ function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById:
     if (requests.length) lines.push(`   ${t.requests}: ${requests.join(', ')}`)
     lines.push('')
   })
+  const conditions = conditionLines(reservation, t, lang, hotelById)
+  if (conditions.length) {
+    lines.push(t.specialConditions)
+    conditions.forEach((c, i) =>
+      lines.push(`${i + 1}. ${c.text}${c.verified ? ` → ${c.where} ✓` : ` (${t.condPending})`}`),
+    )
+  }
   return lines.join('\n').trim()
 }
 
@@ -201,9 +223,12 @@ export function DocumentDialog({
   kind: DocumentKind
   onOpenChange: (open: boolean) => void
 }) {
-  const { t, lang, hotelById, agencyName } = useApp()
+  const { t, lang, hotelById, agencyName, role } = useApp()
   const download = useAttachmentDownload()
   if (!reservation) return null
+  const conditions = conditionLines(reservation, t, lang, hotelById)
+  // Staff cannot hand out a voucher while a special condition is still unverified.
+  const voucherLocked = kind === 'voucher' && role !== 'client' && openConditions(reservation, hotelById).length > 0
   const stays = getStays(reservation)
   const nights = stays.reduce((sum, s) => sum + nightsBetween(s.checkIn, s.checkOut), 0)
   const { single, twin, triple } = reservation.rooms
@@ -315,6 +340,24 @@ export function DocumentDialog({
               value={`Single ${single} · Twin ${twin} · Triple ${triple} = ${totalRooms(reservation.rooms)}${t.roomsUnit}`}
             />
             <DocRow label={t.board} value={reservation.breakfast ? t.boardBB : t.boardRO} />
+            {kind === 'voucher' && conditions.length > 0 && (
+              <DocRow
+                label={t.specialConditions}
+                value={
+                  <ol className="flex flex-col gap-1">
+                    {conditions.map((c, i) => (
+                      <li key={c.id} className="rounded border border-primary/40 px-2 py-1">
+                        <span className="font-mono text-muted-foreground">{i + 1}. </span>
+                        {c.text}
+                        <span className={cn('block text-xs', c.verified ? 'font-semibold' : 'text-muted-foreground')}>
+                          {c.verified ? `→ ${c.where} ✓` : t.condPending}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                }
+              />
+            )}
             {kind === 'voucher' &&
               (() => {
                 const total = stayPayments(reservation).reduce((sum, p) => sum + (p.amount ?? 0), 0)
@@ -335,10 +378,16 @@ export function DocumentDialog({
           </p>
         </div>
 
+        {voucherLocked && (
+          <p role="alert" className="no-print rounded-md bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
+            {t.voucherConditionsOpen}
+          </p>
+        )}
         <div className="no-print flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           {kind === 'voucher' && (
             <Button
               variant="outline"
+              disabled={voucherLocked}
               onClick={async () => {
                 const ok = await copyText(itineraryText(reservation, t, lang, hotelById))
                 if (ok) toast.success(t.itineraryCopied)
@@ -358,7 +407,7 @@ export function DocumentDialog({
               {t.originalVoucher}
             </Button>
           )}
-          <PrintButton />
+          <PrintButton disabled={voucherLocked} />
         </div>
       </DialogContent>
     </Dialog>

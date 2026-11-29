@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { Bus, Mail, Pencil, Phone, Plus } from 'lucide-react'
 import { HotelMapButton } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatEUR } from '@/lib/format'
@@ -19,6 +21,7 @@ export function HotelsTab() {
   const { t, lang, hotels } = useApp()
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
+  const [onlyParador, setOnlyParador] = useState(false)
   const [editing, setEditing] = useState<Hotel | 'new' | null>(null)
 
   const filterCities = [...new Set<string>([...CITIES, ...hotels.map((h) => h.city)])].sort((a, b) =>
@@ -33,6 +36,7 @@ export function HotelsTab() {
     const q = query.trim().toLowerCase()
     return (
       (city === 'all' || h.city === city) &&
+      (!onlyParador || h.parador) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
   })
@@ -63,6 +67,10 @@ export function HotelsTab() {
             ))}
           </SelectContent>
         </Select>
+        <Label className="flex w-fit items-center gap-2 text-xs font-normal">
+          <Checkbox checked={onlyParador} onCheckedChange={(on) => setOnlyParador(Boolean(on))} />
+          {t.onlyParador}
+        </Label>
         <span className="text-xs text-muted-foreground sm:ml-auto">
           {rows.length}
           {t.hotelCount}
@@ -92,7 +100,14 @@ export function HotelsTab() {
           {rows.map((h) => (
             <TableRow key={h.id}>
               <TableCell className="pl-4">
-                <p className="text-sm font-medium">{h.nameEs}</p>
+                <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                  {h.nameEs}
+                  {h.parador && (
+                    <span className="rounded-sm bg-brand/15 px-1.5 py-px text-[10px] font-semibold text-brand">
+                      {t.paradorLabel}
+                    </span>
+                  )}
+                </p>
                 {hasLocation(h) ? (
                   <HotelMapButton hotel={h} />
                 ) : (

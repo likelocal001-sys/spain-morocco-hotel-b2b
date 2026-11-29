@@ -12,7 +12,7 @@ export const settlementKey = (agencyId: string, month: string) => `${agencyId}:$
 
 export type NewReservationInput = Omit<
   Reservation,
-  'id' | 'status' | 'paid' | 'createdAt' | 'agencyId' | 'revisions' | 'negotiation' | 'groupChecks'
+  'id' | 'status' | 'paid' | 'createdAt' | 'agencyId' | 'revisions' | 'negotiation' | 'groupChecks' | 'conditionChecks'
 >
 
 export interface Profile {

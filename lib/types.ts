@@ -60,6 +60,32 @@ export interface Stay {
   requestNote?: string
 }
 
+/** Must-keep requests that apply to some nights of the trip, not to a particular stay. */
+export type SpecialConditionKind = 'fiveStar' | 'parador' | 'specificHotel' | 'other'
+
+export interface SpecialCondition {
+  id: string
+  kind: SpecialConditionKind
+  /** How many nights of the trip the condition covers. */
+  nights: number
+  /** Cities where it may be fulfilled. Empty means any city on the itinerary. */
+  cities: string[]
+  /** Hotel name for `specificHotel`, the request itself for `other`, optional detail otherwise. */
+  note?: string
+}
+
+/** Operations team's handling of one special condition. */
+export interface ConditionCheck {
+  /** Fingerprint of the condition when it was handled; a client edit invalidates the check. */
+  sig: string
+  /** Stays the team assigned to fulfil the condition. */
+  stayIds: string[]
+  verifiedAt?: string
+  verifiedBy?: string
+  /** Hotel per stay at verification time; changing a hotel afterwards undoes the verification. */
+  verifiedHotels?: Record<string, string>
+}
+
 export interface Reservation {
   id: string
   agencyId: string
@@ -84,6 +110,8 @@ export interface Reservation {
   negotiation?: Record<string, StayNegotiation>
   groupChecks?: GroupCheck[]
   revisions?: Revision[]
+  specialConditions?: SpecialCondition[]
+  conditionChecks?: Record<string, ConditionCheck>
 }
 
 export interface BookingSnapshot {
@@ -93,6 +121,7 @@ export interface BookingSnapshot {
   breakfast: boolean
   roomingList?: AttachedFile
   requests: string
+  specialConditions?: SpecialCondition[]
 }
 
 export interface Revision {
@@ -140,6 +169,8 @@ export interface Hotel {
   feeRate: number
   rates?: Partial<Record<RoomType, number>>
   busParking: boolean
+  /** Parador de Turismo — tracked separately because agencies ask for parador nights. */
+  parador?: boolean
   notes: string
   bank?: HotelBank
   paymentDaysBefore?: number

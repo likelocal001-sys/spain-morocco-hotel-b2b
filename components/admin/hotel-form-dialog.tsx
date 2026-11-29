@@ -344,6 +344,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               <Checkbox checked={form.busParking} onCheckedChange={(checked) => set('busParking', checked)} />
               {t.busParking} — {t.available}
             </Label>
+            <Label className="flex items-center gap-2 rounded-md border border-brand/40 bg-brand/5 px-3 py-2 font-medium sm:col-span-2">
+              <Checkbox checked={Boolean(form.parador)} onCheckedChange={(checked) => set('parador', Boolean(checked))} />
+              {t.paradorCheck}
+            </Label>
           </div>
 
           <fieldset className="flex flex-col gap-2 rounded-lg border p-3">

@@ -10,11 +10,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { StayEditor, createStayDraft, type StayDraft } from '@/components/client/stay-editor'
+import { SpecialConditionsEditor } from '@/components/client/special-conditions-editor'
+import { NOTE_REQUIRED, describeCondition } from '@/lib/conditions'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { addDays, formatFileSize, getStays, nightsBetween } from '@/lib/format'
 import { CITIES } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
-import type { AttachedFile, Reservation, RoomCounts, Stay } from '@/lib/types'
+import type { AttachedFile, Reservation, RoomCounts, SpecialCondition, Stay } from '@/lib/types'
 
 const ROOM_TYPES: { key: keyof RoomCounts; label: string; pax: string }[] = [
   { key: 'single', label: 'Single', pax: '1 pax' },
@@ -95,6 +97,7 @@ function initialForm(reservation?: Reservation) {
       breakfast: reservation.breakfast,
       requests: reservation.requests ?? '',
       roomingList: reservation.roomingList as AttachedFile | undefined,
+      specialConditions: (reservation.specialConditions ?? []) as SpecialCondition[],
     }
   }
   return {
@@ -104,6 +107,7 @@ function initialForm(reservation?: Reservation) {
     breakfast: true,
     requests: '',
     roomingList: undefined as AttachedFile | undefined,
+    specialConditions: [] as SpecialCondition[],
   }
 }
 
@@ -118,7 +122,7 @@ export function NewBookingDialog({
   onOpenChange: (open: boolean) => void
   reservation?: Reservation
 }) {
-  const { t, addReservation, editReservation } = useApp()
+  const { t, lang, addReservation, editReservation } = useApp()
   const isEdit = Boolean(reservation)
   const [form, setForm] = useState<FormState>(() => initialForm(reservation))
   const [error, setError] = useState<string | null>(null)
@@ -157,6 +161,16 @@ export function NewBookingDialog({
     if (form.stays.some((s) => nightsBetween(s.checkIn, s.checkOut) <= 0)) return setError(t.errDates)
     if (form.stays.some((s, i) => i > 0 && s.checkIn < form.stays[i - 1].checkOut)) return setError(t.errStayOrder)
     if (total <= 0) return setError(t.errRooms)
+    const itineraryCities = new Set(form.stays.map((s) => s.city.trim()))
+    const specialConditions: SpecialCondition[] = form.specialConditions.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      nights: c.nights,
+      cities: c.cities.filter((city) => itineraryCities.has(city)),
+      ...(c.note?.trim() ? { note: c.note.trim() } : {}),
+    }))
+    if (specialConditions.some((c) => NOTE_REQUIRED.includes(c.kind) && !c.note)) return setError(t.errConditionNote)
+    if (specialConditions.some((c) => c.nights > nights)) return setError(t.errConditionNights)
 
     const stays: Stay[] = form.stays.map((s) => ({
       id: s.id,
@@ -183,6 +197,7 @@ export function NewBookingDialog({
       roomingList: form.roomingList,
       requestTags: allRequestTags,
       requests: form.requests.trim(),
+      specialConditions,
     }
 
     if (reservation) {
@@ -231,6 +246,13 @@ export function NewBookingDialog({
           </div>
 
           <StayEditor stays={form.stays} onChange={(stays) => update('stays', stays)} />
+
+          <SpecialConditionsEditor
+            conditions={form.specialConditions}
+            cities={[...new Set<string>(form.stays.map((s) => s.city.trim()).filter(Boolean))]}
+            maxNights={nights}
+            onChange={(conditions) => update('specialConditions', conditions)}
+          />
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">
@@ -316,6 +338,22 @@ export function NewBookingDialog({
               onChange={(e) => update('requests', e.target.value)}
             />
           </div>
+
+          {form.specialConditions.length > 0 && (
+            <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive/60 bg-destructive/[0.06] px-3 py-2.5">
+              <span className="text-xs font-semibold text-destructive">
+                {t.conditionSummary} {form.specialConditions.length}
+              </span>
+              <ol className="flex flex-col gap-0.5 text-sm font-medium">
+                {form.specialConditions.map((c, i) => (
+                  <li key={c.id}>
+                    <span className="mr-1.5 font-mono text-destructive">{i + 1}.</span>
+                    {describeCondition(c, t, lang)}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">

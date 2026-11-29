@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { formatShortDate, nightsBetween } from '@/lib/format'
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
+import { describeCondition } from '@/lib/conditions'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { BookingSnapshot, Lang, Reservation, Revision, Stay } from '@/lib/types'
@@ -153,6 +154,15 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
 
     if ((a.roomingList?.name ?? '') !== (b.roomingList?.name ?? '')) {
       out.push({ label: t.fieldRooming, before: [a.roomingList?.name ?? none], after: [b.roomingList?.name ?? none] })
+    }
+
+    const conds = (x: BookingSnapshot) => (x.specialConditions ?? []).map((c) => describeCondition(c, t, lang))
+    if (JSON.stringify(conds(a)) !== JSON.stringify(conds(b))) {
+      out.push({
+        label: t.specialConditions,
+        before: conds(a).length ? conds(a) : [none],
+        after: conds(b).length ? conds(b) : [none],
+      })
     }
 
     if (a.requests !== b.requests) {

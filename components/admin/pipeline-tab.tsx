@@ -25,6 +25,8 @@ import { cn } from '@/lib/utils'
 import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ConfirmAction } from './confirm-action'
 import { ConfirmDialog } from './confirm-dialog'
+import { ConditionsBadge } from './special-conditions-panel'
+import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
 import { PaymentStatusDialog } from './payment-status-dialog'
@@ -41,6 +43,7 @@ export function PipelineTab() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
   const [payingId, setPayingId] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [onlyOpenConds, setOnlyOpenConds] = useState(false)
 
   const byAgency = useMemo(
     () => reservations.filter((r) => agency === 'all' || r.agencyId === agency),
@@ -52,8 +55,12 @@ export function PipelineTab() {
     return c
   }, [byAgency])
 
+  const hasOpenConds = (r: Reservation) => r.status !== 'cancelled' && openConditions(r, hotelById).length > 0
+  const openCondCount = byAgency.filter(hasOpenConds).length
+
   const rows = byAgency
     .filter((r) => status === 'all' || r.status === status)
+    .filter((r) => !onlyOpenConds || hasOpenConds(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
@@ -102,6 +109,22 @@ export function PipelineTab() {
           </SelectContent>
         </Select>
         <StatusFilter value={status} onChange={setStatus} counts={counts} />
+        {(openCondCount > 0 || onlyOpenConds) && (
+          <button
+            type="button"
+            aria-pressed={onlyOpenConds}
+            onClick={() => setOnlyOpenConds((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:ml-auto',
+              onlyOpenConds
+                ? 'border-destructive bg-destructive text-white'
+                : 'border-destructive/50 text-destructive hover:bg-destructive/10',
+            )}
+          >
+            {t.conditionsOpen}
+            <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{openCondCount}</span>
+          </button>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -144,6 +167,7 @@ export function PipelineTab() {
                     >
                     {r.groupName}
                   </button>
+                  <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   {unseenRevisions(r).length > 0 && (
                     <button
                       type="button"
@@ -214,7 +238,16 @@ export function PipelineTab() {
                         </Button>
                       )}
                       {r.status === 'in_progress' &&
-                        (blockProgress(r).all ? (
+                        (blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.conditionsBlockHint}
+                            className="rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15"
+                          >
+                            {t.conditionsOpen} {openConditions(r, hotelById).length}
+                          </button>
+                        ) : blockProgress(r).all ? (
                           <Button size="xs" onClick={() => setConfirming(r)}>
                             <BadgeCheck aria-hidden="true" />
                             {t.finalComplete}

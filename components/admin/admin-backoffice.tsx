@@ -1,6 +1,8 @@
 'use client'
 
+import { useState } from 'react'
 import { AttendanceTab } from './attendance-tab'
+import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useApp } from '@/lib/store'
 import { BillingTab } from './billing-tab'
@@ -12,6 +14,14 @@ export function AdminBackoffice() {
   const { t, members, role } = useApp()
   const isManager = role === 'admin'
   const pendingCount = members.filter((m) => m.role === 'client' && !m.agencyId).length
+  const [tab, setTab] = useState('pipeline')
+  const [focus, setFocus] = useState<{ kind: UrgentFocus; nonce: number } | null>(null)
+  const urgent = useUrgentItems()
+  const open = (kind: UrgentFocus) => {
+    setTab('pipeline')
+    setFocus({ kind, nonce: Date.now() })
+  }
+  useUrgentWatcher(open)
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -19,10 +29,16 @@ export function AdminBackoffice() {
         <h1 className="mt-1 font-serif text-3xl font-bold text-balance">{t.adminTitle}</h1>
         <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.adminSubtitle}</p>
       </div>
-      <Tabs defaultValue="pipeline" className="gap-6">
+      <UrgentBanner onOpen={open} />
+      <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
           <TabsTrigger value="pipeline" className="flex-none px-0.5">
             {t.tabPipeline}
+            {urgent.total > 0 && (
+              <span className="animate-pulse rounded-sm bg-destructive px-1.5 font-mono text-[11px] font-bold text-white motion-reduce:animate-none">
+                {urgent.total}
+              </span>
+            )}
           </TabsTrigger>
           <TabsTrigger value="hotels" className="flex-none px-0.5">
             {t.tabHotels}
@@ -47,7 +63,7 @@ export function AdminBackoffice() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="pipeline">
-          <PipelineTab />
+          <PipelineTab focus={focus} />
         </TabsContent>
         <TabsContent value="hotels">
           <HotelsTab />

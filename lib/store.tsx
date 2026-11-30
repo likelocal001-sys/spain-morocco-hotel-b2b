@@ -180,7 +180,10 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     data: reservations = EMPTY_RESERVATIONS,
     mutate: mutateReservations,
     isLoading: reservationsLoading,
-  } = useSWR('reservations', fetchReservations)
+  } = useSWR('reservations', fetchReservations, {
+    // Operations poll so cancel requests and agency edits show up without a reload.
+    refreshInterval: role && role !== 'client' ? 30_000 : 0,
+  })
   const { data: settlements = EMPTY_SETTLEMENTS, mutate: mutateSettlements } = useSWR('settlements', fetchSettlements)
   const { data: members = EMPTY_MEMBERS, mutate: mutateMembers } = useSWR(isAdmin ? 'members' : null, fetchMembers)
 

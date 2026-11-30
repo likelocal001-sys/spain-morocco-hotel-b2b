@@ -91,6 +91,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
   const [items, setItems] = useState<ImportItem[]>([])
   const [fileName, setFileName] = useState('')
   const [failedSheets, setFailedSheets] = useState<string[]>([])
+  const [otherSheets, setOtherSheets] = useState(0)
   const [parsing, setParsing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editingKey, setEditingKey] = useState<string | null>(null)
@@ -141,11 +142,12 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     setError(null)
     setParsing(true)
     try {
-      const { orders, failed } = await parseOrderWorkbook(file)
+      const { orders, failed, otherSheets: others } = await parseOrderWorkbook(file)
       if (!orders.length) {
-        setError(t.importErrNothing)
+        setError(failed.length ? `${t.importErrNothing} (${t.importSheet} ${failed[0].sheet})` : t.importErrNothing)
         return
       }
+      setOtherSheets(others)
       setFileName(file.name)
       setFailedSheets(failed.map((f) => f.sheet))
       setItems(
@@ -245,17 +247,19 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                 <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
                 <span className="font-medium">{fileName}</span>
                 <span className="text-muted-foreground">
-                  · {items.length}
-                  {t.importCount}
+                  · {t.importSheet} {items[0]?.sheet}
                 </span>
               </p>
+              {otherSheets > 0 && (
+                <p className="text-xs text-muted-foreground">{t.importOtherSheets.replace('{n}', String(otherSheets))}</p>
+              )}
               {failedSheets.length > 0 && (
                 <p className="rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
                   {t.importSkippedSheets}: {failedSheets.join(', ')}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+              <div className={cn('flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2', items.length < 2 && 'hidden')}>
                 <span className="text-xs font-medium">{t.importBulkRooms}</span>
                 <RoomInputs rooms={bulkRooms} onChange={setBulkRooms} idPrefix="bulk" />
                 <Button

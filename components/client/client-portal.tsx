@@ -6,6 +6,7 @@ import { PaymentStatusDialog } from '@/components/admin/payment-status-dialog'
 import { DocumentDialog, type DocumentKind } from '@/components/document-dialog'
 import { StatCard } from '@/components/stat-card'
 import { StatusFilter } from '@/components/status-filter'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getDeadline } from '@/lib/format'
@@ -15,11 +16,13 @@ import { ClientReservationsTable } from './client-reservations-table'
 import { InvoiceDialog } from './invoice-dialog'
 import { NewBookingDialog } from './new-booking-dialog'
 import { ExcelImportDialog } from './excel-import-dialog'
+import { ClientCancelDialog } from './client-cancel-dialog'
 
 export function ClientPortal() {
-  const { t, reservations, currentAgencyId, agencyName } = useApp()
+  const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
   const [bookingOpen, setBookingOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -131,12 +134,18 @@ export function ClientPortal() {
           reservations={filtered}
           onOpenDocument={(reservation, kind) => setDoc({ reservation, kind })}
           onEdit={setEditing}
+          onCancel={setCancelling}
+          onWithdrawCancel={(r) => {
+            updateReservation(r.id, { cancelRequest: undefined })
+            toast(t.clientCancelWithdrawnToast, { description: r.id })
+          }}
           onOpenPayments={(reservation) => setPayingId(reservation.id)}
         />
       </section>
 
       <NewBookingDialog open={bookingOpen} onOpenChange={setBookingOpen} />
       <ExcelImportDialog open={importOpen} onOpenChange={setImportOpen} />
+      {cancelling && <ClientCancelDialog reservation={cancelling} onClose={() => setCancelling(null)} />}
       {editing && (
         <NewBookingDialog
           key={editing.id}

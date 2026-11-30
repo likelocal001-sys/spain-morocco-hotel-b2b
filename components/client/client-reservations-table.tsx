@@ -1,7 +1,7 @@
 'use client'
 
-import { CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Wallet, XCircle } from 'lucide-react'
-import { canAgencyCancel } from './client-cancel-dialog'
+import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Wallet, XCircle } from 'lucide-react'
+import { agencyCancelMode } from './client-cancel-dialog'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
@@ -17,12 +17,14 @@ export function ClientReservationsTable({
   onOpenDocument,
   onEdit,
   onCancel,
+  onWithdrawCancel,
   onOpenPayments,
 }: {
   reservations: Reservation[]
   onOpenDocument: (reservation: Reservation, kind: DocumentKind) => void
   onEdit: (reservation: Reservation) => void
   onCancel: (reservation: Reservation) => void
+  onWithdrawCancel: (reservation: Reservation) => void
   onOpenPayments: (reservation: Reservation) => void
 }) {
   const { t } = useApp()
@@ -61,6 +63,18 @@ export function ClientReservationsTable({
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
               <TableCell className="max-w-[240px] text-sm font-medium whitespace-normal">
                 {r.groupName}
+                {r.status !== 'cancelled' && r.cancelRequest?.status === 'open' && (
+                  <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                    <BellRing className="size-3" aria-hidden="true" />
+                    {t.clientCancelPending}
+                  </span>
+                )}
+                {r.status !== 'cancelled' && r.cancelRequest?.status === 'rejected' && (
+                  <span className="mt-1 flex w-fit flex-col rounded-sm bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                    <span className="font-semibold">{t.clientCancelRejected}</span>
+                    {r.cancelRequest.rejectReason && <span>{r.cancelRequest.rejectReason}</span>}
+                  </span>
+                )}
                 {unseenRevisions(r).length > 0 && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground">
                     <PencilLine className="size-3" aria-hidden="true" />
@@ -121,7 +135,7 @@ export function ClientReservationsTable({
                       </span>
                     </Button>
                   )}
-                  {canAgencyCancel(r) && (
+                  {agencyCancelMode(r) && (
                     <Button
                       variant="outline"
                       size="xs"
@@ -129,7 +143,13 @@ export function ClientReservationsTable({
                       onClick={() => onCancel(r)}
                     >
                       <XCircle aria-hidden="true" />
-                      {t.clientCancel}
+                      {agencyCancelMode(r) === 'request' ? t.clientCancelRequest : t.clientCancel}
+                    </Button>
+                  )}
+                  {r.status !== 'cancelled' && r.cancelRequest?.status === 'open' && (
+                    <Button variant="ghost" size="xs" onClick={() => onWithdrawCancel(r)}>
+                      <Undo2 aria-hidden="true" />
+                      {t.clientCancelWithdraw}
                     </Button>
                   )}
                   {r.roomingList && (

@@ -27,13 +27,13 @@ function stayDates(stay: Stay) {
   return `entrada ${formatDate(stay.checkIn, 'es')} – salida ${formatDate(stay.checkOut, 'es')} (${nights} noche${nights === 1 ? '' : 's'})`
 }
 
-interface HotelGroup {
+export interface HotelGroup {
   key: string
   hotel?: Hotel
   stays: Stay[]
 }
 
-function groupStaysByHotel(stays: Stay[], hotelById: (id?: string) => Hotel | undefined): HotelGroup[] {
+export function groupStaysByHotel(stays: Stay[], hotelById: (id?: string) => Hotel | undefined): HotelGroup[] {
   const groups: HotelGroup[] = []
   for (const stay of stays) {
     const hotel = hotelById(stay.hotelId)
@@ -95,6 +95,33 @@ function buildSpanishEmail(r: Reservation, group: HotelGroup) {
     'Operaciones DMC Marruecos – España',
   ].join('\n')
 
+  return { subject, body }
+}
+
+/** Spanish email releasing the group's rooms at one hotel. */
+export function buildCancellationEmail(r: Reservation, group: HotelGroup) {
+  const { hotel, stays } = group
+  const first = stays[0]
+  const subject = `Cancelación de reserva de grupo – ${r.id} (${formatDate(first.checkIn, 'es')})`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    'Les escribimos para comunicarles que nuestro cliente ha cancelado la siguiente solicitud de grupo. Les rogamos que liberen las habitaciones bloqueadas u opcionadas para esta reserva:',
+    '',
+    `• Referencia: ${r.id}`,
+    `• Grupo: ${r.groupName}`,
+    `• Ciudad: ${cityLabel(first.city, 'es')}`,
+    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
+    `• Habitaciones: ${totalRooms(r.rooms)}`,
+    '',
+    'Les agradeceríamos que nos confirmaran la cancelación por escrito y nos indicaran si se aplica algún gasto.',
+    '',
+    'Disculpen las molestias y muchas gracias por su colaboración.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
   return { subject, body }
 }
 

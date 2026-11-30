@@ -1,5 +1,9 @@
--- Agencies may cancel their own reservation while it is still pending or being worked on
--- (not confirmed, nothing paid). Every other status change stays operations-only.
+-- Agency cancellation:
+--   * pending (no hotel contacted yet): the agency cancels directly
+--   * in progress: the agency can only open (or withdraw) a cancel request in data.cancelRequest;
+--     operations notify the hotels and confirm or reject it
+-- Every other status change stays operations-only, and agencies cannot touch the operations
+-- fields of a cancel request (hotel notifications, rejection).
 
 create or replace function public.guard_reservation_update()
  returns trigger
@@ -16,6 +20,9 @@ declare
   v_all_paid boolean;
   v_any_paid boolean;
   v_client_cancel boolean := false;
+  v_old_req jsonb := old.data -> 'cancelRequest';
+  v_new_req jsonb := new.data -> 'cancelRequest';
+  v_req jsonb;
 begin
   new.updated_at := now();
   if public.is_admin() then
@@ -29,9 +36,8 @@ begin
   if new.data ->> 'status' = 'cancelled' and old.status <> 'cancelled' then
     select coalesce(bool_or(coalesce((value ->> 'paid')::boolean, false)), false)
       into v_any_paid from jsonb_each(v_old_neg);
-    if old.status not in ('pending', 'in_progress') or v_any_paid
-       or coalesce((old.data ->> 'paid')::boolean, false) then
-      raise exception 'agency can only cancel pending or in-progress unpaid reservations';
+    if old.status <> 'pending' or v_any_paid or coalesce((old.data ->> 'paid')::boolean, false) then
+      raise exception 'agency can only cancel pending unpaid reservations; request cancellation instead';
     end if;
     v_client_cancel := true;
   end if;
@@ -54,6 +60,24 @@ begin
       'paymentLimit', old.data -> 'paymentLimit',
       'groupChecks', old.data -> 'groupChecks',
       'conditionChecks', old.data -> 'conditionChecks'));
+
+  -- Cancel request: an agency may open one (in progress only) or withdraw an open one; nothing else.
+  if old.status = 'in_progress' and jsonb_typeof(v_new_req) = 'object' and v_new_req ->> 'status' = 'open' then
+    if v_old_req ->> 'status' = 'open' then
+      v_req := v_old_req;
+    else
+      v_req := jsonb_build_object('status', 'open', 'requestedAt', now(),
+                                  'reason', left(coalesce(v_new_req ->> 'reason', ''), 500));
+    end if;
+  elsif (v_new_req is null or jsonb_typeof(v_new_req) = 'null') and v_old_req ->> 'status' = 'open' then
+    v_req := null;
+  else
+    v_req := v_old_req;
+  end if;
+  new.data := new.data - 'cancelRequest';
+  if v_req is not null and jsonb_typeof(v_req) = 'object' then
+    new.data := new.data || jsonb_build_object('cancelRequest', v_req);
+  end if;
 
   -- clients may only change paid/paidAt per stay; all other negotiation fields come from the old row
   if jsonb_typeof(v_new_neg) = 'object' then

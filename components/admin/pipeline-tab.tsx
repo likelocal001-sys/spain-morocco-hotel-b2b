@@ -28,6 +28,7 @@ import { ConfirmAction } from './confirm-action'
 import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 import { ConfirmDialog } from './confirm-dialog'
 import { ConditionsBadge } from './special-conditions-panel'
+import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
 import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
@@ -49,6 +50,8 @@ export function PipelineTab() {
   const [payingId, setPayingId] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const [onlyOpenConds, setOnlyOpenConds] = useState(false)
+  const [onlyCancelReq, setOnlyCancelReq] = useState(false)
+  const [cancelReqId, setCancelReqId] = useState<string | null>(null)
 
   const byAgency = useMemo(
     () => reservations.filter((r) => agency === 'all' || r.agencyId === agency),
@@ -62,10 +65,12 @@ export function PipelineTab() {
 
   const hasOpenConds = (r: Reservation) => r.status !== 'cancelled' && openConditions(r, hotelById).length > 0
   const openCondCount = byAgency.filter(hasOpenConds).length
+  const cancelReqCount = byAgency.filter(hasOpenCancelRequest).length
 
   const rows = byAgency
     .filter((r) => status === 'all' || r.status === status)
     .filter((r) => !onlyOpenConds || hasOpenConds(r))
+    .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
@@ -114,6 +119,22 @@ export function PipelineTab() {
           </SelectContent>
         </Select>
         <StatusFilter value={status} onChange={setStatus} counts={counts} />
+        {(cancelReqCount > 0 || onlyCancelReq) && (
+          <button
+            type="button"
+            aria-pressed={onlyCancelReq}
+            onClick={() => setOnlyCancelReq((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyCancelReq
+                ? 'border-destructive bg-destructive text-white'
+                : 'animate-pulse border-destructive bg-destructive/10 text-destructive motion-reduce:animate-none',
+            )}
+          >
+            {t.cancelRequested}
+            <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{cancelReqCount}</span>
+          </button>
+        )}
         {(openCondCount > 0 || onlyOpenConds) && (
           <button
             type="button"
@@ -164,6 +185,7 @@ export function PipelineTab() {
                   className={cn(
                     (level === 'critical' || level === 'expired') && 'bg-destructive/[0.04]',
                     level === 'warn' && 'bg-warning/[0.07]',
+                    hasOpenCancelRequest(r) && 'bg-destructive/[0.08] shadow-[inset_4px_0_0_var(--destructive)]',
                   )}
                 >
                   <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
@@ -177,6 +199,7 @@ export function PipelineTab() {
                     >
                     {r.groupName}
                   </button>
+                  <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   {r.cancelledBy === 'agency' && (
                     <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -255,7 +278,15 @@ export function PipelineTab() {
                         </Button>
                       )}
                       {r.status === 'in_progress' &&
-                        (blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
+                        (hasOpenCancelRequest(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setCancelReqId(r.id)}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.cancelHandle}
+                          </button>
+                        ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
                           <button
                             type="button"
                             onClick={() => setWorkspaceId(r.id)}
@@ -369,6 +400,7 @@ export function PipelineTab() {
       )}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
+      {cancelReqId && <CancelRequestDialog reservationId={cancelReqId} onClose={() => setCancelReqId(null)} />}
       {deletingRes && (
         <TypedDeleteDialog
           title={t.deleteReservationTitle}

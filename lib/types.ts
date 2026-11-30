@@ -86,6 +86,17 @@ export interface ConditionCheck {
   verifiedHotels?: Record<string, string>
 }
 
+/** Agency asked to cancel a booking that is already with the hotels; operations handle it. */
+export interface CancelRequest {
+  status: 'open' | 'rejected'
+  requestedAt: string
+  reason?: string
+  /** Hotel group key (hotel id) → when operations sent the cancellation email. */
+  hotelNotified?: Record<string, string>
+  rejectedAt?: string
+  rejectReason?: string
+}
+
 export interface Reservation {
   id: string
   agencyId: string
@@ -110,9 +121,10 @@ export interface Reservation {
   negotiation?: Record<string, StayNegotiation>
   groupChecks?: GroupCheck[]
   revisions?: Revision[]
-  /** Set when the agency cancelled the booking itself. */
+  /** Set when the cancellation came from the agency (directly or through a cancel request). */
   cancelledAt?: string
   cancelledBy?: 'agency'
+  cancelRequest?: CancelRequest
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>
 }

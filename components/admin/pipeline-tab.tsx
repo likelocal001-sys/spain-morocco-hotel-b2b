@@ -436,7 +436,16 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
       )}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
-      {cancelReqId && <CancelRequestDialog reservationId={cancelReqId} onClose={() => setCancelReqId(null)} />}
+      {cancelReqId && (
+        <CancelRequestDialog
+          reservationId={cancelReqId}
+          onClose={() => setCancelReqId(null)}
+          onOpenConfirmed={(target) => {
+            setCancelReqId(null)
+            setConfirming(target)
+          }}
+        />
+      )}
       {deletingRes && (
         <TypedDeleteDialog
           title={t.deleteReservationTitle}

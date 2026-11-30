@@ -125,6 +125,49 @@ export function buildCancellationEmail(r: Reservation, group: HotelGroup) {
   return { subject, body }
 }
 
+/** Spanish email asking the hotel to keep the block for another group instead of cancelling it. */
+export function buildTransferEmail(source: Reservation, group: HotelGroup, target: Reservation, stay: Stay, unusedNights: string[]) {
+  const { hotel, stays } = group
+  const roomParts = [
+    target.rooms.single && `${target.rooms.single} individual${target.rooms.single > 1 ? 'es' : ''}`,
+    target.rooms.twin && `${target.rooms.twin} doble${target.rooms.twin > 1 ? 's' : ''} (twin)`,
+    target.rooms.triple && `${target.rooms.triple} triple${target.rooms.triple > 1 ? 's' : ''}`,
+  ].filter(Boolean)
+  const subject = `Cambio de grupo en reserva – ${source.id} → ${target.id}`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    `El grupo ${source.groupName} (ref. ${source.id}) ha sido cancelado. En lugar de liberar las habitaciones, les rogamos que mantengan el bloqueo y lo asignen al siguiente grupo:`,
+    '',
+    '• Reserva anterior:',
+    ...stays.map((s) => `   ${stayDates(s)}`),
+    `   Habitaciones: ${totalRooms(source.rooms)}`,
+    '',
+    '• Nueva reserva:',
+    `   Referencia: ${target.id}`,
+    `   Grupo: ${target.groupName}`,
+    `   ${stayDates(stay)}`,
+    `   Habitaciones: ${roomParts.join(', ')} — total ${totalRooms(target.rooms)}`,
+    `   Régimen: ${target.breakfast ? 'alojamiento y desayuno' : 'solo alojamiento'}`,
+    ...(stayPeticiones(stay) ? [`   Peticiones especiales: ${stayPeticiones(stay)}`] : []),
+    ...(unusedNights.length
+      ? ['', `• Noches del bloqueo anterior que ya no necesitamos y pueden liberar: ${unusedNights.map((d) => formatDate(d, 'es')).join(', ')}`]
+      : []),
+    ...(totalRooms(target.rooms) < totalRooms(source.rooms)
+      ? [`• Pueden liberar ${totalRooms(source.rooms) - totalRooms(target.rooms)} habitaciones del bloqueo.`]
+      : totalRooms(target.rooms) > totalRooms(source.rooms)
+        ? [`• Necesitaríamos ${totalRooms(target.rooms) - totalRooms(source.rooms)} habitaciones adicionales; les agradeceríamos que confirmaran disponibilidad.`]
+        : []),
+    '',
+    'Les agradeceríamos que nos confirmaran el cambio y la tarifa aplicable.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
+  return { subject, body }
+}
+
 function signatureOf(text: string) {
   let hash = 5381
   for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0

@@ -93,6 +93,8 @@ export interface CancelRequest {
   reason?: string
   /** Hotel group key (hotel id) → when operations sent the cancellation email. */
   hotelNotified?: Record<string, string>
+  /** Hotel group key → the booking the block was handed to instead of cancelling. */
+  transferred?: Record<string, { reservationId: string; stayId: string; at: string }>
   rejectedAt?: string
   rejectReason?: string
 }

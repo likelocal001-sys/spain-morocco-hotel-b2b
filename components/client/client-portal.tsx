@@ -51,16 +51,29 @@ export function ClientPortal() {
             <Receipt aria-hidden="true" />
             {t.monthlyInvoice}
           </Button>
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <FileSpreadsheet aria-hidden="true" />
-            {t.excelOrder}
-          </Button>
-          <Button onClick={() => setBookingOpen(true)}>
+          <Button variant="outline" onClick={() => setBookingOpen(true)}>
             <Plus aria-hidden="true" />
             {t.newBooking}
           </Button>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setImportOpen(true)}
+        className="group flex w-full items-center gap-4 rounded-lg border-2 border-primary bg-primary px-5 py-4 text-left text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary-foreground/15">
+          <FileSpreadsheet className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.excelOrder}</span>
+          <span className="text-sm text-primary-foreground/80">{t.excelOrderHint}</span>
+        </span>
+        <span className="ml-auto hidden rounded-md bg-primary-foreground px-3 py-1.5 text-sm font-semibold text-primary sm:block">
+          {t.importChoose}
+        </span>
+      </button>
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
         <StatCard label={t.statTotal} value={mine.length} icon={FileText} />

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Bus, Mail, Pencil, Phone, Plus } from 'lucide-react'
+import { Bus, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
 import { HotelMapButton } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -9,16 +9,25 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatEUR } from '@/lib/format'
+import { formatEUR, getStays } from '@/lib/format'
 import { CITIES, cityLabel } from '@/lib/i18n'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Hotel } from '@/lib/types'
 import { HotelFormDialog } from './hotel-form-dialog'
+import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 
 export function HotelsTab() {
-  const { t, lang, hotels } = useApp()
+  const { t, lang, hotels, role, reservations, deleteHotel } = useApp()
+  const isManager = role === 'admin'
+  const [deletingHotel, setDeletingHotel] = useState<Hotel | null>(null)
+  const [trashOpen, setTrashOpen] = useState(false)
+  // Non-cancelled reservations that use a hotel; the database refuses to delete it while any exist.
+  const usedBy = (hotelId: string) =>
+    reservations
+      .filter((r) => r.status !== 'cancelled' && getStays(r).some((s) => s.hotelId === hotelId))
+      .map((r) => r.id)
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
   const [onlyParador, setOnlyParador] = useState(false)
@@ -75,6 +84,7 @@ export function HotelsTab() {
           {rows.length}
           {t.hotelCount}
         </span>
+        {isManager && <TrashButton onClick={() => setTrashOpen(true)} />}
         <Button onClick={() => setEditing('new')}>
           <Plus aria-hidden="true" />
           {t.addHotel}
@@ -161,7 +171,19 @@ export function HotelsTab() {
                 </span>
               </TableCell>
               <TableCell className="max-w-[340px] text-xs whitespace-normal text-muted-foreground">{h.notes}</TableCell>
-              <TableCell className="pr-4 text-right">
+              <TableCell className="pr-4 text-right whitespace-nowrap">
+                {isManager && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={`${t.deleteHotel}: ${h.nameEs}`}
+                    title={t.deleteHotel}
+                    onClick={() => setDeletingHotel(h)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
                 <Button variant="ghost" size="icon-sm" aria-label={`${t.edit}: ${h.nameEs}`} onClick={() => setEditing(h)}>
                   <Pencil />
                 </Button>
@@ -171,6 +193,22 @@ export function HotelsTab() {
         </TableBody>
       </Table>
 
+      {deletingHotel && (
+        <TypedDeleteDialog
+          title={t.deleteHotelTitle}
+          warn={
+            usedBy(deletingHotel.id).length
+              ? `${t.errHotelInUse}: ${usedBy(deletingHotel.id).join(', ')}`
+              : t.deleteHotelWarn
+          }
+          subject={`${deletingHotel.nameEs} · ${cityLabel(deletingHotel.city, lang)}`}
+          expected={deletingHotel.nameEs}
+          typeLabel={t.deleteTypeName}
+          onDelete={() => deleteHotel(deletingHotel.id, deletingHotel.nameEs)}
+          onClose={() => setDeletingHotel(null)}
+        />
+      )}
+      {trashOpen && <TrashDialog kind="hotel" onClose={() => setTrashOpen(false)} />}
       {editing && <HotelFormDialog hotel={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </section>
   )

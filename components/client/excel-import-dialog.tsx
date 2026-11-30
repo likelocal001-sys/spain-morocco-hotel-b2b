@@ -11,8 +11,8 @@ import { Label } from '@/components/ui/label'
 import { buildBookingInput, formNights, formRooms, type BookingFormState } from '@/components/client/booking-form'
 import { NewBookingDialog } from '@/components/client/new-booking-dialog'
 import { describeCondition } from '@/lib/conditions'
-import { parseOrderWorkbook, type OrderWarning, type ParsedOrder } from '@/lib/excel-order'
-import { formatShortDate, nightsBetween } from '@/lib/format'
+import { parseOrderWorkbook, type ExcelNight, type OrderWarning, type ParsedOrder } from '@/lib/excel-order'
+import { addDays, formatShortDate } from '@/lib/format'
 import { CITIES, cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -24,6 +24,7 @@ interface ImportItem {
   include: boolean
   form: BookingFormState
   hotelText: string
+  excelNights: ExcelNight[]
   warnings: OrderWarning[]
   duplicate: boolean
   /** Set after ordering. */
@@ -59,6 +60,97 @@ function toForm(order: ParsedOrder): BookingFormState {
     roomingList: undefined,
     specialConditions: order.conditions,
   }
+}
+
+const WEEKDAYS = { ko: ['일', '월', '화', '수', '목', '금', '토'], es: ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'] }
+
+function nightDates(checkIn: string, checkOut: string) {
+  const out: string[] = []
+  for (let d = checkIn; d < checkOut; d = addDays(new Date(`${d}T00:00:00`), 1)) out.push(d)
+  return out
+}
+
+/** How the current stays compare with the nights written in the Excel HOTEL table. */
+export function compareWithExcel(form: BookingFormState, excelNights: ExcelNight[]) {
+  const byDate = new Map(excelNights.map((n) => [n.date, n]))
+  const covered = new Set<string>()
+  let mismatches = 0
+  const stays = form.stays.map((s) => ({
+    stay: s,
+    nights: nightDates(s.checkIn, s.checkOut).map((date) => {
+      covered.add(date)
+      const excel = byDate.get(date)
+      const ok = Boolean(excel && excel.city === s.city)
+      if (!ok) mismatches++
+      return { date, excel, ok }
+    }),
+  }))
+  const onlyInExcel = excelNights.filter((n) => !covered.has(n.date))
+  return { stays, onlyInExcel, mismatches: mismatches + onlyInExcel.length }
+}
+
+/** Stay-by-stay dates with every night checked against the Excel row of the same date. */
+function StayCheckTable({ form, excelNights }: { form: BookingFormState; excelNights: ExcelNight[] }) {
+  const { t, lang } = useApp()
+  const day = (iso: string) =>
+    `${formatShortDate(iso, lang)}(${WEEKDAYS[lang][new Date(`${iso}T00:00:00Z`).getUTCDay()]})`
+  const { stays, onlyInExcel, mismatches } = compareWithExcel(form, excelNights)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-full min-w-[560px] text-sm">
+          <thead className="bg-muted/50 text-xs text-muted-foreground">
+            <tr>
+              <th className="px-2.5 py-1.5 text-left font-medium">{t.city}</th>
+              <th className="px-2.5 py-1.5 text-left font-medium">{t.importCheckInOut}</th>
+              <th className="px-2.5 py-1.5 text-right font-medium">{t.importNights}</th>
+              <th className="px-2.5 py-1.5 text-left font-medium">{t.importExcelCheck}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {stays.map(({ stay, nights }) => (
+              <tr key={stay.id} className={cn(nights.some((n) => !n.ok) && 'bg-destructive/[0.05]')}>
+                <td className="px-2.5 py-1.5 align-top font-medium whitespace-nowrap">
+                  {cityLabel(stay.city, lang)}
+                  <span className="ml-1 text-xs font-normal text-muted-foreground">{stay.stars}★</span>
+                </td>
+                <td className="px-2.5 py-1.5 align-top font-mono text-xs whitespace-nowrap">
+                  {day(stay.checkIn)} → {day(stay.checkOut)}
+                </td>
+                <td className="px-2.5 py-1.5 text-right align-top font-mono text-xs">
+                  {nights.length}
+                  {t.nightsUnit}
+                </td>
+                <td className="px-2.5 py-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {nights.map((n) => (
+                      <span
+                        key={n.date}
+                        className={cn(
+                          'rounded-sm px-1.5 py-0.5 font-mono text-[11px]',
+                          n.ok ? 'bg-success/10 text-success' : 'bg-destructive/15 font-semibold text-destructive',
+                        )}
+                      >
+                        {day(n.date)} {n.excel ? n.excel.region : t.importNotInExcel} {n.ok ? '✓' : '✗'}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {onlyInExcel.length > 0 && (
+        <p className="text-xs font-medium text-destructive">
+          {t.importOnlyInExcel}: {onlyInExcel.map((n) => `${day(n.date)} ${n.region}`).join(', ')}
+        </p>
+      )}
+      <p className={cn('text-xs font-semibold', mismatches ? 'text-destructive' : 'text-success')}>
+        {mismatches ? t.importMismatch.replace('{n}', String(mismatches)) : t.importAllMatch}
+      </p>
+    </div>
+  )
 }
 
 function RoomInputs({ rooms, onChange, idPrefix }: { rooms: RoomCounts; onChange: (r: RoomCounts) => void; idPrefix: string }) {
@@ -159,6 +251,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
             include: !duplicate,
             form: toForm(o),
             hotelText: o.hotelText,
+            excelNights: o.nights,
             warnings: o.warnings,
             duplicate,
           }
@@ -187,8 +280,6 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     if (ok) toast.success(t.importDoneToast.replace('{n}', String(ok)))
   }
 
-  const stayLine = (form: BookingFormState) =>
-    form.stays.map((s) => `${cityLabel(s.city, lang)} ${nightsBetween(s.checkIn, s.checkOut)}${t.nightsUnit}`).join(' → ')
   const period = (form: BookingFormState) =>
     form.stays.length
       ? `${formatShortDate(form.stays[0].checkIn, lang)} – ${formatShortDate(form.stays[form.stays.length - 1].checkOut, lang)}`
@@ -312,7 +403,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           {t.importEdit}
                         </Button>
                       </div>
-                      <p className="text-sm">{stayLine(item.form)}</p>
+                      <StayCheckTable form={item.form} excelNights={item.excelNights} />
                       {item.form.specialConditions.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {item.form.specialConditions.map((c) => (
@@ -379,7 +470,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                         {t.roomsUnit} (S{item.form.rooms.single} / T{item.form.rooms.twin} / Tr{item.form.rooms.triple})
                       </span>
                     </p>
-                    <p className="text-sm">{stayLine(item.form)}</p>
+                    <StayCheckTable form={item.form} excelNights={item.excelNights} />
                     {item.form.specialConditions.map((c) => (
                       <p key={c.id} className="text-xs font-semibold text-destructive">
                         {describeCondition(c, t, lang)}

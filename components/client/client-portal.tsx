@@ -51,13 +51,10 @@ export function ClientPortal() {
             <Receipt aria-hidden="true" />
             {t.monthlyInvoice}
           </Button>
-          <Button variant="outline" onClick={() => setBookingOpen(true)}>
-            <Plus aria-hidden="true" />
-            {t.newBooking}
-          </Button>
         </div>
       </div>
 
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
       <button
         type="button"
         onClick={() => setImportOpen(true)}
@@ -74,6 +71,20 @@ export function ClientPortal() {
           {t.importChoose}
         </span>
       </button>
+      <button
+        type="button"
+        onClick={() => setBookingOpen(true)}
+        className="flex w-full items-center gap-4 rounded-lg border-2 border-primary/40 bg-card px-5 py-4 text-left transition-colors hover:border-primary hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-secondary text-primary">
+          <Plus className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.manualOrder}</span>
+          <span className="text-sm text-muted-foreground">{t.manualOrderHint}</span>
+        </span>
+      </button>
+      </div>
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
         <StatCard label={t.statTotal} value={mine.length} icon={FileText} />

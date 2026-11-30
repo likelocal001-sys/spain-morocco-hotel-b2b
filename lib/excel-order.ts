@@ -25,8 +25,18 @@ export interface ParsedOrder {
   conditions: SpecialCondition[]
   /** The hotel instruction as written, e.g. "전일정 4성급 ( ALL 4* ) + PARADOR (1N)". */
   hotelText: string
+  /** Each night exactly as written in the HOTEL table, for checking against the file. */
+  nights: ExcelNight[]
   /** Problems the agency should look at before ordering. */
   warnings: OrderWarning[]
+}
+
+export interface ExcelNight {
+  date: string
+  /** Region as written, e.g. "MAD". */
+  region: string
+  /** City it was read as. */
+  city: string
 }
 
 export type OrderWarning = { code: 'unknownCity'; value: string } | { code: 'noRef' } | { code: 'gap'; value: string }
@@ -237,7 +247,8 @@ export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
   }
   unknown.forEach((value) => warnings.push({ code: 'unknownCity', value }))
 
-  return { sheet, groupName, title, stays, conditions, hotelText, warnings }
+  const excelNights = nights.map((n) => ({ date: n.date, region: n.city, city: cityFromCode(n.city) ?? n.city }))
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights }
 }
 
 /** Grid for one exceljs worksheet. Merged cells repeat the master value. */

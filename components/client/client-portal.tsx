@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, FileText, Plus, Receipt } from 'lucide-react'
+import { AlertTriangle, FileSpreadsheet, FileText, Plus, Receipt } from 'lucide-react'
 import { PaymentStatusDialog } from '@/components/admin/payment-status-dialog'
 import { DocumentDialog, type DocumentKind } from '@/components/document-dialog'
 import { StatCard } from '@/components/stat-card'
@@ -14,10 +14,12 @@ import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ClientReservationsTable } from './client-reservations-table'
 import { InvoiceDialog } from './invoice-dialog'
 import { NewBookingDialog } from './new-booking-dialog'
+import { ExcelImportDialog } from './excel-import-dialog'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName } = useApp()
   const [bookingOpen, setBookingOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -48,6 +50,10 @@ export function ClientPortal() {
           <Button variant="outline" onClick={() => setInvoiceOpen(true)}>
             <Receipt aria-hidden="true" />
             {t.monthlyInvoice}
+          </Button>
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet aria-hidden="true" />
+            {t.excelOrder}
           </Button>
           <Button onClick={() => setBookingOpen(true)}>
             <Plus aria-hidden="true" />
@@ -106,6 +112,7 @@ export function ClientPortal() {
       </section>
 
       <NewBookingDialog open={bookingOpen} onOpenChange={setBookingOpen} />
+      <ExcelImportDialog open={importOpen} onOpenChange={setImportOpen} />
       {editing && (
         <NewBookingDialog
           key={editing.id}

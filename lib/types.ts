@@ -110,6 +110,9 @@ export interface Reservation {
   negotiation?: Record<string, StayNegotiation>
   groupChecks?: GroupCheck[]
   revisions?: Revision[]
+  /** Set when the agency cancelled the booking itself. */
+  cancelledAt?: string
+  cancelledBy?: 'agency'
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>
 }

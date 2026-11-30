@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { blockProgress, formatEUR, getDeadline, negotiationProgress, stayPayments, unseenRevisions } from '@/lib/format'
+import { blockProgress, formatEUR, formatShortDate, getDeadline, negotiationProgress, stayPayments, unseenRevisions } from '@/lib/format'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -178,6 +178,13 @@ export function PipelineTab() {
                     {r.groupName}
                   </button>
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
+                  {r.cancelledBy === 'agency' && (
+                    <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      <XCircle className="size-3" aria-hidden="true" />
+                      {t.cancelledByAgency}
+                      {r.cancelledAt && ` · ${formatShortDate(r.cancelledAt.slice(0, 10), lang)}`}
+                    </span>
+                  )}
                   {unseenRevisions(r).length > 0 && (
                     <button
                       type="button"

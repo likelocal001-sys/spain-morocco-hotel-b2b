@@ -1,6 +1,7 @@
 'use client'
 
-import { CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Wallet } from 'lucide-react'
+import { CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Wallet, XCircle } from 'lucide-react'
+import { canAgencyCancel } from './client-cancel-dialog'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
@@ -15,11 +16,13 @@ export function ClientReservationsTable({
   reservations,
   onOpenDocument,
   onEdit,
+  onCancel,
   onOpenPayments,
 }: {
   reservations: Reservation[]
   onOpenDocument: (reservation: Reservation, kind: DocumentKind) => void
   onEdit: (reservation: Reservation) => void
+  onCancel: (reservation: Reservation) => void
   onOpenPayments: (reservation: Reservation) => void
 }) {
   const { t } = useApp()
@@ -82,7 +85,7 @@ export function ClientReservationsTable({
               </TableCell>
               <TableCell className="pr-4">
                 <div className="flex gap-1">
-                  <Button variant="outline" size="xs" onClick={() => onEdit(r)}>
+                  <Button variant="outline" size="xs" disabled={r.status === 'cancelled'} onClick={() => onEdit(r)}>
                     <Pencil aria-hidden="true" />
                     {t.edit}
                   </Button>
@@ -116,6 +119,17 @@ export function ClientReservationsTable({
                       <span className="font-mono tabular-nums">
                         {stayPayments(r).filter((p) => p.paid).length}/{stayPayments(r).length}
                       </span>
+                    </Button>
+                  )}
+                  {canAgencyCancel(r) && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => onCancel(r)}
+                    >
+                      <XCircle aria-hidden="true" />
+                      {t.clientCancel}
                     </Button>
                   )}
                   {r.roomingList && (

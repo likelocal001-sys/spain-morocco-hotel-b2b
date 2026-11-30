@@ -27,6 +27,10 @@ export interface ParsedOrder {
   hotelText: string
   /** Each night exactly as written in the HOTEL table, for checking against the file. */
   nights: ExcelNight[]
+  /** The HOTEL table region of the sheet, cell by cell, to show next to what was read. */
+  area: ExcelArea
+  /** Where each derived value came from: the text snippet and the cells containing it. */
+  evidence: Evidence[]
   /** Problems the agency should look at before ordering. */
   warnings: OrderWarning[]
 }
@@ -37,6 +41,29 @@ export interface ExcelNight {
   region: string
   /** City it was read as. */
   city: string
+}
+
+export interface AreaCell {
+  /** Excel address, e.g. "D31". */
+  addr: string
+  text: string
+  rowSpan: number
+  colSpan: number
+}
+
+export interface ExcelArea {
+  /** Column letters across the top, e.g. ["A","B","C","D"]. */
+  columns: string[]
+  rows: { rowNumber: number; cells: AreaCell[] }[]
+}
+
+export interface Evidence {
+  /** 'stars' or the id of a special condition. */
+  target: string
+  snippet: string
+  cells: string[]
+  /** Matching cells outside the HOTEL table (e.g. the summary HOTEL line), with their text. */
+  outside: { addr: string; text: string }[]
 }
 
 export type OrderWarning = { code: 'unknownCity'; value: string } | { code: 'noRef' } | { code: 'gap'; value: string }
@@ -103,6 +130,27 @@ export function cityFromCode(raw: string): string | undefined {
   return CITY_CODES[v.toUpperCase()] ?? CITY_NAMES[v.toLowerCase()]
 }
 
+export function columnLetter(col: number) {
+  let s = ''
+  for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s
+}
+
+function parseRange(range: string) {
+  const m = range.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/)
+  if (!m) return undefined
+  const col = (l: string) => [...l].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0)
+  return {
+    top: Number(m[2]),
+    left: col(m[1]),
+    bottom: Number(m[4] ?? m[2]),
+    right: col(m[3] ?? m[1]),
+  }
+}
+
+const displayText = (v: GridValue) =>
+  v instanceof Date ? `${v.getUTCMonth() + 1}월 ${String(v.getUTCDate()).padStart(2, '0')}일` : text(v)
+
 const text = (v: GridValue) => (v == null ? '' : v instanceof Date ? v.toISOString() : String(v)).trim()
 
 function toISO(d: Date) {
@@ -143,22 +191,37 @@ function valueAfterLabel(grid: Grid, label: RegExp): { value: string; row: numbe
 }
 
 /** Star grade and special conditions from the hotel instruction text. */
-export function readHotelText(raw: string): { stars?: number; conditions: SpecialCondition[] } {
+export function readHotelText(raw: string): {
+  stars?: number
+  starsSnippet?: string
+  conditions: SpecialCondition[]
+  snippets: Record<string, string>
+} {
   const s = raw.toUpperCase()
   const conditions: SpecialCondition[] = []
-  const id = () => Math.random().toString(36).slice(2, 10)
-  const parador = s.match(/PARADOR\S*\s*\(\s*(\d+)\s*N/)
-  if (parador) conditions.push({ id: id(), kind: 'parador', nights: Number(parador[1]), cities: [] })
-  else if (/PARADOR|파라도르/.test(s)) conditions.push({ id: id(), kind: 'parador', nights: 1, cities: [] })
-  const five = s.match(/5\s*(?:\*|성급?|STAR)[^()+]*\(\s*(\d+)\s*N/)
-  if (five) conditions.push({ id: id(), kind: 'fiveStar', nights: Number(five[1]), cities: [] })
+  const snippets: Record<string, string> = {}
+  const add = (kind: SpecialCondition['kind'], nights: number, snippet: string) => {
+    const c: SpecialCondition = { id: Math.random().toString(36).slice(2, 10), kind, nights, cities: [] }
+    conditions.push(c)
+    // Snippet in the original casing, for highlighting.
+    const at = s.indexOf(snippet)
+    snippets[c.id] = at >= 0 ? raw.slice(at, at + snippet.length) : snippet
+  }
+  const parador = s.match(/PARADOR\S*\s*\(\s*(\d+)\s*N\s*\)?/)
+  const paradorWord = s.match(/PARADOR|파라도르/)
+  if (parador) add('parador', Number(parador[1]), parador[0])
+  else if (paradorWord) add('parador', 1, paradorWord[0])
+  const five = s.match(/5\s*(?:\*|성급?|STAR)[^()+]*\(\s*(\d+)\s*N\s*\)?/)
+  if (five) add('fiveStar', Number(five[1]), five[0])
   // The base grade is the one that is not tied to a night count, e.g. "ALL 4*" / "4성급".
-  const all = s.match(/ALL\s*(\d)\s*\*/) ?? s.match(/전일정\s*(\d)\s*성/) ?? s.match(/(\d)\s*성급/)
+  const all = s.match(/ALL\s*(\d)\s*\*/) ?? s.match(/전일정\s*(\d)\s*성급?/) ?? s.match(/(\d)\s*성급/)
   const stars = all ? Number(all[1]) : undefined
-  return { stars: stars && stars >= 2 && stars <= 5 ? stars : undefined, conditions }
+  const valid = stars && stars >= 2 && stars <= 5 ? stars : undefined
+  const starsSnippet = valid && all ? raw.slice(s.indexOf(all[0]), s.indexOf(all[0]) + all[0].length) : undefined
+  return { stars: valid, starsSnippet, conditions, snippets }
 }
 
-export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
+export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = []): ParsedOrder {
   const warnings: OrderWarning[] = []
 
   // Group name: "<FROM prefix>-<REF>", e.g. FROM "TON / …" + REF "100113" → "TON-100113".
@@ -210,7 +273,7 @@ export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
   }
   if (header < 0) throw new OrderParseError('noHotelTable', sheet)
 
-  const nights: { date: string; city: string; hotel: string }[] = []
+  const nights: { date: string; city: string; hotel: string; row: number }[] = []
   let lastCity = ''
   for (let r = header + 1; r < grid.length; r++) {
     const row = grid[r]
@@ -221,7 +284,7 @@ export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
     }
     const city = text(row[cityCol] ?? null) || lastCity
     lastCity = city
-    nights.push({ date, city, hotel: text(row[hotelCol] ?? null) })
+    nights.push({ date, city, hotel: text(row[hotelCol] ?? null), row: r })
   }
   if (!nights.length) throw new OrderParseError('noNights', sheet)
 
@@ -229,7 +292,7 @@ export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
   const counts = new Map<string, number>()
   for (const n of nights) counts.set(n.hotel, (counts.get(n.hotel) ?? 0) + 1)
   const hotelText = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
-  const { stars = 4, conditions } = readHotelText(hotelText)
+  const { stars = 4, starsSnippet, conditions, snippets } = readHotelText(hotelText)
 
   const stays: ParsedStay[] = []
   const unknown = new Set<string>()
@@ -248,12 +311,83 @@ export function parseOrderGrid(grid: Grid, sheet: string): ParsedOrder {
   unknown.forEach((value) => warnings.push({ code: 'unknownCity', value }))
 
   const excelNights = nights.map((n) => ({ date: n.date, region: n.city, city: cityFromCode(n.city) ?? n.city }))
-  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights }
+
+  // HOTEL table region: header row to last night, from the leftmost filled column to the end of the hotel column's merge.
+  const ranges = merges.map(parseRange).filter((r): r is NonNullable<ReturnType<typeof parseRange>> => Boolean(r))
+  const top = header + 1
+  const bottom = nights[nights.length - 1].row + 1
+  const hotelMerge = ranges.find((m) => m.top <= top + 1 && m.bottom >= top + 1 && m.left <= hotelCol + 1 && m.right >= hotelCol + 1)
+  let left = dateCol + 1
+  for (let c = dateCol; c >= 1; c--) if (text(grid[header][c - 1])) left = c
+  const right = Math.max(hotelCol + 1, hotelMerge?.right ?? 0)
+  const covered = new Set<string>()
+  const rows: ExcelArea['rows'] = []
+  for (let r = top; r <= bottom; r++) {
+    const cells: AreaCell[] = []
+    for (let c = left; c <= right; c++) {
+      const key = `${r}:${c}`
+      if (covered.has(key)) continue
+      const m = ranges.find((x) => x.top <= r && x.bottom >= r && x.left <= c && x.right >= c)
+      let rowSpan = 1
+      let colSpan = 1
+      if (m) {
+        // Clip merges to the area; a merge that started above starts here.
+        const mBottom = Math.min(m.bottom, bottom)
+        const mRight = Math.min(m.right, right)
+        rowSpan = mBottom - r + 1
+        colSpan = mRight - c + 1
+        for (let rr = r; rr <= mBottom; rr++) for (let cc = c; cc <= mRight; cc++) covered.add(`${rr}:${cc}`)
+      }
+      cells.push({ addr: `${columnLetter(c)}${r}`, text: displayText(grid[r - 1]?.[c - 1] ?? null), rowSpan, colSpan })
+    }
+    rows.push({ rowNumber: r, cells })
+  }
+  const columns = Array.from({ length: right - left + 1 }, (_, i) => columnLetter(left + i))
+  const area: ExcelArea = { columns, rows }
+
+  // Cells anywhere on the sheet that contain each snippet (the HOTEL table and the summary HOTEL line).
+  const inArea = (addr: string) => {
+    const n = Number(addr.replace(/^[A-Z]+/, ''))
+    return n >= top && n <= bottom
+  }
+  const textAt = (addr: string) => {
+    const r = parseRange(addr)
+    return r ? text(grid[r.top - 1]?.[r.left - 1] ?? null) : ''
+  }
+  const cellsWith = (snippet: string) => {
+    const found: string[] = []
+    const seen = new Set<string>()
+    grid.forEach((row, r) =>
+      row.forEach((v, c) => {
+        if (!text(v).toUpperCase().includes(snippet.toUpperCase())) return
+        const m = ranges.find((x) => x.top <= r + 1 && x.bottom >= r + 1 && x.left <= c + 1 && x.right >= c + 1)
+        const addr = m ? `${columnLetter(m.left)}${m.top}` : `${columnLetter(c + 1)}${r + 1}`
+        if (!seen.has(addr)) {
+          seen.add(addr)
+          found.push(addr)
+        }
+      }),
+    )
+    return found
+  }
+  const evidenceFor = (target: string, snippet: string): Evidence => {
+    const cells = cellsWith(snippet)
+    return {
+      target,
+      snippet,
+      cells,
+      outside: cells.filter((a) => !inArea(a)).map((addr) => ({ addr, text: textAt(addr) })),
+    }
+  }
+  const evidence: Evidence[] = conditions.map((c) => evidenceFor(c.id, snippets[c.id]))
+  if (starsSnippet) evidence.push(evidenceFor('stars', starsSnippet))
+
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence }
 }
 
 /** Grid for one exceljs worksheet. Merged cells repeat the master value. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function worksheetGrid(ws: any): Grid {
+function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
   const grid: Grid = []
   for (let r = 1; r <= ws.rowCount; r++) {
     const row: GridValue[] = []
@@ -271,7 +405,8 @@ function worksheetGrid(ws: any): Grid {
     }
     grid.push(row)
   }
-  return grid
+  const merges: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : []
+  return { grid, merges }
 }
 
 export interface ParsedWorkbook {
@@ -293,7 +428,8 @@ export async function parseOrderWorkbook(file: File): Promise<ParsedWorkbook> {
   if (!ws) return { orders: [], failed: [], otherSheets: 0 }
   const otherSheets = sheets.length - 1
   try {
-    return { orders: [parseOrderGrid(worksheetGrid(ws), ws.name)], failed: [], otherSheets }
+    const { grid, merges } = worksheetGrid(ws)
+    return { orders: [parseOrderGrid(grid, ws.name, merges)], failed: [], otherSheets }
   } catch (e) {
     if (e instanceof OrderParseError) return { orders: [], failed: [{ sheet: ws.name, code: e.code }], otherSheets }
     throw e

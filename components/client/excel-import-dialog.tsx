@@ -369,7 +369,6 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
   const [items, setItems] = useState<ImportItem[]>([])
   const [fileName, setFileName] = useState('')
   const [failedSheets, setFailedSheets] = useState<string[]>([])
-  const [otherSheets, setOtherSheets] = useState(0)
   const [parsing, setParsing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editingKey, setEditingKey] = useState<string | null>(null)
@@ -420,12 +419,12 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     setError(null)
     setParsing(true)
     try {
-      const { orders, failed, otherSheets: others } = await parseOrderWorkbook(file)
+      const { orders, failed } = await parseOrderWorkbook(file)
       if (!orders.length) {
         setError(failed.length ? `${t.importErrNothing} (${t.importSheet} ${failed[0].sheet})` : t.importErrNothing)
         return
       }
-      setOtherSheets(others)
+
       setFileName(file.name)
       setFailedSheets(failed.map((f) => f.sheet))
       setItems(
@@ -527,12 +526,9 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                 <FileSpreadsheet className="size-4 text-primary" aria-hidden="true" />
                 <span className="font-medium">{fileName}</span>
                 <span className="text-muted-foreground">
-                  · {t.importSheet} {items[0]?.sheet}
+                  · {t.importSheetCount.replace('{n}', String(items.length))}
                 </span>
               </p>
-              {otherSheets > 0 && (
-                <p className="text-xs text-muted-foreground">{t.importOtherSheets.replace('{n}', String(otherSheets))}</p>
-              )}
               {failedSheets.length > 0 && (
                 <p className="rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
                   {t.importSkippedSheets}: {failedSheets.join(', ')}

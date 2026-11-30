@@ -412,26 +412,25 @@ function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
 export interface ParsedWorkbook {
   orders: ParsedOrder[]
   failed: { sheet: string; code: OrderParseError['code'] }[]
-  /** Sheets in the file that were not read (only the open sheet is used). */
-  otherSheets: number
 }
 
 export async function parseOrderWorkbook(file: File): Promise<ParsedWorkbook> {
   const ExcelJS = (await import('exceljs')).default
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(await file.arrayBuffer())
-  // Only the sheet that is open when the file is opened in Excel (the active tab), or the first visible one.
+  // Every visible sheet, in tab order: one sheet = one group.
   const sheets = wb.worksheets.filter(Boolean).sort((a, b) => a.orderNo - b.orderNo)
-  const visible = (ws: (typeof sheets)[number]) => !ws.state || ws.state === 'visible'
-  const activeIndex = Number(wb.views?.[0]?.activeTab ?? 0)
-  const ws = (visible(sheets[activeIndex] ?? sheets[0]) ? sheets[activeIndex] : undefined) ?? sheets.find(visible)
-  if (!ws) return { orders: [], failed: [], otherSheets: 0 }
-  const otherSheets = sheets.length - 1
-  try {
-    const { grid, merges } = worksheetGrid(ws)
-    return { orders: [parseOrderGrid(grid, ws.name, merges)], failed: [], otherSheets }
-  } catch (e) {
-    if (e instanceof OrderParseError) return { orders: [], failed: [{ sheet: ws.name, code: e.code }], otherSheets }
-    throw e
+  const orders: ParsedOrder[] = []
+  const failed: ParsedWorkbook['failed'] = []
+  for (const ws of sheets) {
+    if (ws.state && ws.state !== 'visible') continue
+    try {
+      const { grid, merges } = worksheetGrid(ws)
+      orders.push(parseOrderGrid(grid, ws.name, merges))
+    } catch (e) {
+      if (e instanceof OrderParseError) failed.push({ sheet: ws.name, code: e.code })
+      else throw e
+    }
   }
+  return { orders, failed }
 }

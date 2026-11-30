@@ -53,7 +53,47 @@ interface AppContextValue {
   members: Profile[]
   updateMember: (id: string, patch: { agencyId?: string | null; role?: Role }) => Promise<boolean>
   deleteMember: (id: string) => Promise<boolean>
+  /** Admin only. Returns null on success or an error code ('notCancelled' | 'inUse:<ids>' | 'confirm' | 'failed'). */
+  deleteReservation: (id: string, confirm: string) => Promise<string | null>
+  deleteHotel: (id: string, confirm: string) => Promise<string | null>
+  restoreDeleted: (recordId: number) => Promise<boolean>
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
+}
+
+export interface DeletedRecord {
+  id: number
+  kind: 'reservation' | 'hotel'
+  recordId: string
+  label: string | null
+  deletedAt: string
+  deletedByEmail: string | null
+}
+
+export async function fetchDeletedRecords(kind: DeletedRecord['kind']): Promise<DeletedRecord[]> {
+  const { data, error } = await createClient()
+    .from('deleted_records')
+    .select('id, kind, record_id, label, deleted_at, deleted_by_email')
+    .eq('kind', kind)
+    .is('restored_at', null)
+    .order('deleted_at', { ascending: false })
+    .limit(100)
+  if (error) throw error
+  return data.map((d) => ({
+    id: d.id,
+    kind: d.kind,
+    recordId: d.record_id,
+    label: d.label,
+    deletedAt: d.deleted_at,
+    deletedByEmail: d.deleted_by_email,
+  }))
+}
+
+function deleteErrorCode(message: string) {
+  if (message.includes('cancel the reservation')) return 'notCancelled'
+  const inUse = message.match(/hotel in use: (.+)/)
+  if (inUse) return `inUse:${inUse[1]}`
+  if (message.includes('confirmation')) return 'confirm'
+  return 'failed'
 }
 
 export const DEFAULT_FEE_RATE = 3
@@ -361,6 +401,40 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [mutateMembers, failed],
   )
 
+  const deleteReservation = useCallback(
+    async (id: string, confirm: string) => {
+      const { error } = await supabase().rpc('delete_reservation', { p_id: id, p_confirm: confirm })
+      if (error) return deleteErrorCode(error.message)
+      mutateReservations((prev = []) => prev.filter((r) => r.id !== id), { revalidate: false })
+      return null
+    },
+    [mutateReservations],
+  )
+
+  const deleteHotel = useCallback(
+    async (id: string, confirm: string) => {
+      const { error } = await supabase().rpc('delete_hotel', { p_id: id, p_confirm: confirm })
+      if (error) return deleteErrorCode(error.message)
+      mutateHotels((prev = []) => prev.filter((h) => h.id !== id), { revalidate: false })
+      return null
+    },
+    [mutateHotels],
+  )
+
+  const restoreDeleted = useCallback(
+    async (recordId: number) => {
+      const { error } = await supabase().rpc('restore_deleted', { p_id: recordId })
+      if (error) {
+        failed(error)
+        return false
+      }
+      mutateReservations()
+      mutateHotels()
+      return true
+    },
+    [mutateReservations, mutateHotels, failed],
+  )
+
   const createAgency = useCallback(
     async (nameKo: string, nameEs: string) => {
       const base = nameEs
@@ -411,6 +485,9 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       members,
       updateMember,
       deleteMember,
+      deleteReservation,
+      deleteHotel,
+      restoreDeleted,
       createAgency,
     }),
     [
@@ -441,6 +518,9 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       members,
       updateMember,
       deleteMember,
+      deleteReservation,
+      deleteHotel,
+      restoreDeleted,
       createAgency,
     ],
   )

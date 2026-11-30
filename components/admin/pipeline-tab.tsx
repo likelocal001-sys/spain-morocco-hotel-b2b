@@ -8,6 +8,7 @@ import {
   Handshake,
   Mail,
   Pencil,
+  Trash2,
   PencilLine,
   XCircle,
 } from 'lucide-react'
@@ -24,6 +25,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ConfirmAction } from './confirm-action'
+import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 import { ConfirmDialog } from './confirm-dialog'
 import { ConditionsBadge } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
@@ -33,7 +35,10 @@ import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
 export function PipelineTab() {
-  const { t, lang, reservations, agencies, agencyName, updateReservation, hotelById } = useApp()
+  const { t, lang, role, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
+  const isManager = role === 'admin'
+  const [deletingRes, setDeletingRes] = useState<Reservation | null>(null)
+  const [trashOpen, setTrashOpen] = useState(false)
   const download = useAttachmentDownload()
   const [status, setStatus] = useState<ReservationStatus | 'all'>('all')
   const [agency, setAgency] = useState('all')
@@ -124,6 +129,11 @@ export function PipelineTab() {
             {t.conditionsOpen}
             <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{openCondCount}</span>
           </button>
+        )}
+        {isManager && (
+          <div className={cn(!(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
+            <TrashButton onClick={() => setTrashOpen(true)} />
+          </div>
         )}
       </div>
 
@@ -314,6 +324,18 @@ export function PipelineTab() {
                           <XCircle />
                         </Button>
                       )}
+                      {isManager && (r.status === 'pending' || r.status === 'cancelled') && (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          aria-label={`${t.deleteReservation}: ${r.id}`}
+                          title={t.deleteReservation}
+                          onClick={() => setDeletingRes(r)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -340,6 +362,18 @@ export function PipelineTab() {
       )}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
+      {deletingRes && (
+        <TypedDeleteDialog
+          title={t.deleteReservationTitle}
+          warn={t.deleteReservationWarn}
+          subject={`${deletingRes.id} · ${deletingRes.groupName} · ${agencyName(deletingRes.agencyId)}`}
+          expected={deletingRes.id}
+          typeLabel={t.deleteTypeId}
+          onDelete={() => deleteReservation(deletingRes.id, deletingRes.id)}
+          onClose={() => setDeletingRes(null)}
+        />
+      )}
+      {trashOpen && <TrashDialog kind="reservation" onClose={() => setTrashOpen(false)} />}
       {cancelling && (
         <ConfirmAction
           title={t.cancelBookingTitle}

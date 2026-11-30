@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, PenLine, ShieldAlert, Upload, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -11,12 +11,20 @@ import { Label } from '@/components/ui/label'
 import { buildBookingInput, formNights, formRooms, type BookingFormState } from '@/components/client/booking-form'
 import { NewBookingDialog } from '@/components/client/new-booking-dialog'
 import { describeCondition } from '@/lib/conditions'
-import { parseOrderWorkbook, type ExcelNight, type OrderWarning, type ParsedOrder } from '@/lib/excel-order'
+import {
+  parseOrderWorkbook,
+  type Evidence,
+  type ExcelArea,
+  type ExcelNight,
+  type OrderWarning,
+  type ParsedOrder,
+} from '@/lib/excel-order'
 import { addDays, formatShortDate } from '@/lib/format'
-import { CITIES, cityLabel } from '@/lib/i18n'
+import { CITIES, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { RoomCounts } from '@/lib/types'
+import type { RequestTag, RoomCounts } from '@/lib/types'
+import type { StayDraft } from '@/components/client/stay-editor'
 
 interface ImportItem {
   key: string
@@ -25,6 +33,9 @@ interface ImportItem {
   form: BookingFormState
   hotelText: string
   excelNights: ExcelNight[]
+  area: ExcelArea
+  evidence: Evidence[]
+  stars: number
   warnings: OrderWarning[]
   duplicate: boolean
   /** Set after ordering. */
@@ -90,8 +101,18 @@ export function compareWithExcel(form: BookingFormState, excelNights: ExcelNight
 }
 
 /** Stay-by-stay dates with every night checked against the Excel row of the same date. */
-function StayCheckTable({ form, excelNights }: { form: BookingFormState; excelNights: ExcelNight[] }) {
+function StayCheckTable({
+  form,
+  excelNights,
+  onChangeStay,
+}: {
+  form: BookingFormState
+  excelNights: ExcelNight[]
+  /** Omit for a read-only table. */
+  onChangeStay?: (id: string, patch: Partial<StayDraft>) => void
+}) {
   const { t, lang } = useApp()
+  const [openId, setOpenId] = useState<string | null>(null)
   const day = (iso: string) =>
     `${formatShortDate(iso, lang)}(${WEEKDAYS[lang][new Date(`${iso}T00:00:00Z`).getUTCDay()]})`
   const { stays, onlyInExcel, mismatches } = compareWithExcel(form, excelNights)
@@ -105,11 +126,13 @@ function StayCheckTable({ form, excelNights }: { form: BookingFormState; excelNi
               <th className="px-2.5 py-1.5 text-left font-medium">{t.importCheckInOut}</th>
               <th className="px-2.5 py-1.5 text-right font-medium">{t.importNights}</th>
               <th className="px-2.5 py-1.5 text-left font-medium">{t.importExcelCheck}</th>
+              <th className="px-2.5 py-1.5 text-left font-medium">{t.requests}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {stays.map(({ stay, nights }) => (
-              <tr key={stay.id} className={cn(nights.some((n) => !n.ok) && 'bg-destructive/[0.05]')}>
+              <Fragment key={stay.id}>
+              <tr className={cn(nights.some((n) => !n.ok) && 'bg-destructive/[0.05]')}>
                 <td className="px-2.5 py-1.5 align-top font-medium whitespace-nowrap">
                   {cityLabel(stay.city, lang)}
                   <span className="ml-1 text-xs font-normal text-muted-foreground">{stay.stars}★</span>
@@ -136,7 +159,72 @@ function StayCheckTable({ form, excelNights }: { form: BookingFormState; excelNi
                     ))}
                   </div>
                 </td>
+                <td className="px-2.5 py-1.5 align-top">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {stay.requestTags.map((tag) => (
+                      <span key={tag} className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[11px] text-warning-foreground">
+                        {REQUEST_TAG_LABELS[tag][lang]}
+                      </span>
+                    ))}
+                    {stay.requestNote.trim() && (
+                      <span className="rounded-sm bg-warning/20 px-1.5 py-0.5 text-[11px] text-warning-foreground">
+                        {stay.requestNote.trim()}
+                      </span>
+                    )}
+                    {onChangeStay && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={openId === stay.id ? 'secondary' : 'outline'}
+                        aria-expanded={openId === stay.id}
+                        onClick={() => setOpenId(openId === stay.id ? null : stay.id)}
+                      >
+                        <PenLine aria-hidden="true" />
+                        {t.importAddRequest}
+                      </Button>
+                    )}
+                  </div>
+                </td>
               </tr>
+              {onChangeStay && openId === stay.id && (
+                <tr className="bg-secondary/40">
+                  <td colSpan={5} className="px-2.5 py-2">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${cityLabel(stay.city, lang)} · ${t.requests}`}>
+                        {REQUEST_TAGS.map((tag: RequestTag) => {
+                          const on = stay.requestTags.includes(tag)
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() =>
+                                onChangeStay(stay.id, {
+                                  requestTags: on ? stay.requestTags.filter((x) => x !== tag) : [...stay.requestTags, tag],
+                                })
+                              }
+                              className={cn(
+                                'rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
+                              )}
+                            >
+                              {REQUEST_TAG_LABELS[tag][lang]}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <Input
+                        value={stay.requestNote}
+                        placeholder={t.importRequestNotePh}
+                        aria-label={`${cityLabel(stay.city, lang)} · ${t.importRequestNotePh}`}
+                        onChange={(e) => onChangeStay(stay.id, { requestNote: e.target.value, noteOpen: true })}
+                        className="h-8 bg-card"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -150,6 +238,104 @@ function StayCheckTable({ form, excelNights }: { form: BookingFormState; excelNi
         {mismatches ? t.importMismatch.replace('{n}', String(mismatches)) : t.importAllMatch}
       </p>
     </div>
+  )
+}
+
+/** "F34", "F35", … "F41" → "F34~F41". */
+function compactCells(cells: string[]) {
+  const parsed = cells.map((a) => ({ col: a.replace(/\d+$/, ''), row: Number(a.replace(/^[A-Z]+/, '')) }))
+  const out: string[] = []
+  for (let i = 0; i < parsed.length; i++) {
+    let j = i
+    while (j + 1 < parsed.length && parsed[j + 1].col === parsed[i].col && parsed[j + 1].row === parsed[j].row + 1) j++
+    out.push(j > i ? `${parsed[i].col}${parsed[i].row}~${parsed[j].col}${parsed[j].row}` : `${parsed[i].col}${parsed[i].row}`)
+    i = j
+  }
+  return out.join(', ')
+}
+
+function Highlighted({ text, snippets }: { text: string; snippets: string[] }) {
+  const list = snippets.filter(Boolean)
+  if (!list.length) return <>{text}</>
+  const re = new RegExp(`(${list.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
+  return (
+    <>
+      {text.split(re).map((part, i) =>
+        list.some((s) => s.toLowerCase() === part.toLowerCase()) ? (
+          <mark key={i} className="rounded-sm bg-yellow-300 px-0.5 font-semibold text-black">
+            {part}
+          </mark>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
+  )
+}
+
+/** The HOTEL table region as it appears in the sheet, with row numbers, column letters and merged cells. */
+function ExcelAreaView({ area, sheet, snippets }: { area: ExcelArea; sheet: string; snippets: string[] }) {
+  const { t } = useApp()
+  return (
+    <figure className="flex flex-col gap-1">
+      <figcaption className="flex items-center gap-1.5 text-xs font-medium">
+        <FileSpreadsheet className="size-3.5 text-success" aria-hidden="true" />
+        {t.importExcelOriginal} · {t.importSheet} {sheet}
+      </figcaption>
+      <div className="overflow-x-auto rounded-md border border-[#c6c6c6] bg-white text-black">
+        <table className="w-full border-collapse font-sans text-[12px]">
+          <thead>
+            <tr className="bg-[#f3f3f3] text-[11px] text-[#666]">
+              <th className="w-9 border border-[#d4d4d4] px-1 font-normal" />
+              {area.columns.map((c) => (
+                <th key={c} className="border border-[#d4d4d4] px-1 py-0.5 font-normal">
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {area.rows.map((row) => (
+              <tr key={row.rowNumber}>
+                <th className="border border-[#d4d4d4] bg-[#f3f3f3] px-1 text-[11px] font-normal text-[#666]">
+                  {row.rowNumber}
+                </th>
+                {row.cells.map((cell) => (
+                  <td
+                    key={cell.addr}
+                    rowSpan={cell.rowSpan}
+                    colSpan={cell.colSpan}
+                    title={cell.addr}
+                    className="border border-[#d4d4d4] px-1.5 py-0.5 text-center align-middle whitespace-nowrap"
+                  >
+                    <Highlighted text={cell.text} snippets={snippets} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </figure>
+  )
+}
+
+/** "근거: B13, F34~F41 · PARADOR (1N)" plus the text of matching cells outside the HOTEL table. */
+function EvidenceLine({ evidence }: { evidence?: Evidence }) {
+  const { t } = useApp()
+  if (!evidence) return <span className="text-xs text-muted-foreground">{t.importNoEvidence}</span>
+  return (
+    <span className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+      <span>
+        {t.importEvidence}: <mark className="rounded-sm bg-yellow-300 px-0.5 font-semibold text-black">{evidence.snippet}</mark>{' '}
+        · {compactCells(evidence.cells)}
+      </span>
+      {evidence.outside.map((o) => (
+        <span key={o.addr} className="font-mono">
+          {o.addr}: <Highlighted text={o.text} snippets={[evidence.snippet]} />
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -252,6 +438,9 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
             form: toForm(o),
             hotelText: o.hotelText,
             excelNights: o.nights,
+            area: o.area,
+            evidence: o.evidence,
+            stars: o.stays[0]?.stars ?? 4,
             warnings: o.warnings,
             duplicate,
           }
@@ -403,20 +592,38 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           {t.importEdit}
                         </Button>
                       </div>
-                      <StayCheckTable form={item.form} excelNights={item.excelNights} />
-                      {item.form.specialConditions.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.form.specialConditions.map((c) => (
-                            <span
-                              key={c.id}
-                              className="flex items-center gap-1 rounded-sm bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive"
-                            >
+                      <StayCheckTable
+                        form={item.form}
+                        excelNights={item.excelNights}
+                        onChangeStay={(id, changes) =>
+                          patch(item.key, {
+                            form: { ...item.form, stays: item.form.stays.map((s) => (s.id === id ? { ...s, ...changes } : s)) },
+                          })
+                        }
+                      />
+                      <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2.5">
+                        <span className="text-xs font-semibold">{t.importReadFromExcel}</span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-sm font-medium">
+                            {t.importGrade}: {item.stars}★
+                          </span>
+                          <EvidenceLine evidence={item.evidence.find((e) => e.target === 'stars')} />
+                        </div>
+                        {item.form.specialConditions.map((c) => (
+                          <div key={c.id} className="flex flex-col gap-0.5">
+                            <span className="flex w-fit items-center gap-1 rounded-sm bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
                               <ShieldAlert className="size-3" aria-hidden="true" />
                               {describeCondition(c, t, lang)}
                             </span>
-                          ))}
-                        </div>
-                      )}
+                            <EvidenceLine evidence={item.evidence.find((e) => e.target === c.id)} />
+                          </div>
+                        ))}
+                        <ExcelAreaView
+                          area={item.area}
+                          sheet={item.sheet}
+                          snippets={item.evidence.map((e) => e.snippet)}
+                        />
+                      </div>
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="text-xs font-medium">{t.roomsByType}</span>
                         <RoomInputs
@@ -429,7 +636,6 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           {t.roomsUnit}
                         </span>
                       </div>
-                      {item.hotelText && <p className="text-xs text-muted-foreground">{item.hotelText}</p>}
                       {(item.duplicate || item.warnings.length > 0) && (
                         <ul className="flex flex-col gap-0.5 text-xs text-warning-foreground">
                           {item.duplicate && (

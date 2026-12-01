@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
+  BedDouble,
   BellRing,
   CircleDollarSign,
   FileSpreadsheet,
@@ -11,6 +12,7 @@ import {
   Pencil,
   Trash2,
   PencilLine,
+  Users,
   XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -31,6 +33,9 @@ import { ConfirmDialog } from './confirm-dialog'
 import { ConditionsBadge } from './special-conditions-panel'
 import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
+import { PaxUpdateDialog } from '@/components/pax-update-dialog'
+import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
@@ -54,6 +59,9 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const [onlyOpenConds, setOnlyOpenConds] = useState(false)
   const [onlyCancelReq, setOnlyCancelReq] = useState(false)
   const [onlyRevision, setOnlyRevision] = useState(false)
+  const [onlyRoom, setOnlyRoom] = useState(false)
+  const [roomChangeId, setRoomChangeId] = useState<string | null>(null)
+  const [paxOpen, setPaxOpen] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
 
   // Banner / notification click: show exactly the urgent items.
@@ -64,6 +72,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
     setOnlyOpenConds(false)
     setOnlyCancelReq(focus.kind === 'cancel')
     setOnlyRevision(focus.kind === 'revision')
+    setOnlyRoom(focus.kind === 'room')
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [focus])
   const [cancelReqId, setCancelReqId] = useState<string | null>(null)
@@ -82,12 +91,14 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const openCondCount = byAgency.filter(hasOpenConds).length
   const cancelReqCount = byAgency.filter(hasOpenCancelRequest).length
   const revisionCount = byAgency.filter(hasUnseenRevision).length
+  const roomCount = byAgency.filter(hasOpenRoomChange).length
 
   const rows = byAgency
     .filter((r) => status === 'all' || r.status === status)
     .filter((r) => !onlyOpenConds || hasOpenConds(r))
     .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
     .filter((r) => !onlyRevision || hasUnseenRevision(r))
+    .filter((r) => !onlyRoom || hasOpenRoomChange(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
@@ -153,6 +164,23 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{cancelReqCount}</span>
           </button>
         )}
+        {(roomCount > 0 || onlyRoom) && (
+          <button
+            type="button"
+            aria-pressed={onlyRoom}
+            onClick={() => setOnlyRoom((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyRoom
+                ? 'border-destructive bg-destructive text-white'
+                : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
+            )}
+          >
+            <BedDouble className="size-3.5" aria-hidden="true" />
+            {t.roomChangeBadge}
+            <span className="rounded bg-white/25 px-1 font-mono text-[10px] tabular-nums">{roomCount}</span>
+          </button>
+        )}
         {(revisionCount > 0 || onlyRevision) && (
           <button
             type="button"
@@ -186,11 +214,13 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{openCondCount}</span>
           </button>
         )}
-        {isManager && (
-          <div className={cn(!(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
-            <TrashButton onClick={() => setTrashOpen(true)} />
-          </div>
-        )}
+        <div className={cn('flex gap-2', !(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
+          <Button size="sm" onClick={() => setPaxOpen(true)}>
+            <Users aria-hidden="true" />
+            {t.paxTitle}
+          </Button>
+          {isManager && <TrashButton onClick={() => setTrashOpen(true)} />}
+        </div>
       </div>
 
       {rows.length === 0 ? (
@@ -220,7 +250,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   className={cn(
                     (level === 'critical' || level === 'expired') && 'bg-destructive/[0.04]',
                     level === 'warn' && 'bg-warning/[0.07]',
-                    (hasOpenCancelRequest(r) || hasUnseenRevision(r)) &&
+                    (hasOpenCancelRequest(r) || hasUnseenRevision(r) || hasOpenRoomChange(r)) &&
                       'bg-destructive/[0.08] shadow-[inset_5px_0_0_var(--destructive)]',
                   )}
                 >
@@ -236,6 +266,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     {r.groupName}
                   </button>
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
+                  <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   {r.cancelledBy === 'agency' && (
                     <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -321,6 +352,14 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                             className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
                           >
                             {t.cancelHandle}
+                          </button>
+                        ) : hasOpenRoomChange(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setRoomChangeId(r.id)}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.roomChangeHandle}
                           </button>
                         ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
                           <button
@@ -436,6 +475,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
       )}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
+      {roomChangeId && <RoomChangeDialog reservationId={roomChangeId} onClose={() => setRoomChangeId(null)} />}
+      <PaxUpdateDialog open={paxOpen} onOpenChange={setPaxOpen} />
       {cancelReqId && (
         <CancelRequestDialog
           reservationId={cancelReqId}

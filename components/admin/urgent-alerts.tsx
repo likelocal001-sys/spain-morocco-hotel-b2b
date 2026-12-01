@@ -1,15 +1,16 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BellRing, PencilLine, Siren } from 'lucide-react'
+import { BedDouble, BellRing, PencilLine, Siren } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { unseenRevisions } from '@/lib/format'
 import { useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
+import { hasOpenRoomChange } from '@/lib/room-change'
 
-export type UrgentFocus = 'cancel' | 'revision'
+export type UrgentFocus = 'cancel' | 'revision' | 'room'
 
 export function hasUnseenRevision(r: Reservation) {
   return r.status !== 'cancelled' && unseenRevisions(r).length > 0
@@ -21,7 +22,8 @@ export function useUrgentItems() {
   return useMemo(() => {
     const cancel = reservations.filter(hasOpenCancelRequest)
     const revision = reservations.filter(hasUnseenRevision)
-    return { cancel, revision, total: cancel.length + revision.length }
+    const room = reservations.filter(hasOpenRoomChange)
+    return { cancel, revision, room, total: cancel.length + revision.length + room.length }
   }, [reservations])
 }
 
@@ -50,7 +52,7 @@ function beep() {
  */
 export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
   const { t } = useApp()
-  const { cancel, revision, total } = useUrgentItems()
+  const { cancel, revision, room, total } = useUrgentItems()
   const seen = useRef<Set<string> | null>(null)
   const onOpenRef = useRef(onOpen)
   onOpenRef.current = onOpen
@@ -59,6 +61,7 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
     const keys = [
       ...cancel.map((r) => `c:${r.id}:${r.cancelRequest?.requestedAt}`),
       ...revision.map((r) => `r:${r.id}:${unseenRevisions(r).at(-1)?.id}`),
+      ...room.map((r) => `m:${r.id}:${r.roomChange?.requestedAt}`),
     ]
     if (seen.current === null) {
       // First load: everything already pending is shown by the banner, no sound.
@@ -69,23 +72,29 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
     keys.forEach((k) => seen.current!.add(k))
     if (!fresh.length) return
     const newCancel = fresh.filter((k) => k.startsWith('c:')).length
-    const newRevision = fresh.length - newCancel
-    const title = newCancel ? `${t.cancelRequested} +${newCancel}` : `${t.urgentRevision} +${newRevision}`
+    const newRoom = fresh.filter((k) => k.startsWith('m:')).length
+    const newRevision = fresh.length - newCancel - newRoom
+    const focus: UrgentFocus = newCancel ? 'cancel' : newRoom ? 'room' : 'revision'
+    const title = newCancel
+      ? `${t.cancelRequested} +${newCancel}`
+      : newRoom
+        ? `${t.roomChangeBadge} +${newRoom}`
+        : `${t.urgentRevision} +${newRevision}`
     beep()
     toast.error(title, {
       duration: Infinity,
       description: t.urgentToastDesc,
-      action: { label: t.urgentView, onClick: () => onOpenRef.current(newCancel ? 'cancel' : 'revision') },
+      action: { label: t.urgentView, onClick: () => onOpenRef.current(focus) },
     })
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const n = new Notification(`SPAIN HOTEL DESK · ${title}`, { body: t.urgentToastDesc, requireInteraction: true })
       n.onclick = () => {
         window.focus()
-        onOpenRef.current(newCancel ? 'cancel' : 'revision')
+        onOpenRef.current(focus)
         n.close()
       }
     }
-  }, [cancel, revision, t])
+  }, [cancel, revision, room, t])
 
   useEffect(() => {
     const base = document.title.replace(/^🔴 \(\d+\) /, '')
@@ -99,7 +108,7 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
 /** Sticky red banner on every operations tab while anything urgent is open. */
 export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void }) {
   const { t } = useApp()
-  const { cancel, revision, total } = useUrgentItems()
+  const { cancel, revision, room, total } = useUrgentItems()
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
 
   useEffect(() => {
@@ -124,6 +133,12 @@ export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void 
           <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('cancel')}>
             <BellRing aria-hidden="true" />
             {t.cancelRequested} {cancel.length}
+          </Button>
+        )}
+        {room.length > 0 && (
+          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('room')}>
+            <BedDouble aria-hidden="true" />
+            {t.roomChangeBadge} {room.length}
           </Button>
         )}
         {revision.length > 0 && (

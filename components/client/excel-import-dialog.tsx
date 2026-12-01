@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { buildBookingInput, formNights, formRooms, type BookingFormState } from '@/components/client/booking-form'
 import { NewBookingDialog } from '@/components/client/new-booking-dialog'
 import { describeCondition } from '@/lib/conditions'
+import { DEFAULT_BLOCK } from '@/lib/pax-files'
 import {
   parseOrderWorkbook,
   type Evidence,
@@ -65,7 +66,8 @@ function toForm(order: ParsedOrder): BookingFormState {
       requestNote: s.note ?? '',
       noteOpen: Boolean(s.note),
     })),
-    rooms: { single: 0, twin: 0, triple: 0 },
+    // Standard block requested from the hotels when the order arrives; adjusted later from status sheets / rooming lists.
+    rooms: { ...DEFAULT_BLOCK },
     breakfast: true,
     requests: order.title,
     roomingList: undefined,

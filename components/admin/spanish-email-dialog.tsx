@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cityLabel, REQUEST_TAG_LABELS } from '@/lib/i18n'
 import { formatDate, getStays, nightsBetween, totalRooms } from '@/lib/format'
-import type { Hotel, Reservation, Stay } from '@/lib/types'
+import type { Hotel, Reservation, RoomCounts, Stay } from '@/lib/types'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -160,6 +160,46 @@ export function buildTransferEmail(source: Reservation, group: HotelGroup, targe
         : []),
     '',
     'Les agradeceríamos que nos confirmaran el cambio y la tarifa aplicable.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
+  return { subject, body }
+}
+
+/** Spanish email asking a hotel to change the number of rooms held for a group. */
+export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts) {
+  const { hotel, stays } = group
+  const label: Record<keyof RoomCounts, [string, string]> = {
+    single: ['individual', 'individuales'],
+    twin: ['doble (twin)', 'dobles (twin)'],
+    triple: ['triple', 'triples'],
+  }
+  const line = (k: keyof RoomCounts) => {
+    const a = from[k] ?? 0
+    const b = to[k] ?? 0
+    if (a === b) return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${b} (sin cambios)`
+    const diff = b - a
+    return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${a} → ${b} (${diff > 0 ? `añadir ${diff}` : `liberar ${-diff}`})`
+  }
+  const total = (x: RoomCounts) => (x.single ?? 0) + (x.twin ?? 0) + (x.triple ?? 0)
+  const subject = `Modificación de habitaciones – ${r.id} (${formatDate(stays[0].checkIn, 'es')})`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    'Les escribimos para modificar el número de habitaciones de la siguiente reserva de grupo:',
+    '',
+    `• Referencia: ${r.id}`,
+    `• Grupo: ${r.groupName}`,
+    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
+    '',
+    'Nueva distribución:',
+    ...(['twin', 'single', 'triple'] as const).filter((k) => (from[k] ?? 0) || (to[k] ?? 0)).map(line),
+    `• Total: ${total(from)} → ${total(to)} habitaciones`,
+    ...(to.triple && !from.triple ? ['', 'Para la habitación triple, les rogamos que confirmen si es triple real o doble con cama supletoria.'] : []),
+    '',
+    'Les agradeceríamos que nos confirmaran el cambio y si afecta a la tarifa o a las condiciones de cancelación.',
     '',
     'Atentamente,',
     'SPAIN HOTEL DESK',

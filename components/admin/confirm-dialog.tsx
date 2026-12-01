@@ -24,6 +24,7 @@ import {
 } from '@/lib/format'
 import { openConditions } from '@/lib/conditions'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
+import { hasOpenRoomChange } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 
@@ -104,6 +105,7 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
     e.preventDefault()
     if (drafts.some((d) => !d.stay.hotelId)) return setError(t.errHotel)
     if (hasOpenCancelRequest(reservation)) return setError(t.errCancelRequestOpen)
+    if (hasOpenRoomChange(reservation)) return setError(t.errRoomChangeOpen)
     if (openConditions(reservation, hotelById, drafts.map((d) => d.stay)).length) return setError(t.errConditionsOpen)
     if (drafts.some((d) => !(Number(d.amount) > 0))) return setError(t.errAmount)
     if (drafts.some((d) => !d.limit)) return setError(t.errLimit)

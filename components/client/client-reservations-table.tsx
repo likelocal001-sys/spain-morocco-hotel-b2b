@@ -2,6 +2,7 @@
 
 import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Wallet, XCircle } from 'lucide-react'
 import { agencyCancelMode } from './client-cancel-dialog'
+import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
@@ -63,6 +64,17 @@ export function ClientReservationsTable({
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
               <TableCell className="max-w-[240px] text-sm font-medium whitespace-normal">
                 {r.groupName}
+                {hasOpenRoomChange(r) && (
+                  <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/25 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
+                    {t.roomChangePendingAgency} {formatRooms(r.roomChange!.from)} → {formatRooms(r.roomChange!.to)}
+                  </span>
+                )}
+                {r.pax != null && (
+                  <span className="mt-1 block text-[11px] text-muted-foreground">
+                    PAX {r.pax}
+                    {r.tc ? ` + T/C ${r.tc}` : ''}
+                  </span>
+                )}
                 {r.status !== 'cancelled' && r.cancelRequest?.status === 'open' && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
                     <BellRing className="size-3" aria-hidden="true" />

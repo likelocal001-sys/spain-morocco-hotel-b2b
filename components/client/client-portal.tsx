@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, FileSpreadsheet, FileText, Plus, Receipt } from 'lucide-react'
+import { AlertTriangle, FileSpreadsheet, FileText, Plus, Receipt, Users } from 'lucide-react'
 import { PaymentStatusDialog } from '@/components/admin/payment-status-dialog'
 import { DocumentDialog, type DocumentKind } from '@/components/document-dialog'
 import { StatCard } from '@/components/stat-card'
@@ -17,12 +17,14 @@ import { InvoiceDialog } from './invoice-dialog'
 import { NewBookingDialog } from './new-booking-dialog'
 import { ExcelImportDialog } from './excel-import-dialog'
 import { ClientCancelDialog } from './client-cancel-dialog'
+import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
   const [bookingOpen, setBookingOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [paxOpen, setPaxOpen] = useState(false)
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -57,7 +59,7 @@ export function ClientPortal() {
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
       <button
         type="button"
         onClick={() => setImportOpen(true)}
@@ -85,6 +87,19 @@ export function ClientPortal() {
         <span className="flex min-w-0 flex-col">
           <span className="text-base font-bold">{t.manualOrder}</span>
           <span className="text-sm text-muted-foreground">{t.manualOrderHint}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setPaxOpen(true)}
+        className="flex w-full items-center gap-4 rounded-lg border-2 border-primary/40 bg-card px-5 py-4 text-left transition-colors hover:border-primary hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-secondary text-primary">
+          <Users className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.paxTitle}</span>
+          <span className="text-sm text-muted-foreground">{t.paxTileHint}</span>
         </span>
       </button>
       </div>
@@ -145,6 +160,7 @@ export function ClientPortal() {
 
       <NewBookingDialog open={bookingOpen} onOpenChange={setBookingOpen} />
       <ExcelImportDialog open={importOpen} onOpenChange={setImportOpen} />
+      <PaxUpdateDialog open={paxOpen} onOpenChange={setPaxOpen} />
       {cancelling && <ClientCancelDialog reservation={cancelling} onClose={() => setCancelling(null)} />}
       {editing && (
         <NewBookingDialog

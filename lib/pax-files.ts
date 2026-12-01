@@ -30,10 +30,15 @@ export function joinRef(mmdd: GridValue, seq: GridValue) {
   return a.padStart(4, '0') + (s ? s.padStart(2, '0') : '')
 }
 
-/** A reservation belongs to a REF when its group name contains the REF digits as a whole number. */
+/**
+ * A reservation belongs to a REF when its group name contains the REF digits as one number,
+ * allowing spaces or hyphens between them: "TON-011593", "TON 0115 93 EKF" and "TON 011593" all match 011593.
+ */
 export function matchesRef(r: Reservation, ref: string) {
   if (!ref) return false
-  return new RegExp(`(^|\\D)${ref}(\\D|$)`).test(r.groupName)
+  const digits = ref.replace(/\D/g, '')
+  const pattern = digits.split('').join('[\\s-]*')
+  return new RegExp(`(^|\\D)${pattern}(\\D|$)`).test(r.groupName)
 }
 
 /* ------------------------------------------------------------------ status sheet */

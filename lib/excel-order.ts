@@ -387,7 +387,7 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [])
 
 /** Grid for one exceljs worksheet. Merged cells repeat the master value. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
+export function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
   const grid: Grid = []
   for (let r = 1; r <= ws.rowCount; r++) {
     const row: GridValue[] = []

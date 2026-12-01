@@ -1,0 +1,220 @@
+import type { Grid, GridValue } from './excel-order'
+import type { Reservation, RoomCounts } from './types'
+
+/**
+ * Two kinds of agency files change the head count of a group before departure:
+ *  - 모객현황표 (status sheet): one row per departure with PAX, T/C, 출확 — many groups per file
+ *  - 루밍리스트 (rooming list): one group, the final room-by-room list
+ */
+
+const text = (v: GridValue) => (v == null ? '' : v instanceof Date ? v.toISOString() : String(v)).trim()
+
+function toISO(v: GridValue): string | undefined {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0, 10)
+  if (typeof v === 'number' && v > 20000 && v < 80000) {
+    return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10)
+  }
+  return undefined
+}
+
+const num = (v: GridValue) => {
+  const n = typeof v === 'number' ? v : Number(text(v).replace(/[^\d.]/g, ''))
+  return Number.isFinite(n) ? n : undefined
+}
+
+/** "1001" + 13 → "100113"; "0922" + 134 → "0922134". */
+export function joinRef(mmdd: GridValue, seq: GridValue) {
+  const a = text(mmdd).replace(/\D/g, '')
+  const s = text(seq).replace(/\D/g, '')
+  if (!a) return ''
+  return a.padStart(4, '0') + (s ? s.padStart(2, '0') : '')
+}
+
+/** A reservation belongs to a REF when its group name contains the REF digits as a whole number. */
+export function matchesRef(r: Reservation, ref: string) {
+  if (!ref) return false
+  return new RegExp(`(^|\\D)${ref}(\\D|$)`).test(r.groupName)
+}
+
+/* ------------------------------------------------------------------ status sheet */
+
+export interface StatusRow {
+  sheet: string
+  row: number
+  ref: string
+  departure?: string
+  tourName: string
+  inOut: string
+  pax: number
+  /** Tour conductors travelling with the group. */
+  tc: number
+  confirmed: boolean
+  remark: string
+}
+
+export function isStatusSheet(grid: Grid) {
+  return grid.some((row) => row.some((v) => /^TOUR\s*REF/i.test(text(v))))
+}
+
+export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
+  let header = -1
+  for (let r = 0; r < grid.length && header < 0; r++) if (grid[r].some((v) => /^TOUR\s*REF/i.test(text(v)))) header = r
+  if (header < 0) return []
+  const cells = grid[header].map(text)
+  const col = (re: RegExp) => cells.findIndex((v) => re.test(v))
+  const refCol = col(/^TOUR\s*REF/i)
+  const dateCol = col(/출발일|^DATE/i)
+  const nameCol = col(/TOUR\s*NAME|상품/i)
+  const inOutCol = col(/IN-?OUT/i)
+  const paxCol = col(/^PAX/i)
+  const confCol = col(/출확/)
+  const remarkCol = col(/REMARK|비고/i)
+
+  const rows: StatusRow[] = []
+  for (let r = header + 1; r < grid.length; r++) {
+    const row = grid[r]
+    const ref = joinRef(row[refCol] ?? null, row[refCol + 1] ?? null)
+    if (!ref || ref.length < 5) continue
+    rows.push({
+      sheet,
+      row: r + 1,
+      ref,
+      departure: dateCol >= 0 ? toISO(row[dateCol] ?? null) : undefined,
+      tourName: nameCol >= 0 ? text(row[nameCol] ?? null) : '',
+      inOut: inOutCol >= 0 ? text(row[inOutCol] ?? null) : '',
+      pax: (paxCol >= 0 ? num(row[paxCol] ?? null) : 0) ?? 0,
+      // The column right after PAX holds the number of tour conductors.
+      tc: (paxCol >= 0 ? num(row[paxCol + 1] ?? null) : 0) ?? 0,
+      confirmed: confCol >= 0 && /^O$/i.test(text(row[confCol] ?? null)),
+      remark: remarkCol >= 0 ? text(row[remarkCol] ?? null) : '',
+    })
+  }
+  return rows
+}
+
+/* ------------------------------------------------------------------ rooming list */
+
+export interface RoomingCount {
+  ref: string
+  refText: string
+  /** Rooms counted from the ROOM TYPE column. */
+  rooms: RoomCounts
+  /** People listed (guests + conductor rows). */
+  people: number
+  /** TOTAL PAX as written. */
+  totalPax?: number
+  tc: number
+  /** ROOM TYPE code as written, e.g. 110100 = twin 11 · triple 01 · single 00. */
+  code?: string
+  codeRooms?: RoomCounts
+  codeMatches?: boolean
+  /** Room labels that could not be classified. */
+  unknown: string[]
+}
+
+export function isRoomingList(grid: Grid) {
+  return grid.some((row) => row.some((v) => /ROOMING\s*LIST/i.test(text(v)))) ||
+    grid.some((row) => row.some((v) => /^ROOM\s*TYPE$/i.test(text(v))) && row.some((v) => /^NO\.?$/i.test(text(v))))
+}
+
+/** "110100" → twin 11, triple 1, single 0. */
+function decodeRoomCode(raw: string): RoomCounts | undefined {
+  const d = raw.replace(/\D/g, '')
+  if (!d || d.length > 6) return undefined
+  const p = d.padStart(6, '0')
+  return { twin: Number(p.slice(0, 2)), triple: Number(p.slice(2, 4)), single: Number(p.slice(4, 6)) }
+}
+
+export function parseRoomingList(grid: Grid): RoomingCount {
+  // REF: "REF : TON 102163 - …" or a bare number line like "0922134".
+  let refText = ''
+  let ref = ''
+  for (const row of grid) {
+    const cells = row.map(text)
+    const label = cells.findIndex((v) => /^REF\.?\s*:?$/i.test(v))
+    if (label >= 0) {
+      refText = cells.slice(label + 1).find(Boolean) ?? ''
+      ref = refText.match(/(\d{5,})/)?.[1] ?? ''
+      if (ref) break
+    }
+  }
+  if (!ref) {
+    for (const row of grid) {
+      const v = row.map(text).find((x) => /^\d{5,}$/.test(x))
+      if (v) {
+        ref = v
+        refText = v
+        break
+      }
+    }
+  }
+
+  const valueAfter = (re: RegExp) => {
+    for (const row of grid) {
+      const cells = row.map(text)
+      const i = cells.findIndex((v) => re.test(v))
+      if (i >= 0) return cells.slice(i + 1).find(Boolean)
+    }
+    return undefined
+  }
+  const totalPax = num(valueAfter(/TOTAL\s*PAX/i) ?? null)
+  const code = valueAfter(/ROOM\s*TYPE$/i)?.replace(/\.0+$/, '')
+
+  let header = -1
+  let typeCol = -1
+  let nameCols: number[] = []
+  for (let r = 0; r < grid.length && header < 0; r++) {
+    const cells = grid[r].map(text)
+    const t = cells.findIndex((v) => /^ROOM\s*TYPE$/i.test(v))
+    if (t >= 0 && cells.some((v) => /^NO\.?$/i.test(v))) {
+      header = r
+      typeCol = t
+      nameCols = cells.map((v, i) => (/NAME/i.test(v) ? i : -1)).filter((i) => i >= 0)
+    }
+  }
+
+  const rooms: RoomCounts = { single: 0, twin: 0, triple: 0 }
+  const unknown: string[] = []
+  // A room label ("TWN - 1") is merged over its guests' rows, so count each label once.
+  const seen = new Set<string>()
+  let people = 0
+  let tc = 0
+  if (header >= 0) {
+    for (let r = header + 1; r < grid.length; r++) {
+      const cells = grid[r].map(text)
+      const label = cells[typeCol] ?? ''
+      if (/ROOM\s*TYPE/i.test(label)) continue // second line of a merged header
+      const names = [...nameCols, typeCol + 1, typeCol + 2]
+        .map((c) => cells[c] ?? '')
+        .filter((n) => n && !/NAME/i.test(n))
+      if (names.length) people++
+      if (names.some((n) => /CONDUCTOR|T\/C|인솔/i.test(n))) tc++
+      if (!label) continue
+      const key = label.toUpperCase().replace(/\s+/g, '')
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (/^(TWN|TWIN|TW|DBL|DOUBLE|DB)/.test(key)) rooms.twin++
+      else if (/^(TRP|TRIPLE|TPL|TR)/.test(key)) rooms.triple++
+      else if (/^(SGL|SINGLE|SG|SNG)/.test(key)) rooms.single++
+      else unknown.push(label)
+    }
+  }
+  const codeRooms = code ? decodeRoomCode(code) : undefined
+  const codeMatches = codeRooms
+    ? codeRooms.twin === rooms.twin && codeRooms.triple === rooms.triple && codeRooms.single === rooms.single
+    : undefined
+  return { ref, refText, rooms, people, totalPax, tc, code, codeRooms, codeMatches, unknown }
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+/** Rooms for a head count before the rooming list exists: two per twin, an odd one and each T/C in a single. */
+export function roomsForPax(pax: number, tc: number): RoomCounts {
+  return { twin: Math.floor(pax / 2), single: (pax % 2) + tc, triple: 0 }
+}
+
+export const DEFAULT_BLOCK: RoomCounts = { single: 3, twin: 15, triple: 0 }
+
+export function sameRooms(a: RoomCounts, b: RoomCounts) {
+  return a.single === b.single && a.twin === b.twin && a.triple === b.triple
+}

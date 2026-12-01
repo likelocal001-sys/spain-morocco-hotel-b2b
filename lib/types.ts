@@ -86,6 +86,31 @@ export interface ConditionCheck {
   verifiedHotels?: Record<string, string>
 }
 
+export type RoomSource = 'status' | 'rooming' | 'manual'
+
+export interface RoomChange {
+  status: 'open'
+  requestedAt: string
+  requestedBy: 'agency' | 'ops'
+  source: RoomSource
+  fileName?: string
+  from: RoomCounts
+  to: RoomCounts
+  pax?: number
+  tc?: number
+  /** Hotel group key (hotel id) → when operations confirmed the hotel updated the rooms. */
+  hotelUpdated?: Record<string, string>
+}
+
+export interface RoomVersion {
+  at: string
+  source: RoomSource | 'applied'
+  rooms: RoomCounts
+  pax?: number
+  tc?: number
+  fileName?: string
+}
+
 /** Agency asked to cancel a booking that is already with the hotels; operations handle it. */
 export interface CancelRequest {
   status: 'open' | 'rejected'
@@ -127,6 +152,13 @@ export interface Reservation {
   cancelledAt?: string
   cancelledBy?: 'agency'
   cancelRequest?: CancelRequest
+  /** Latest head count from the agency (status sheet or rooming list). */
+  pax?: number
+  /** Tour conductors. */
+  tc?: number
+  /** Room change waiting for the hotels to be updated. `rooms` keeps what the hotels hold until it is applied. */
+  roomChange?: RoomChange
+  roomHistory?: RoomVersion[]
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>
 }

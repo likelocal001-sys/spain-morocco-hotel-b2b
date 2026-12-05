@@ -370,7 +370,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                           >
                             {t.conditionsOpen} {openConditions(r, hotelById).length}
                           </button>
-                        ) : blockProgress(r).all ? (
+                        ) : blockProgress(r).ready ? (
                           <Button size="xs" onClick={() => setConfirming(r)}>
                             <BadgeCheck aria-hidden="true" />
                             {t.finalComplete}
@@ -378,7 +378,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         ) : (
                           <span
                             className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground tabular-nums"
-                            title={t.allBlocksHint}
+                            title={blockProgress(r).all ? t.evidenceBlocksHint : t.allBlocksHint}
                           >
                             {t.blocksStatus} {blockProgress(r).secured}/{blockProgress(r).total}
                           </span>

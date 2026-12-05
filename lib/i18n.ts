@@ -1,6 +1,18 @@
 import type { City, GroupCheck, KnownCity, Lang, NegotiationStep, RequestTag, Stay } from './types'
 
 const ko = {
+  requestReplies: '요청사항 호텔 답변',
+  requestRepliesHint: '호텔 답변 메일을 보고 요청마다 결과를 표시하세요. 불가·대안은 여행사 화면에 표시됩니다.',
+  replyAccepted: '수락',
+  replyDeclined: '불가',
+  replyAlternative: '대안',
+  replyNotePlaceholder: '호텔 답변 내용 (예: 레이트 체크아웃은 13시까지만 가능)',
+  replyNoteRequired: '불가·대안은 호텔 답변 내용을 적어야 합니다',
+  requestNoteItem: '추가 요청',
+  requestGeneralItem: '전체 요청사항',
+  requestsOpenHint: '호텔 답변을 확인하지 않은 요청사항이 있어 최종 완료할 수 없습니다',
+  requestsOpen: '요청 답변 미확인',
+  requestOutcomeTitle: '호텔이 수락하지 않은 요청',
   assignee: '담당',
   assigneeNone: '담당자 미지정',
   assigneeClaim: '내가 담당하기',
@@ -746,6 +758,18 @@ const ko = {
 export type Dict = typeof ko
 
 const es: Dict = {
+  requestReplies: 'Respuesta del hotel a las peticiones',
+  requestRepliesHint: 'Marque el resultado de cada petición según el correo del hotel. Las rechazadas o con alternativa se muestran a la agencia.',
+  replyAccepted: 'Aceptada',
+  replyDeclined: 'Rechazada',
+  replyAlternative: 'Alternativa',
+  replyNotePlaceholder: 'Respuesta del hotel (p. ej. salida tardía solo hasta las 13:00)',
+  replyNoteRequired: 'Indique la respuesta del hotel si la rechaza o propone una alternativa',
+  requestNoteItem: 'Petición adicional',
+  requestGeneralItem: 'Observaciones generales',
+  requestsOpenHint: 'Hay peticiones sin respuesta del hotel; no se puede finalizar',
+  requestsOpen: 'Peticiones sin respuesta',
+  requestOutcomeTitle: 'Peticiones no aceptadas por el hotel',
   assignee: 'Responsable',
   assigneeNone: 'Sin responsable',
   assigneeClaim: 'Asignármela',

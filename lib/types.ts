@@ -54,9 +54,23 @@ export interface CheckRecord {
   evidence?: AttachedFile
 }
 
+/** What a hotel answered to one request of a stay. */
+export interface RequestReply {
+  status: 'accepted' | 'declined' | 'alternative'
+  /** The hotel's answer; required when it declined or offered something else. */
+  note?: string
+  /** Fingerprint of the request and hotel when answered: a changed request or hotel needs a new answer. */
+  sig: string
+  at: string
+  byId: string
+  byName: string
+}
+
 export interface StayNegotiation {
   steps: NegotiationStep[]
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
+  /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
+  requestReplies?: Record<string, RequestReply>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
   note?: string

@@ -36,6 +36,7 @@ import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from '.
 import { UrgentChangeChip, hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
 import { hasPendingProposal, urgentChangeDays } from '@/lib/proposal'
 import { canHandle, needsAssignee } from '@/lib/assignee'
+import { openRequestCount } from '@/lib/request-replies'
 import { AssigneeControl } from './assignee'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
@@ -423,6 +424,15 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                             className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
                           >
                             {t.revisionBadge}
+                          </button>
+                        ) : blockProgress(r).all && openRequestCount(r) > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.requestsOpenHint}
+                            className="rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15"
+                          >
+                            {t.requestsOpen} {openRequestCount(r)}
                           </button>
                         ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
                           <button

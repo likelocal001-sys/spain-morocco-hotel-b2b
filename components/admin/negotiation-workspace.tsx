@@ -48,6 +48,8 @@ import type {
 } from '@/lib/types'
 import { RevisionPanel } from './revision-panel'
 import { hasPendingProposal } from '@/lib/proposal'
+import { openRequestCount } from '@/lib/request-replies'
+import { RequestReplies } from './request-replies'
 import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
@@ -93,6 +95,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   const stays = getStays(r)
   const progress = negotiationProgress(r)
   const blocks = blockProgress(r)
+  const openRequests = openRequestCount(r)
   const openConds = openConditions(r, hotelById).length
 
   function toggleStay(stayId: string) {
@@ -245,6 +248,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                 stay={stay}
                 open={openIds.has(stay.id)}
                 onToggle={() => toggleStay(stay.id)}
+                reservation={r}
                 rooms={r.rooms}
                 negotiation={r.negotiation?.[stay.id] ?? { steps: [] }}
                 onPatch={(changes, startsWork) => patchStay(stay.id, changes, startsWork)}
@@ -271,6 +275,10 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
                 {t.proposalBlocksConfirm}
               </p>
+            ) : blocks.all && openRequests > 0 ? (
+              <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
+                {t.requestsOpenHint} ({t.requestsOpen} {openRequests})
+              </p>
             ) : blocks.all && openConds > 0 ? (
               <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
                 {t.conditionsBlockHint} ({t.conditionsOpen} {openConds})
@@ -293,6 +301,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
 }
 
 function StayCard({
+  reservation,
   index,
   stay,
   open,
@@ -310,6 +319,7 @@ function StayCard({
   onToggle: () => void
   rooms: RoomCounts
   negotiation: StayNegotiation
+  reservation: Reservation
   onPatch: (changes: Partial<StayNegotiation>, startsWork?: boolean) => void
   onAssignHotel: (hotelId: string | undefined) => void
   prevHotelId?: string
@@ -395,6 +405,7 @@ function StayCard({
       {open && (
       <div id={`${fieldId}-body`} className="flex flex-col gap-3 px-4 pb-4">
       <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
+      <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} />
 
       <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
         <div className="flex flex-col gap-3">

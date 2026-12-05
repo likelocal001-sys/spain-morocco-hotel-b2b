@@ -14,6 +14,7 @@ import { urgentChangeDays } from '@/lib/proposal'
 import { CheckItem } from './check-item'
 import { buildRoomChangeEmail, groupStaysByHotel } from './spanish-email-dialog'
 import { UrgentChangeChip } from './urgent-alerts'
+import { HandleGuard } from './assignee'
 
 export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
   const { t } = useApp()
@@ -71,6 +72,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             <span className="font-mono">{r.id}</span> · {r.groupName}
           </DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={r}>
 
         {urgent && (
           <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2">
@@ -220,6 +222,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             {t.roomChangeApply}
           </Button>
         </div>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

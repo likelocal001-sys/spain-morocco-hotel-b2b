@@ -12,6 +12,7 @@ import { formatDate, getStays, nightsBetween, totalRooms } from '@/lib/format'
 import type { Hotel, Reservation, RoomCounts, Stay } from '@/lib/types'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { HandleGuard } from './assignee'
 
 const hasKorean = (text: string) => /[\u3131-\uD79D]/.test(text)
 
@@ -284,6 +285,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
           <DialogTitle>{t.emailTitle}</DialogTitle>
           <DialogDescription>{t.emailDesc}</DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={reservation}>
         {groups.length > 1 && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.itinerary}>
             {groups.map((g, index) => (
@@ -379,6 +381,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
             {t.openMail}
           </Button>
         </div>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

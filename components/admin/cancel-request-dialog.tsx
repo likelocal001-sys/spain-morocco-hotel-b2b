@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { findTransferCandidates, stayRates, type TransferCandidate } from '@/lib/transfer'
 import type { Hotel, Reservation } from '@/lib/types'
 import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, type HotelGroup } from './spanish-email-dialog'
+import { HandleGuard } from './assignee'
 
 export function hasOpenCancelRequest(r: Reservation) {
   return r.status !== 'cancelled' && r.cancelRequest?.status === 'open'
@@ -277,6 +278,7 @@ export function CancelRequestDialog({
             <span className="font-mono">{r.id}</span> · {r.groupName}
           </DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={r}>
 
         <div className="flex flex-col gap-1 rounded-md border-2 border-destructive/40 bg-destructive/[0.05] px-3 py-2.5 text-sm">
           <p>
@@ -423,6 +425,7 @@ export function CancelRequestDialog({
             </>
           )}
         </div>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

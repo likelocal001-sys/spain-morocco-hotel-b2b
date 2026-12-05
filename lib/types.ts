@@ -164,6 +164,20 @@ export interface CancelRequest {
   rejectReason?: string
 }
 
+/** An operations team member, as stored on a booking (staff cannot look up each other's profiles). */
+export interface StaffRef {
+  id: string
+  name: string
+}
+
+export interface AssigneeChange {
+  at: string
+  from?: StaffRef
+  to: StaffRef
+  by: StaffRef
+  reason?: string
+}
+
 export interface Reservation {
   id: string
   agencyId: string
@@ -202,6 +216,9 @@ export interface Reservation {
   roomHistory?: RoomVersion[]
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>
+  /** The one team member responsible for completing this booking. */
+  assignee?: StaffRef
+  assigneeHistory?: AssigneeChange[]
 }
 
 export interface BookingSnapshot {

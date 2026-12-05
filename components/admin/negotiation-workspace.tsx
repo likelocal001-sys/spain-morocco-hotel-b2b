@@ -50,6 +50,8 @@ import { RevisionPanel } from './revision-panel'
 import { hasPendingProposal } from '@/lib/proposal'
 import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
+import { AssigneeControl, HandleGuard } from './assignee'
+import { canHandle } from '@/lib/assignee'
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -81,7 +83,7 @@ function withRecord<K extends string>(
 }
 
 export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmail }: Props) {
-  const { t, lang, reservations, agencyName, updateReservation, hotelById } = useApp()
+  const { t, lang, profile, reservations, agencyName, updateReservation, hotelById } = useApp()
   const r = reservations.find((x) => x.id === reservationId)
   const [openIds, setOpenIds] = useState<Set<string>>(() =>
     r ? new Set(getStays(r).filter((s) => !isBlockSecured(r, s.id)).map((s) => s.id)) : new Set(),
@@ -147,7 +149,9 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               {rooms} rooms (S{r.rooms.single} / T{r.rooms.twin} / Tr{r.rooms.triple})
             </span>
           </DialogDescription>
+          {canHandle(r, profile) && <AssigneeControl reservation={r} />}
         </DialogHeader>
+        <HandleGuard reservation={r}>
 
         <RevisionPanel reservation={r} />
 
@@ -282,6 +286,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               </p>
             ))}
         </div>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

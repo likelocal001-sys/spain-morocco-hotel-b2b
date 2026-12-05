@@ -1,0 +1,439 @@
+'use client'
+
+import { useState } from 'react'
+import { AlertTriangle, FileSpreadsheet, Upload, Users } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { uploadAttachment } from '@/lib/attachments'
+import { worksheetGrid } from '@/lib/excel-order'
+import { formatShortDate } from '@/lib/format'
+import {
+  isRoomingList,
+  isStatusSheet,
+  matchesRef,
+  parseRoomingList,
+  parseStatusSheet,
+  roomsForPax,
+  sameRooms,
+  type RoomingCount,
+  type StatusRow,
+} from '@/lib/pax-files'
+import { ROOM_ORDER, ROOM_SHORT, buildRoomUpdate, formatRooms, roomDiff } from '@/lib/room-change'
+import { useApp } from '@/lib/store'
+import { cn } from '@/lib/utils'
+import type { AttachedFile, Reservation, RoomCounts } from '@/lib/types'
+
+interface Line {
+  key: string
+  reservation: Reservation
+  include: boolean
+  rooms: RoomCounts
+  pax: number
+  tc: number
+  /** What the file says, for display. */
+  status?: StatusRow
+  rooming?: RoomingCount
+  warnings: string[]
+}
+
+type Mode = { kind: 'status'; rows: StatusRow[]; unmatched: StatusRow[] } | { kind: 'rooming'; count: RoomingCount }
+
+function RoomEdit({ rooms, onChange, id }: { rooms: RoomCounts; onChange: (r: RoomCounts) => void; id: string }) {
+  return (
+    <span className="flex items-center gap-1">
+      {ROOM_ORDER.map((k) => (
+        <label key={k} htmlFor={`${id}-${k}`} className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+          {ROOM_SHORT[k]}
+          <Input
+            id={`${id}-${k}`}
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={99}
+            value={rooms[k] || ''}
+            placeholder="0"
+            onChange={(e) => onChange({ ...rooms, [k]: Math.min(99, Math.max(0, Number(e.target.value) || 0)) })}
+            className="h-7 w-11 px-1 text-center font-mono text-xs tabular-nums"
+          />
+        </label>
+      ))}
+    </span>
+  )
+}
+
+/** Upload a 모객현황표 or a rooming list, compare with each group's rooms and raise room change requests. */
+export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t, lang, role, reservations, agencyName, updateReservation } = useApp()
+  const isOps = role !== 'client'
+  const [file, setFile] = useState<File | null>(null)
+  const [mode, setMode] = useState<Mode | null>(null)
+  const [lines, setLines] = useState<Line[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [showUnmatched, setShowUnmatched] = useState(false)
+
+  function reset() {
+    setFile(null)
+    setMode(null)
+    setLines([])
+    setError(null)
+    setShowUnmatched(false)
+  }
+
+  function close(o: boolean) {
+    if (busy) return
+    onOpenChange(o)
+    if (!o) reset()
+  }
+
+  const active = reservations.filter((r) => r.status !== 'cancelled')
+  const currentTarget = (r: Reservation) => r.roomChange?.to ?? r.rooms
+
+  async function handleFile(f: File | undefined) {
+    if (!f) return
+    if (!/\.xlsx$/i.test(f.name)) return setError(t.importErrType)
+    setError(null)
+    setBusy(true)
+    try {
+      const ExcelJS = (await import('exceljs')).default
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load(await f.arrayBuffer())
+      const grids = wb.worksheets
+        .filter((ws) => !ws.state || ws.state === 'visible')
+        .map((ws) => ({ name: ws.name, grid: worksheetGrid(ws).grid }))
+
+      const statusGrids = grids.filter((g) => isStatusSheet(g.grid))
+      const roomingGrid = grids.find((g) => isRoomingList(g.grid))
+      if (statusGrids.length) {
+        const rows = statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name))
+        const next: Line[] = []
+        const unmatched: StatusRow[] = []
+        for (const row of rows) {
+          const matched = active.filter((r) => matchesRef(r, row.ref))
+          if (!matched.length) {
+            unmatched.push(row)
+            continue
+          }
+          for (const r of matched) {
+            const suggested = roomsForPax(row.pax, row.tc)
+            const warnings: string[] = []
+            if (row.pax === 0) warnings.push(t.paxZero)
+            const deltas = roomDiff(currentTarget(r), suggested)
+            const grows = deltas.some((d) => d.delta > 0)
+            // Releasing rooms early can lose the block if sales pick up, so reductions are opt-in.
+            if (row.pax > 0 && deltas.length && !grows) warnings.push(t.paxReduceOptIn)
+            next.push({
+              key: `${r.id}-${row.sheet}-${row.row}`,
+              reservation: r,
+              include: row.pax > 0 && grows,
+              rooms: row.pax > 0 ? suggested : currentTarget(r),
+              pax: row.pax,
+              tc: row.tc,
+              status: row,
+              warnings,
+            })
+          }
+        }
+        setMode({ kind: 'status', rows, unmatched })
+        setLines(next)
+      } else if (roomingGrid) {
+        const count = parseRoomingList(roomingGrid.grid)
+        const matched = active.filter((r) => matchesRef(r, count.ref))
+        if (!matched.length) {
+          setError(t.paxNoMatch.replace('{ref}', count.ref || '?'))
+          return
+        }
+        const warnings: string[] = []
+        if (count.codeMatches === false && count.codeRooms) {
+          warnings.push(t.paxCodeMismatch.replace('{code}', `${count.code} (${formatRooms(count.codeRooms)})`))
+        }
+        const guests = count.people - count.tc
+        if (count.totalPax != null && count.totalPax !== guests) {
+          warnings.push(t.paxTotalMismatch.replace('{total}', String(count.totalPax)).replace('{listed}', String(guests)))
+        }
+        if (count.unknown.length) warnings.push(`${t.paxUnknownRooms}: ${count.unknown.join(', ')}`)
+        setMode({ kind: 'rooming', count })
+        setLines(
+          matched.map((r) => ({
+            key: r.id,
+            reservation: r,
+            include: true,
+            rooms: count.rooms,
+            pax: guests,
+            tc: count.tc,
+            rooming: count,
+            warnings,
+          })),
+        )
+      } else {
+        setError(t.paxUnknownFile)
+        return
+      }
+      setFile(f)
+    } catch {
+      setError(t.importErrRead)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submit() {
+    if (!file || !mode) return
+    const chosen = lines.filter((l) => l.include)
+    if (!chosen.length) return
+    setBusy(true)
+    let attached: AttachedFile | undefined
+    if (mode.kind === 'rooming') {
+      try {
+        attached = await uploadAttachment(file, 'rooming')
+      } catch {
+        // The counts still apply; the file can be attached again later.
+        toast.error(t.uploadFailed)
+      }
+    }
+    let changes = 0
+    for (const l of chosen) {
+      const patch = buildRoomUpdate(
+        l.reservation,
+        { rooms: l.rooms, pax: l.pax, tc: l.tc, source: mode.kind, fileName: file.name },
+        isOps ? 'ops' : 'agency',
+      )
+      if (patch.roomChange) changes++
+      updateReservation(l.reservation.id, attached ? { ...patch, roomingList: attached } : patch)
+    }
+    setBusy(false)
+    toast.success(t.paxDoneToast.replace('{n}', String(chosen.length)).replace('{c}', String(changes)))
+    close(false)
+  }
+
+  const chosen = lines.filter((l) => l.include)
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Users className="size-5" aria-hidden="true" />
+            {t.paxTitle}
+          </DialogTitle>
+          <DialogDescription>{mode ? (mode.kind === 'status' ? t.paxStatusDesc : t.paxRoomingDesc) : t.paxDesc}</DialogDescription>
+        </DialogHeader>
+
+        {!mode && (
+          <>
+            <input
+              type="file"
+              id="pax-file"
+              accept=".xlsx"
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => {
+                handleFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+            <label
+              htmlFor="pax-file"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                if (!busy) handleFile(e.dataTransfer.files?.[0])
+              }}
+              className="flex cursor-pointer flex-col items-center gap-1.5 rounded-lg border-2 border-dashed border-input px-4 py-10 text-center transition-colors hover:border-primary hover:bg-secondary/40"
+            >
+              <Upload className="size-6 text-primary" aria-hidden="true" />
+              <span className="text-sm font-medium text-primary">{busy ? t.importReading : t.importChoose}</span>
+              <span className="text-xs text-muted-foreground">{t.paxHint}</span>
+            </label>
+          </>
+        )}
+
+        {mode && (
+          <div className="flex flex-col gap-3">
+            <p className="flex flex-wrap items-center gap-2 text-sm">
+              <FileSpreadsheet className="size-4 text-success" aria-hidden="true" />
+              <span className="font-medium">{file?.name}</span>
+              <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs">
+                {mode.kind === 'status' ? t.paxKindStatus : t.paxKindRooming}
+              </span>
+              {mode.kind === 'status' && (
+                <span className="text-xs text-muted-foreground">
+                  {t.paxStatusCount.replace('{rows}', String(mode.rows.length)).replace('{matched}', String(lines.length))}
+                </span>
+              )}
+            </p>
+
+            {mode.kind === 'rooming' && (
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
+                REF {mode.count.refText} · {t.paxListed} {mode.count.people - mode.count.tc}
+                {mode.count.tc ? ` + T/C ${mode.count.tc}` : ''} · {formatRooms(mode.count.rooms)}
+                {mode.count.code && ` · ${t.paxRoomCode} ${mode.count.code}`}
+              </p>
+            )}
+
+            {lines.length === 0 ? (
+              <p className="rounded-md bg-muted px-3 py-6 text-center text-sm text-muted-foreground">{t.paxNothingMatched}</p>
+            ) : (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead className="bg-muted/50 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="w-8 px-2 py-1.5" />
+                      <th className="px-2 py-1.5 text-left font-medium">{t.groupName}</th>
+                      <th className="px-2 py-1.5 text-left font-medium">{t.paxDeparture}</th>
+                      <th className="px-2 py-1.5 text-left font-medium">{t.paxHeadcount}</th>
+                      <th className="px-2 py-1.5 text-left font-medium">{t.paxCurrentRooms}</th>
+                      <th className="px-2 py-1.5 text-left font-medium">{t.paxNewRooms}</th>
+                      <th className="px-2 py-1.5 text-left font-medium">{t.paxChange}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {lines.map((l) => {
+                      const r = l.reservation
+                      const current = currentTarget(r)
+                      const diff = roomDiff(r.rooms, l.rooms)
+                      const paxDelta = r.pax != null ? l.pax - r.pax : undefined
+                      return (
+                        <tr key={l.key} className={cn(!l.include && 'bg-muted/30 text-muted-foreground', l.include && diff.length > 0 && 'bg-destructive/[0.04]')}>
+                          <td className="px-2 py-1.5 align-top">
+                            <Checkbox
+                              checked={l.include}
+                              onCheckedChange={(on) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, include: Boolean(on) } : x)))}
+                              aria-label={r.groupName}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 align-top">
+                            <p className="font-mono text-xs font-semibold">{r.groupName}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {r.id}
+                              {isOps && ` · ${agencyName(r.agencyId)}`}
+                            </p>
+                            {l.status?.tourName && <p className="text-[11px] text-muted-foreground">{l.status.tourName}</p>}
+                          </td>
+                          <td className="px-2 py-1.5 align-top font-mono text-xs whitespace-nowrap">
+                            {formatShortDate(r.checkIn, lang)}
+                            {l.status?.departure && l.status.departure !== r.checkIn && (
+                              <span className="block font-semibold text-destructive">
+                                {t.paxFileDate} {formatShortDate(l.status.departure, lang)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 align-top text-xs whitespace-nowrap">
+                            <span className="font-mono">
+                              {r.pax ?? '—'} → <b>{l.pax}</b>
+                              {l.tc ? ` + T/C ${l.tc}` : ''}
+                            </span>
+                            {paxDelta != null && paxDelta !== 0 && (
+                              <span className={cn('ml-1 font-mono font-semibold', paxDelta > 0 ? 'text-success' : 'text-destructive')}>
+                                ({paxDelta > 0 ? '+' : ''}
+                                {paxDelta})
+                              </span>
+                            )}
+                            {l.status?.confirmed && <span className="ml-1 rounded-sm bg-success/15 px-1 text-[10px] font-semibold text-success">{t.paxConfirmed}</span>}
+                            {l.status?.remark && <span className="block text-[11px] text-muted-foreground">{l.status.remark}</span>}
+                          </td>
+                          <td className="px-2 py-1.5 align-top font-mono text-xs whitespace-nowrap">
+                            {formatRooms(r.rooms)}
+                            {r.roomChange && !sameRooms(current, r.rooms) && (
+                              <span className="block text-[11px] text-warning-foreground">
+                                {t.paxPendingChange} {formatRooms(current)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 align-top">
+                            <RoomEdit
+                              id={l.key}
+                              rooms={l.rooms}
+                              onChange={(rooms) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, rooms } : x)))}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 align-top text-xs">
+                            {diff.length === 0 ? (
+                              <span className="text-muted-foreground">{t.paxNoRoomChange}</span>
+                            ) : (
+                              <span className="flex flex-wrap gap-1">
+                                {diff.map((d) => (
+                                  <span
+                                    key={d.type}
+                                    className={cn(
+                                      'rounded-sm px-1.5 py-0.5 font-mono text-[11px] font-semibold',
+                                      d.delta > 0 ? 'bg-success/15 text-success' : 'bg-destructive/10 text-destructive',
+                                    )}
+                                  >
+                                    {ROOM_SHORT[d.type]} {d.delta > 0 ? '+' : ''}
+                                    {d.delta}
+                                  </span>
+                                ))}
+                              </span>
+                            )}
+                            {l.warnings.map((w) => (
+                              <span key={w} className="mt-1 flex items-start gap-1 text-[11px] text-warning-foreground">
+                                <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden="true" />
+                                {w}
+                              </span>
+                            ))}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {mode.kind === 'status' && (
+              <p className="text-[11px] text-muted-foreground">{t.paxRuleNote}</p>
+            )}
+
+            {mode.kind === 'status' && mode.unmatched.length > 0 && (
+              <div className="rounded-md border border-dashed px-3 py-2 text-xs">
+                <button type="button" className="font-medium" onClick={() => setShowUnmatched((v) => !v)} aria-expanded={showUnmatched}>
+                  {t.paxUnmatched.replace('{n}', String(mode.unmatched.length))} {showUnmatched ? '▲' : '▼'}
+                </button>
+                {showUnmatched && (
+                  <ul className="mt-1.5 grid gap-0.5 font-mono text-[11px] text-muted-foreground sm:grid-cols-2">
+                    {mode.unmatched.map((u) => (
+                      <li key={`${u.sheet}-${u.row}`}>
+                        {u.ref} · {u.departure ? formatShortDate(u.departure, lang) : '—'} · {u.tourName} · PAX {u.pax}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+
+        <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
+          {mode ? (
+            <>
+              <Button variant="outline" disabled={busy} onClick={reset}>
+                {t.importOtherFile}
+              </Button>
+              <Button disabled={busy || chosen.length === 0} onClick={submit}>
+                {busy
+                  ? '…'
+                  : t.paxSubmit
+                      .replace('{n}', String(chosen.length))
+                      .replace('{c}', String(chosen.filter((l) => roomDiff(l.reservation.rooms, l.rooms).length).length))}
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" onClick={() => close(false)}>
+              {t.cancel}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

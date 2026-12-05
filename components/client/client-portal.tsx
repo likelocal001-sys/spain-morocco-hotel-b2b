@@ -1,11 +1,12 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, FileText, Plus, Receipt } from 'lucide-react'
+import { AlertTriangle, FileSpreadsheet, FileText, Plus, Receipt, Users } from 'lucide-react'
 import { PaymentStatusDialog } from '@/components/admin/payment-status-dialog'
 import { DocumentDialog, type DocumentKind } from '@/components/document-dialog'
 import { StatCard } from '@/components/stat-card'
 import { StatusFilter } from '@/components/status-filter'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getDeadline } from '@/lib/format'
@@ -14,10 +15,16 @@ import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ClientReservationsTable } from './client-reservations-table'
 import { InvoiceDialog } from './invoice-dialog'
 import { NewBookingDialog } from './new-booking-dialog'
+import { ExcelImportDialog } from './excel-import-dialog'
+import { ClientCancelDialog } from './client-cancel-dialog'
+import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 
 export function ClientPortal() {
-  const { t, reservations, currentAgencyId, agencyName } = useApp()
+  const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
   const [bookingOpen, setBookingOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [paxOpen, setPaxOpen] = useState(false)
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -49,11 +56,52 @@ export function ClientPortal() {
             <Receipt aria-hidden="true" />
             {t.monthlyInvoice}
           </Button>
-          <Button onClick={() => setBookingOpen(true)}>
-            <Plus aria-hidden="true" />
-            {t.newBooking}
-          </Button>
         </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
+      <button
+        type="button"
+        onClick={() => setImportOpen(true)}
+        className="group flex w-full items-center gap-4 rounded-lg border-2 border-primary bg-primary px-5 py-4 text-left text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary-foreground/15">
+          <FileSpreadsheet className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.excelOrder}</span>
+          <span className="text-sm text-primary-foreground/80">{t.excelOrderHint}</span>
+        </span>
+        <span className="ml-auto hidden rounded-md bg-primary-foreground px-3 py-1.5 text-sm font-semibold text-primary sm:block">
+          {t.importChoose}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setBookingOpen(true)}
+        className="flex w-full items-center gap-4 rounded-lg border-2 border-primary/40 bg-card px-5 py-4 text-left transition-colors hover:border-primary hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-secondary text-primary">
+          <Plus className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.manualOrder}</span>
+          <span className="text-sm text-muted-foreground">{t.manualOrderHint}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setPaxOpen(true)}
+        className="flex w-full items-center gap-4 rounded-lg border-2 border-primary/40 bg-card px-5 py-4 text-left transition-colors hover:border-primary hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-secondary text-primary">
+          <Users className="size-6" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-base font-bold">{t.paxTitle}</span>
+          <span className="text-sm text-muted-foreground">{t.paxTileHint}</span>
+        </span>
+      </button>
       </div>
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
@@ -101,11 +149,19 @@ export function ClientPortal() {
           reservations={filtered}
           onOpenDocument={(reservation, kind) => setDoc({ reservation, kind })}
           onEdit={setEditing}
+          onCancel={setCancelling}
+          onWithdrawCancel={(r) => {
+            updateReservation(r.id, { cancelRequest: undefined })
+            toast(t.clientCancelWithdrawnToast, { description: r.id })
+          }}
           onOpenPayments={(reservation) => setPayingId(reservation.id)}
         />
       </section>
 
       <NewBookingDialog open={bookingOpen} onOpenChange={setBookingOpen} />
+      <ExcelImportDialog open={importOpen} onOpenChange={setImportOpen} />
+      <PaxUpdateDialog open={paxOpen} onOpenChange={setPaxOpen} />
+      {cancelling && <ClientCancelDialog reservation={cancelling} onClose={() => setCancelling(null)} />}
       {editing && (
         <NewBookingDialog
           key={editing.id}

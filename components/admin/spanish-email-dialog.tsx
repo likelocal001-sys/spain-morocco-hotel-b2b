@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cityLabel, REQUEST_TAG_LABELS } from '@/lib/i18n'
 import { formatDate, getStays, nightsBetween, totalRooms } from '@/lib/format'
-import type { Hotel, Reservation, Stay } from '@/lib/types'
+import type { Hotel, Reservation, RoomCounts, Stay } from '@/lib/types'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -27,13 +27,13 @@ function stayDates(stay: Stay) {
   return `entrada ${formatDate(stay.checkIn, 'es')} – salida ${formatDate(stay.checkOut, 'es')} (${nights} noche${nights === 1 ? '' : 's'})`
 }
 
-interface HotelGroup {
+export interface HotelGroup {
   key: string
   hotel?: Hotel
   stays: Stay[]
 }
 
-function groupStaysByHotel(stays: Stay[], hotelById: (id?: string) => Hotel | undefined): HotelGroup[] {
+export function groupStaysByHotel(stays: Stay[], hotelById: (id?: string) => Hotel | undefined): HotelGroup[] {
   const groups: HotelGroup[] = []
   for (const stay of stays) {
     const hotel = hotelById(stay.hotelId)
@@ -91,10 +91,120 @@ function buildSpanishEmail(r: Reservation, group: HotelGroup) {
     'Quedamos a la espera de su respuesta.',
     '',
     'Atentamente,',
-    'SP-Morocco Hotel Desk',
+    'SPAIN HOTEL DESK',
     'Operaciones DMC Marruecos – España',
   ].join('\n')
 
+  return { subject, body }
+}
+
+/** Spanish email releasing the group's rooms at one hotel. */
+export function buildCancellationEmail(r: Reservation, group: HotelGroup) {
+  const { hotel, stays } = group
+  const first = stays[0]
+  const subject = `Cancelación de reserva de grupo – ${r.id} (${formatDate(first.checkIn, 'es')})`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    'Les escribimos para comunicarles que nuestro cliente ha cancelado la siguiente solicitud de grupo. Les rogamos que liberen las habitaciones bloqueadas u opcionadas para esta reserva:',
+    '',
+    `• Referencia: ${r.id}`,
+    `• Grupo: ${r.groupName}`,
+    `• Ciudad: ${cityLabel(first.city, 'es')}`,
+    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
+    `• Habitaciones: ${totalRooms(r.rooms)}`,
+    '',
+    'Les agradeceríamos que nos confirmaran la cancelación por escrito y nos indicaran si se aplica algún gasto.',
+    '',
+    'Disculpen las molestias y muchas gracias por su colaboración.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
+  return { subject, body }
+}
+
+/** Spanish email asking the hotel to keep the block for another group instead of cancelling it. */
+export function buildTransferEmail(source: Reservation, group: HotelGroup, target: Reservation, stay: Stay, unusedNights: string[]) {
+  const { hotel, stays } = group
+  const roomParts = [
+    target.rooms.single && `${target.rooms.single} individual${target.rooms.single > 1 ? 'es' : ''}`,
+    target.rooms.twin && `${target.rooms.twin} doble${target.rooms.twin > 1 ? 's' : ''} (twin)`,
+    target.rooms.triple && `${target.rooms.triple} triple${target.rooms.triple > 1 ? 's' : ''}`,
+  ].filter(Boolean)
+  const subject = `Cambio de grupo en reserva – ${source.id} → ${target.id}`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    `El grupo ${source.groupName} (ref. ${source.id}) ha sido cancelado. En lugar de liberar las habitaciones, les rogamos que mantengan el bloqueo y lo asignen al siguiente grupo:`,
+    '',
+    '• Reserva anterior:',
+    ...stays.map((s) => `   ${stayDates(s)}`),
+    `   Habitaciones: ${totalRooms(source.rooms)}`,
+    '',
+    '• Nueva reserva:',
+    `   Referencia: ${target.id}`,
+    `   Grupo: ${target.groupName}`,
+    `   ${stayDates(stay)}`,
+    `   Habitaciones: ${roomParts.join(', ')} — total ${totalRooms(target.rooms)}`,
+    `   Régimen: ${target.breakfast ? 'alojamiento y desayuno' : 'solo alojamiento'}`,
+    ...(stayPeticiones(stay) ? [`   Peticiones especiales: ${stayPeticiones(stay)}`] : []),
+    ...(unusedNights.length
+      ? ['', `• Noches del bloqueo anterior que ya no necesitamos y pueden liberar: ${unusedNights.map((d) => formatDate(d, 'es')).join(', ')}`]
+      : []),
+    ...(totalRooms(target.rooms) < totalRooms(source.rooms)
+      ? [`• Pueden liberar ${totalRooms(source.rooms) - totalRooms(target.rooms)} habitaciones del bloqueo.`]
+      : totalRooms(target.rooms) > totalRooms(source.rooms)
+        ? [`• Necesitaríamos ${totalRooms(target.rooms) - totalRooms(source.rooms)} habitaciones adicionales; les agradeceríamos que confirmaran disponibilidad.`]
+        : []),
+    '',
+    'Les agradeceríamos que nos confirmaran el cambio y la tarifa aplicable.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
+  return { subject, body }
+}
+
+/** Spanish email asking a hotel to change the number of rooms held for a group. */
+export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts) {
+  const { hotel, stays } = group
+  const label: Record<keyof RoomCounts, [string, string]> = {
+    single: ['individual', 'individuales'],
+    twin: ['doble (twin)', 'dobles (twin)'],
+    triple: ['triple', 'triples'],
+  }
+  const line = (k: keyof RoomCounts) => {
+    const a = from[k] ?? 0
+    const b = to[k] ?? 0
+    if (a === b) return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${b} (sin cambios)`
+    const diff = b - a
+    return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${a} → ${b} (${diff > 0 ? `añadir ${diff}` : `liberar ${-diff}`})`
+  }
+  const total = (x: RoomCounts) => (x.single ?? 0) + (x.twin ?? 0) + (x.triple ?? 0)
+  const subject = `Modificación de habitaciones – ${r.id} (${formatDate(stays[0].checkIn, 'es')})`
+  const body = [
+    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    '',
+    'Les escribimos para modificar el número de habitaciones de la siguiente reserva de grupo:',
+    '',
+    `• Referencia: ${r.id}`,
+    `• Grupo: ${r.groupName}`,
+    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
+    '',
+    'Nueva distribución:',
+    ...(['twin', 'single', 'triple'] as const).filter((k) => (from[k] ?? 0) || (to[k] ?? 0)).map(line),
+    `• Total: ${total(from)} → ${total(to)} habitaciones`,
+    ...(to.triple && !from.triple ? ['', 'Para la habitación triple, les rogamos que confirmen si es triple real o doble con cama supletoria.'] : []),
+    '',
+    'Les agradeceríamos que nos confirmaran el cambio y si afecta a la tarifa o a las condiciones de cancelación.',
+    '',
+    'Atentamente,',
+    'SPAIN HOTEL DESK',
+    'Operaciones DMC Marruecos – España',
+  ].join('\n')
   return { subject, body }
 }
 

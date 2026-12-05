@@ -13,6 +13,35 @@ export type KnownCity =
   | 'Lisboa'
   | 'Fatima'
   | 'Porto'
+  | 'Lleida'
+  | 'Cordoba'
+  | 'Ronda'
+  | 'Segovia'
+  | 'Salamanca'
+  | 'Bilbao'
+  | 'San Sebastian'
+  | 'Santiago de Compostela'
+  | 'Andorra'
+  | 'Faro'
+  | 'Coimbra'
+  | 'Nice'
+  | 'Avignon'
+  | 'Marseille'
+  | 'Montpellier'
+  | 'Nimes'
+  | 'Arles'
+  | 'Carcassonne'
+  | 'Toulouse'
+  | 'Lourdes'
+  | 'Paris'
+  | 'Tanger'
+  | 'Casablanca'
+  | 'Rabat'
+  | 'Fes'
+  | 'Marrakech'
+  | 'Chefchaouen'
+  | 'Meknes'
+  | 'Ouarzazate'
 export type City = KnownCity | (string & {})
 export type NegotiationStep = 'quoteRequested' | 'quoteReceived' | 'counterOffer' | 'termsAgreed' | 'optionHeld'
 export type GroupCheck = 'roomingChecked' | 'requestsShared' | 'paymentInformed' | 'voucherSent'
@@ -69,6 +98,70 @@ export interface Stay {
   requestNote?: string
 }
 
+/** Must-keep requests that apply to some nights of the trip, not to a particular stay. */
+export type SpecialConditionKind = 'fiveStar' | 'parador' | 'specificHotel' | 'other'
+
+export interface SpecialCondition {
+  id: string
+  kind: SpecialConditionKind
+  /** How many nights of the trip the condition covers. */
+  nights: number
+  /** Cities where it may be fulfilled. Empty means any city on the itinerary. */
+  cities: string[]
+  /** Hotel name for `specificHotel`, the request itself for `other`, optional detail otherwise. */
+  note?: string
+}
+
+/** Operations team's handling of one special condition. */
+export interface ConditionCheck {
+  /** Fingerprint of the condition when it was handled; a client edit invalidates the check. */
+  sig: string
+  /** Stays the team assigned to fulfil the condition. */
+  stayIds: string[]
+  verifiedAt?: string
+  verifiedBy?: string
+  /** Hotel per stay at verification time; changing a hotel afterwards undoes the verification. */
+  verifiedHotels?: Record<string, string>
+}
+
+export type RoomSource = 'status' | 'rooming' | 'manual'
+
+export interface RoomChange {
+  status: 'open'
+  requestedAt: string
+  requestedBy: 'agency' | 'ops'
+  source: RoomSource
+  fileName?: string
+  from: RoomCounts
+  to: RoomCounts
+  pax?: number
+  tc?: number
+  /** Hotel group key (hotel id) → when operations confirmed the hotel updated the rooms. */
+  hotelUpdated?: Record<string, string>
+}
+
+export interface RoomVersion {
+  at: string
+  source: RoomSource | 'applied'
+  rooms: RoomCounts
+  pax?: number
+  tc?: number
+  fileName?: string
+}
+
+/** Agency asked to cancel a booking that is already with the hotels; operations handle it. */
+export interface CancelRequest {
+  status: 'open' | 'rejected'
+  requestedAt: string
+  reason?: string
+  /** Hotel group key (hotel id) → when operations sent the cancellation email. */
+  hotelNotified?: Record<string, string>
+  /** Hotel group key → the booking the block was handed to instead of cancelling. */
+  transferred?: Record<string, { reservationId: string; stayId: string; at: string }>
+  rejectedAt?: string
+  rejectReason?: string
+}
+
 export interface Reservation {
   id: string
   agencyId: string
@@ -94,6 +187,19 @@ export interface Reservation {
   groupChecks?: GroupCheck[]
   groupCheckLog?: Partial<Record<GroupCheck, CheckRecord>>
   revisions?: Revision[]
+  /** Set when the cancellation came from the agency (directly or through a cancel request). */
+  cancelledAt?: string
+  cancelledBy?: 'agency'
+  cancelRequest?: CancelRequest
+  /** Latest head count from the agency (status sheet or rooming list). */
+  pax?: number
+  /** Tour conductors. */
+  tc?: number
+  /** Room change waiting for the hotels to be updated. `rooms` keeps what the hotels hold until it is applied. */
+  roomChange?: RoomChange
+  roomHistory?: RoomVersion[]
+  specialConditions?: SpecialCondition[]
+  conditionChecks?: Record<string, ConditionCheck>
 }
 
 export interface BookingSnapshot {
@@ -103,6 +209,7 @@ export interface BookingSnapshot {
   breakfast: boolean
   roomingList?: AttachedFile
   requests: string
+  specialConditions?: SpecialCondition[]
 }
 
 export interface Revision {
@@ -140,12 +247,18 @@ export interface Hotel {
   id: string
   nameEs: string
   location?: HotelLocation
+  /** Street address shown on the voucher. */
+  address?: string
+  /** Front-desk phone shown on the voucher (not the sales contact). */
+  phone?: string
   city: City
   stars: number
   contacts: HotelContact[]
   feeRate: number
   rates?: Partial<Record<RoomType, number>>
   busParking: boolean
+  /** Parador de Turismo — tracked separately because agencies ask for parador nights. */
+  parador?: boolean
   notes: string
   bank?: HotelBank
   paymentDaysBefore?: number

@@ -47,6 +47,8 @@ import type {
   StayNegotiation,
 } from '@/lib/types'
 import { RevisionPanel } from './revision-panel'
+import { SpecialConditionsPanel } from './special-conditions-panel'
+import { openConditions } from '@/lib/conditions'
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -88,6 +90,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   const stays = getStays(r)
   const progress = negotiationProgress(r)
   const blocks = blockProgress(r)
+  const openConds = openConditions(r, hotelById).length
 
   function toggleStay(stayId: string) {
     setOpenIds((prev) => {
@@ -146,6 +149,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
         </DialogHeader>
 
         <RevisionPanel reservation={r} />
+
+        <SpecialConditionsPanel reservation={r} onSave={(patch) => save(patch, true)} />
 
         {r.requests.trim() && (
           <div className="flex flex-col gap-1 rounded-lg border border-warning/60 bg-warning/10 px-3 py-2.5">
@@ -257,7 +262,11 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             </Button>
           )}
           {(r.status === 'pending' || r.status === 'in_progress') &&
-            (blocks.ready ? (
+            (blocks.all && openConds > 0 ? (
+              <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
+                {t.conditionsBlockHint} ({t.conditionsOpen} {openConds})
+              </p>
+            ) : blocks.ready ? (
               <Button onClick={() => onConfirm(r)}>
                 <BadgeCheck aria-hidden="true" />
                 {t.finalComplete}
@@ -302,7 +311,7 @@ function StayCard({
   const cityHotels = hotels.filter((h) => h.city === stay.city)
   const hotelItems = [
     { value: 'none', label: t.hotelNone },
-    ...cityHotels.map((h) => ({ value: h.id, label: `${h.nameEs} · ${h.stars}★` })),
+    ...cityHotels.map((h) => ({ value: h.id, label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}` })),
   ]
   const done = negotiation.steps.length
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate

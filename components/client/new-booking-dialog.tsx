@@ -9,12 +9,16 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { StayEditor, createStayDraft, type StayDraft } from '@/components/client/stay-editor'
+import { StayEditor } from '@/components/client/stay-editor'
+import { buildBookingInput, initialForm, type BookingFormState } from '@/components/client/booking-form'
+import { SpecialConditionsEditor } from '@/components/client/special-conditions-editor'
+import { describeCondition } from '@/lib/conditions'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
-import { addDays, formatFileSize, getStays, nightsBetween } from '@/lib/format'
-import { CITIES } from '@/lib/i18n'
+import { formatFileSize, nightsBetween } from '@/lib/format'
 import { useApp } from '@/lib/store'
-import type { AttachedFile, Reservation, RoomCounts, Stay } from '@/lib/types'
+import type { Reservation, RoomCounts } from '@/lib/types'
+
+type FormState = BookingFormState
 
 const ROOM_TYPES: { key: keyof RoomCounts; label: string; pax: string }[] = [
   { key: 'single', label: 'Single', pax: '1 pax' },
@@ -75,52 +79,24 @@ function RoomStepper({
   )
 }
 
-function initialForm(reservation?: Reservation) {
-  if (reservation) {
-    return {
-      groupName: reservation.groupName,
-      stays: getStays(reservation).map<StayDraft>((s) => ({
-        id: s.id,
-        city: s.city,
-        checkIn: s.checkIn,
-        checkOut: s.checkOut,
-        stars: String(s.stars),
-        hotelId: s.hotelId ?? 'none',
-        customCity: !(CITIES as string[]).includes(s.city),
-        requestTags: s.requestTags ?? [],
-        requestNote: s.requestNote ?? '',
-        noteOpen: Boolean(s.requestNote?.trim()),
-      })),
-      rooms: { ...reservation.rooms } as RoomCounts,
-      breakfast: reservation.breakfast,
-      requests: reservation.requests ?? '',
-      roomingList: reservation.roomingList as AttachedFile | undefined,
-    }
-  }
-  return {
-    groupName: '',
-    stays: [createStayDraft(addDays(new Date(), 30))] as StayDraft[],
-    rooms: { single: 0, twin: 10, triple: 0 } as RoomCounts,
-    breakfast: true,
-    requests: '',
-    roomingList: undefined as AttachedFile | undefined,
-  }
-}
-
-type FormState = ReturnType<typeof initialForm>
 
 export function NewBookingDialog({
   open,
   onOpenChange,
   reservation,
+  draft,
+  onDraftSave,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   reservation?: Reservation
+  /** Excel import: edit this draft instead of creating a reservation. */
+  draft?: BookingFormState
+  onDraftSave?: (form: BookingFormState) => void
 }) {
-  const { t, addReservation, editReservation } = useApp()
+  const { t, lang, addReservation, editReservation } = useApp()
   const isEdit = Boolean(reservation)
-  const [form, setForm] = useState<FormState>(() => initialForm(reservation))
+  const [form, setForm] = useState<FormState>(() => draft ?? initialForm(reservation))
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -152,37 +128,15 @@ export function NewBookingDialog({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (uploading) return
-    if (!form.groupName.trim()) return setError(t.errGroup)
-    if (form.stays.some((s) => !s.city.trim())) return setError(t.errCity)
-    if (form.stays.some((s) => nightsBetween(s.checkIn, s.checkOut) <= 0)) return setError(t.errDates)
-    if (form.stays.some((s, i) => i > 0 && s.checkIn < form.stays[i - 1].checkOut)) return setError(t.errStayOrder)
-    if (total <= 0) return setError(t.errRooms)
+    const built = buildBookingInput(form, t)
+    if ('error' in built) return setError(built.error)
+    const { input } = built
 
-    const stays: Stay[] = form.stays.map((s) => ({
-      id: s.id,
-      city: s.city.trim(),
-      checkIn: s.checkIn,
-      checkOut: s.checkOut,
-      stars: Number(s.stars),
-      hotelId: s.hotelId === 'none' ? undefined : s.hotelId,
-      requestTags: s.requestTags,
-      ...(s.requestNote.trim() ? { requestNote: s.requestNote.trim() } : {}),
-    }))
-    const allRequestTags = [...new Set(stays.flatMap((s) => s.requestTags ?? []))]
-    const first = stays[0]
-    const input = {
-      groupName: form.groupName.trim(),
-      checkIn: first.checkIn,
-      checkOut: stays[stays.length - 1].checkOut,
-      city: first.city,
-      hotelId: first.hotelId,
-      preferredStars: first.stars,
-      stays,
-      rooms: form.rooms,
-      breakfast: form.breakfast,
-      roomingList: form.roomingList,
-      requestTags: allRequestTags,
-      requests: form.requests.trim(),
+    if (onDraftSave) {
+      onDraftSave(form)
+      setError(null)
+      onOpenChange(false)
+      return
     }
 
     if (reservation) {
@@ -210,12 +164,12 @@ export function NewBookingDialog({
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {isEdit ? t.editFormTitle : t.formTitle}
+            {onDraftSave ? t.importEditTitle : isEdit ? t.editFormTitle : t.formTitle}
             {reservation && (
               <span className="ml-2 font-mono text-sm font-normal text-muted-foreground">{reservation.id}</span>
             )}
           </DialogTitle>
-          <DialogDescription>{isEdit ? t.editFormDesc : t.formDesc}</DialogDescription>
+          <DialogDescription>{onDraftSave ? t.importEditDesc : isEdit ? t.editFormDesc : t.formDesc}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
@@ -231,6 +185,13 @@ export function NewBookingDialog({
           </div>
 
           <StayEditor stays={form.stays} onChange={(stays) => update('stays', stays)} />
+
+          <SpecialConditionsEditor
+            conditions={form.specialConditions}
+            cities={[...new Set<string>(form.stays.map((s) => s.city.trim()).filter(Boolean))]}
+            maxNights={nights}
+            onChange={(conditions) => update('specialConditions', conditions)}
+          />
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">
@@ -317,6 +278,22 @@ export function NewBookingDialog({
             />
           </div>
 
+          {form.specialConditions.length > 0 && (
+            <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive/60 bg-destructive/[0.06] px-3 py-2.5">
+              <span className="text-xs font-semibold text-destructive">
+                {t.conditionSummary} {form.specialConditions.length}
+              </span>
+              <ol className="flex flex-col gap-0.5 text-sm font-medium">
+                {form.specialConditions.map((c, i) => (
+                  <li key={c.id}>
+                    <span className="mr-1.5 font-mono text-destructive">{i + 1}.</span>
+                    {describeCondition(c, t, lang)}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
           {error && (
             <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -327,7 +304,7 @@ export function NewBookingDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t.cancel}
             </Button>
-            <Button type="submit" disabled={uploading}>{isEdit ? t.saveChanges : t.submit}</Button>
+            <Button type="submit" disabled={uploading}>{onDraftSave ? t.importApplyEdit : isEdit ? t.saveChanges : t.submit}</Button>
           </div>
         </form>
       </DialogContent>

@@ -1,0 +1,80 @@
+import { getStays, stayEstimateBreakdown } from './format'
+import type { Reservation, RoomChange, RoomCounts, RoomSource, RoomType, RoomVersion } from './types'
+
+export const ROOM_ORDER: RoomType[] = ['twin', 'single', 'triple']
+export const ROOM_SHORT: Record<RoomType, string> = { twin: 'T', single: 'S', triple: 'Tr' }
+
+export function hasOpenRoomChange(r: Reservation) {
+  return r.status !== 'cancelled' && r.roomChange?.status === 'open'
+}
+
+/** "T15 · S3" (only room types in use). */
+export function formatRooms(rooms: RoomCounts) {
+  const parts = ROOM_ORDER.filter((k) => rooms[k]).map((k) => `${ROOM_SHORT[k]}${rooms[k]}`)
+  return parts.length ? parts.join(' · ') : '0'
+}
+
+export function roomDiff(from: RoomCounts, to: RoomCounts) {
+  return ROOM_ORDER.map((k) => ({ type: k, from: from[k] ?? 0, to: to[k] ?? 0, delta: (to[k] ?? 0) - (from[k] ?? 0) })).filter(
+    (d) => d.delta !== 0,
+  )
+}
+
+/** The change set an upload produces for one booking (null when nothing changes). */
+export function buildRoomUpdate(
+  r: Reservation,
+  next: { rooms: RoomCounts; pax?: number; tc?: number; source: RoomSource; fileName?: string },
+  requestedBy: RoomChange['requestedBy'],
+): Partial<Reservation> {
+  const at = new Date().toISOString()
+  const version: RoomVersion = { at, source: next.source, rooms: next.rooms, pax: next.pax, tc: next.tc, fileName: next.fileName }
+  const patch: Partial<Reservation> = {
+    pax: next.pax ?? r.pax,
+    tc: next.tc ?? r.tc,
+    roomHistory: [...(r.roomHistory ?? []), version],
+  }
+  const changed = roomDiff(r.rooms, next.rooms).length > 0
+  if (changed) {
+    patch.roomChange = {
+      status: 'open',
+      requestedAt: at,
+      requestedBy,
+      source: next.source,
+      fileName: next.fileName,
+      from: r.rooms,
+      to: next.rooms,
+      pax: next.pax,
+      tc: next.tc,
+      // A new target needs every hotel updated again.
+      hotelUpdated: {},
+    }
+  } else if (r.roomChange) {
+    // Back to what the hotels already hold: nothing left to change.
+    patch.roomChange = undefined
+  }
+  return patch
+}
+
+/** Apply an open room change once the hotels are updated: new rooms, re-priced stays, history. */
+export function applyRoomChange(r: Reservation): Partial<Reservation> {
+  const change = r.roomChange!
+  const next: Reservation = { ...r, rooms: change.to }
+  const negotiation = { ...r.negotiation }
+  for (const stay of getStays(next)) {
+    const n = negotiation[stay.id]
+    if (!n) continue
+    const b = stayEstimateBreakdown(next, stay)
+    // Re-price only stays whose every booked room type has a rate.
+    if (!b.missing.length && b.total > 0) negotiation[stay.id] = { ...n, amount: b.total }
+  }
+  const amounts = getStays(next).map((s) => negotiation[s.id]?.amount)
+  const finalAmount =
+    r.finalAmount != null && amounts.every((a) => a != null) ? amounts.reduce((sum, a) => sum + (a ?? 0), 0) : r.finalAmount
+  return {
+    rooms: change.to,
+    negotiation,
+    finalAmount,
+    roomChange: undefined,
+    roomHistory: [...(r.roomHistory ?? []), { at: new Date().toISOString(), source: 'applied', rooms: change.to, pax: change.pax, tc: change.tc }],
+  }
+}

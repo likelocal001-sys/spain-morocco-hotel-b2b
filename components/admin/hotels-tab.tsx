@@ -1,24 +1,36 @@
 'use client'
 
 import { useState } from 'react'
-import { Bus, Mail, Pencil, Phone, Plus } from 'lucide-react'
+import { Bus, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
 import { HotelMapButton } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatEUR } from '@/lib/format'
+import { formatEUR, getStays } from '@/lib/format'
 import { CITIES, cityLabel } from '@/lib/i18n'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Hotel } from '@/lib/types'
 import { HotelFormDialog } from './hotel-form-dialog'
+import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 
 export function HotelsTab() {
-  const { t, lang, hotels } = useApp()
+  const { t, lang, hotels, role, reservations, deleteHotel } = useApp()
+  const isManager = role === 'admin'
+  const [deletingHotel, setDeletingHotel] = useState<Hotel | null>(null)
+  const [trashOpen, setTrashOpen] = useState(false)
+  // Non-cancelled reservations that use a hotel; the database refuses to delete it while any exist.
+  const usedBy = (hotelId: string) =>
+    reservations
+      .filter((r) => r.status !== 'cancelled' && getStays(r).some((s) => s.hotelId === hotelId))
+      .map((r) => r.id)
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
+  const [onlyParador, setOnlyParador] = useState(false)
   const [editing, setEditing] = useState<Hotel | 'new' | null>(null)
 
   const filterCities = [...new Set<string>([...CITIES, ...hotels.map((h) => h.city)])].sort((a, b) =>
@@ -33,6 +45,7 @@ export function HotelsTab() {
     const q = query.trim().toLowerCase()
     return (
       (city === 'all' || h.city === city) &&
+      (!onlyParador || h.parador) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
   })
@@ -63,10 +76,15 @@ export function HotelsTab() {
             ))}
           </SelectContent>
         </Select>
+        <Label className="flex w-fit items-center gap-2 text-xs font-normal">
+          <Checkbox checked={onlyParador} onCheckedChange={(on) => setOnlyParador(Boolean(on))} />
+          {t.onlyParador}
+        </Label>
         <span className="text-xs text-muted-foreground sm:ml-auto">
           {rows.length}
           {t.hotelCount}
         </span>
+        {isManager && <TrashButton onClick={() => setTrashOpen(true)} />}
         <Button onClick={() => setEditing('new')}>
           <Plus aria-hidden="true" />
           {t.addHotel}
@@ -92,7 +110,14 @@ export function HotelsTab() {
           {rows.map((h) => (
             <TableRow key={h.id}>
               <TableCell className="pl-4">
-                <p className="text-sm font-medium">{h.nameEs}</p>
+                <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                  {h.nameEs}
+                  {h.parador && (
+                    <span className="rounded-sm bg-brand/15 px-1.5 py-px text-[10px] font-semibold text-brand">
+                      {t.paradorLabel}
+                    </span>
+                  )}
+                </p>
                 {hasLocation(h) ? (
                   <HotelMapButton hotel={h} />
                 ) : (
@@ -146,7 +171,19 @@ export function HotelsTab() {
                 </span>
               </TableCell>
               <TableCell className="max-w-[340px] text-xs whitespace-normal text-muted-foreground">{h.notes}</TableCell>
-              <TableCell className="pr-4 text-right">
+              <TableCell className="pr-4 text-right whitespace-nowrap">
+                {isManager && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={`${t.deleteHotel}: ${h.nameEs}`}
+                    title={t.deleteHotel}
+                    onClick={() => setDeletingHotel(h)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
                 <Button variant="ghost" size="icon-sm" aria-label={`${t.edit}: ${h.nameEs}`} onClick={() => setEditing(h)}>
                   <Pencil />
                 </Button>
@@ -156,6 +193,22 @@ export function HotelsTab() {
         </TableBody>
       </Table>
 
+      {deletingHotel && (
+        <TypedDeleteDialog
+          title={t.deleteHotelTitle}
+          warn={
+            usedBy(deletingHotel.id).length
+              ? `${t.errHotelInUse}: ${usedBy(deletingHotel.id).join(', ')}`
+              : t.deleteHotelWarn
+          }
+          subject={`${deletingHotel.nameEs} · ${cityLabel(deletingHotel.city, lang)}`}
+          expected={deletingHotel.nameEs}
+          typeLabel={t.deleteTypeName}
+          onDelete={() => deleteHotel(deletingHotel.id, deletingHotel.nameEs)}
+          onClose={() => setDeletingHotel(null)}
+        />
+      )}
+      {trashOpen && <TrashDialog kind="hotel" onClose={() => setTrashOpen(false)} />}
       {editing && <HotelFormDialog hotel={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </section>
   )

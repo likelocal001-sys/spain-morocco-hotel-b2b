@@ -1,0 +1,163 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BedDouble, BellRing, PencilLine, Siren } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { unseenRevisions } from '@/lib/format'
+import { useApp } from '@/lib/store'
+import type { Reservation } from '@/lib/types'
+import { hasOpenCancelRequest } from './cancel-request-dialog'
+import { hasOpenRoomChange } from '@/lib/room-change'
+
+export type UrgentFocus = 'cancel' | 'revision' | 'room'
+
+export function hasUnseenRevision(r: Reservation) {
+  return r.status !== 'cancelled' && unseenRevisions(r).length > 0
+}
+
+/** Cancel requests and unseen agency edits: the items operations must never miss. */
+export function useUrgentItems() {
+  const { reservations } = useApp()
+  return useMemo(() => {
+    const cancel = reservations.filter(hasOpenCancelRequest)
+    const revision = reservations.filter(hasUnseenRevision)
+    const room = reservations.filter(hasOpenRoomChange)
+    return { cancel, revision, room, total: cancel.length + revision.length + room.length }
+  }, [reservations])
+}
+
+function beep() {
+  try {
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const ctx = new Ctx()
+    ;[0, 0.25].forEach((at) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.frequency.value = 880
+      gain.gain.setValueAtTime(0.15, ctx.currentTime + at)
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.2)
+      osc.connect(gain).connect(ctx.destination)
+      osc.start(ctx.currentTime + at)
+      osc.stop(ctx.currentTime + at + 0.2)
+    })
+  } catch {
+    // Audio is a nice-to-have; the banner, toast and title still show.
+  }
+}
+
+/**
+ * Watches for new cancel requests / agency edits: plays a sound, shows a toast that stays until
+ * dismissed, sends a desktop notification when allowed, and puts the count in the browser tab title.
+ */
+export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
+  const { t } = useApp()
+  const { cancel, revision, room, total } = useUrgentItems()
+  const seen = useRef<Set<string> | null>(null)
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
+
+  useEffect(() => {
+    const keys = [
+      ...cancel.map((r) => `c:${r.id}:${r.cancelRequest?.requestedAt}`),
+      ...revision.map((r) => `r:${r.id}:${unseenRevisions(r).at(-1)?.id}`),
+      ...room.map((r) => `m:${r.id}:${r.roomChange?.requestedAt}`),
+    ]
+    if (seen.current === null) {
+      // First load: everything already pending is shown by the banner, no sound.
+      seen.current = new Set(keys)
+      return
+    }
+    const fresh = keys.filter((k) => !seen.current!.has(k))
+    keys.forEach((k) => seen.current!.add(k))
+    if (!fresh.length) return
+    const newCancel = fresh.filter((k) => k.startsWith('c:')).length
+    const newRoom = fresh.filter((k) => k.startsWith('m:')).length
+    const newRevision = fresh.length - newCancel - newRoom
+    const focus: UrgentFocus = newCancel ? 'cancel' : newRoom ? 'room' : 'revision'
+    const title = newCancel
+      ? `${t.cancelRequested} +${newCancel}`
+      : newRoom
+        ? `${t.roomChangeBadge} +${newRoom}`
+        : `${t.urgentRevision} +${newRevision}`
+    beep()
+    toast.error(title, {
+      duration: Infinity,
+      description: t.urgentToastDesc,
+      action: { label: t.urgentView, onClick: () => onOpenRef.current(focus) },
+    })
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      const n = new Notification(`SPAIN HOTEL DESK · ${title}`, { body: t.urgentToastDesc, requireInteraction: true })
+      n.onclick = () => {
+        window.focus()
+        onOpenRef.current(focus)
+        n.close()
+      }
+    }
+  }, [cancel, revision, room, t])
+
+  useEffect(() => {
+    const base = document.title.replace(/^🔴 \(\d+\) /, '')
+    document.title = total ? `🔴 (${total}) ${base}` : base
+    return () => {
+      document.title = document.title.replace(/^🔴 \(\d+\) /, '')
+    }
+  }, [total])
+}
+
+/** Sticky red banner on every operations tab while anything urgent is open. */
+export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void }) {
+  const { t } = useApp()
+  const { cancel, revision, room, total } = useUrgentItems()
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
+
+  useEffect(() => {
+    setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+  }, [])
+
+  if (!total) return null
+  return (
+    <div
+      role="alert"
+      className="sticky top-2 z-30 flex flex-col gap-3 rounded-lg border-2 border-destructive bg-destructive px-4 py-3 text-white shadow-lg sm:flex-row sm:items-center"
+    >
+      <span className="flex items-center gap-2.5">
+        <Siren className="size-6 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+        <span className="flex flex-col">
+          <span className="text-base font-bold">{t.urgentTitle}</span>
+          <span className="text-xs text-white/85">{t.urgentDesc}</span>
+        </span>
+      </span>
+      <span className="flex flex-wrap gap-2 sm:ml-auto">
+        {cancel.length > 0 && (
+          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('cancel')}>
+            <BellRing aria-hidden="true" />
+            {t.cancelRequested} {cancel.length}
+          </Button>
+        )}
+        {room.length > 0 && (
+          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('room')}>
+            <BedDouble aria-hidden="true" />
+            {t.roomChangeBadge} {room.length}
+          </Button>
+        )}
+        {revision.length > 0 && (
+          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('revision')}>
+            <PencilLine aria-hidden="true" />
+            {t.urgentRevision} {revision.length}
+          </Button>
+        )}
+        {permission === 'default' && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-white/60 bg-transparent text-white hover:bg-white/10 hover:text-white"
+            onClick={async () => setPermission(await Notification.requestPermission())}
+          >
+            {t.urgentEnableNotify}
+          </Button>
+        )}
+      </span>
+    </div>
+  )
+}

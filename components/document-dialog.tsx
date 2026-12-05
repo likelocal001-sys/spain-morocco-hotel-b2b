@@ -1,15 +1,29 @@
 'use client'
 
-import { Download, Printer } from 'lucide-react'
+import { Copy, Download, Printer } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
-import { formatDate, formatEUR, getStays, nightsBetween, stayPayments, toISODate, totalRooms } from '@/lib/format'
+import {
+  formatDate,
+  formatEUR,
+  getStays,
+  nightsBetween,
+  stayEstimateBreakdown,
+  stayPayments,
+  toISODate,
+  totalRooms,
+} from '@/lib/format'
 import { printElement } from '@/lib/print'
+import { hasLocation, mapsLinkFor } from '@/lib/maps'
+import { conditionStatus, describeCondition, openConditions } from '@/lib/conditions'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { Reservation } from '@/lib/types'
+import { BrandLogo } from '@/components/brand-logo'
+import type { Dict } from '@/lib/i18n'
+import type { Hotel, Lang, Reservation, RoomType, Stay } from '@/lib/types'
 
 export type DocumentKind = 'voucher' | 'payment'
 
@@ -27,8 +41,9 @@ export function DocHeader({ title, subtitle }: { title: string; subtitle: string
   return (
     <div className="flex items-start justify-between gap-4 border-b-2 border-primary pb-4">
       <div>
-        <p className="font-mono text-xs font-bold tracking-widest text-primary">SP-MOROCCO HOTEL DESK</p>
-        <h2 className="mt-1 text-xl font-bold">{title}</h2>
+        <BrandLogo />
+        <p className="mt-1 font-mono text-[10px] font-bold tracking-widest text-primary">SPAIN HOTEL DESK</p>
+        <h2 className="mt-2 text-xl font-bold">{title}</h2>
         <p className="text-xs text-muted-foreground">{subtitle}</p>
       </div>
       <div className="text-right text-xs text-muted-foreground">
@@ -39,7 +54,7 @@ export function DocHeader({ title, subtitle }: { title: string; subtitle: string
   )
 }
 
-export function PrintButton({ title }: { title?: string }) {
+export function PrintButton({ title, disabled }: { title?: string; disabled?: boolean }) {
   const { t } = useApp()
   const handlePrint = (event: React.MouseEvent<HTMLButtonElement>) => {
     const scope = event.currentTarget.closest('[data-slot="dialog-content"], [role="dialog"]') ?? document
@@ -48,7 +63,7 @@ export function PrintButton({ title }: { title?: string }) {
     else window.print()
   }
   return (
-    <Button onClick={handlePrint} className="no-print">
+    <Button onClick={handlePrint} className="no-print" disabled={disabled}>
       <Printer aria-hidden="true" />
       {t.print}
     </Button>
@@ -124,6 +139,81 @@ function HotelPaymentList({ reservation }: { reservation: Reservation }) {
   )
 }
 
+const ROOM_LABEL: Record<RoomType, string> = { single: 'Single', twin: 'Twin', triple: 'Triple' }
+
+/** Rooms booked at one hotel with the negotiated rate per room-night, and what the stay costs in total. */
+function stayRoomSummary(reservation: Reservation, stay: Stay, t: Dict, lang: Lang) {
+  const breakdown = stayEstimateBreakdown(reservation, stay)
+  const lines = breakdown.lines.map(
+    (l) => `${ROOM_LABEL[l.type]} ${l.rooms} × ${l.rate != null ? `${formatEUR(l.rate, lang)}${t.perNight}` : t.rateTbd}`,
+  )
+  const amount = stayPayments(reservation).find((p) => p.stay.id === stay.id)?.amount
+  return { lines, nights: breakdown.nights, total: amount || undefined }
+}
+
+/** Each special condition with the stay that fulfils it once the team has verified it. */
+function conditionLines(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
+  return (reservation.specialConditions ?? []).map((c) => {
+    const status = conditionStatus(reservation, c, hotelById)
+    const where =
+      status.state === 'verified'
+        ? status.assigned
+            .map((s) => `${cityLabel(s.city, lang)} · ${hotelById(s.hotelId)?.nameEs ?? ''}`)
+            .join(', ')
+        : undefined
+    return { id: c.id, text: describeCondition(c, t, lang), where, verified: status.state === 'verified' }
+  })
+}
+
+/** The whole itinerary as plain text, ready to paste into a message or email. */
+function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById: (id?: string) => Hotel | undefined) {
+  const lines = [`[${reservation.id}] ${reservation.groupName}`, t.itinerary, '']
+  getStays(reservation).forEach((stay, index) => {
+    const hotel = hotelById(stay.hotelId)
+    const name = hotel ? `${hotel.nameEs} (${hotel.stars}★)` : `${t.unassigned} (${stay.stars}★)`
+    lines.push(`${index + 1}. ${cityLabel(stay.city, lang)} · ${name}`)
+    lines.push(
+      `   ${formatDate(stay.checkIn, lang)} – ${formatDate(stay.checkOut, lang)} (${nightsBetween(stay.checkIn, stay.checkOut)}${t.nightsUnit})`,
+    )
+    if (hotel?.address) lines.push(`   ${t.addressShort}: ${hotel.address}`)
+    if (hotel?.phone) lines.push(`   ${t.phoneShort}: ${hotel.phone}`)
+    if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
+    const rooms = stayRoomSummary(reservation, stay, t, lang)
+    if (rooms.lines.length) lines.push(`   ${t.roomRates}: ${rooms.lines.join(', ')}`)
+    if (rooms.total) lines.push(`   ${t.hotelTotal}: ${formatEUR(rooms.total, lang)} (${rooms.nights}${t.nightsUnit})`)
+    const requests = stayRequestLabels(stay, lang)
+    if (requests.length) lines.push(`   ${t.requests}: ${requests.join(', ')}`)
+    lines.push('')
+  })
+  const conditions = conditionLines(reservation, t, lang, hotelById)
+  if (conditions.length) {
+    lines.push(t.specialConditions)
+    conditions.forEach((c, i) =>
+      lines.push(`${i + 1}. ${c.text}${c.verified ? ` → ${c.where} ✓` : ` (${t.condPending})`}`),
+    )
+  }
+  return lines.join('\n').trim()
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Older in-app browsers: fall back to a hidden textarea.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  }
+}
+
 export function DocumentDialog({
   reservation,
   kind,
@@ -133,9 +223,12 @@ export function DocumentDialog({
   kind: DocumentKind
   onOpenChange: (open: boolean) => void
 }) {
-  const { t, lang, hotelById, agencyName } = useApp()
+  const { t, lang, hotelById, agencyName, role } = useApp()
   const download = useAttachmentDownload()
   if (!reservation) return null
+  const conditions = conditionLines(reservation, t, lang, hotelById)
+  // Staff cannot hand out a voucher while a special condition is still unverified.
+  const voucherLocked = kind === 'voucher' && role !== 'client' && openConditions(reservation, hotelById).length > 0
   const stays = getStays(reservation)
   const nights = stays.reduce((sum, s) => sum + nightsBetween(s.checkIn, s.checkOut), 0)
   const { single, twin, triple } = reservation.rooms
@@ -172,6 +265,60 @@ export function DocumentDialog({
                           {nightsBetween(stay.checkIn, stay.checkOut)}
                           {t.nightsUnit})
                         </span>
+                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone) && (
+                          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                            {hotel.address && (
+                              <span className="block">
+                                {t.addressShort}:{' '}
+                                {hasLocation(hotel) ? (
+                                  <a
+                                    href={mapsLinkFor(hotel)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-foreground underline decoration-border underline-offset-2"
+                                  >
+                                    {hotel.address}
+                                  </a>
+                                ) : (
+                                  <span className="text-foreground">{hotel.address}</span>
+                                )}
+                              </span>
+                            )}
+                            {hotel.phone && (
+                              <span className="block">
+                                {t.phoneShort}:{' '}
+                                <a href={`tel:${hotel.phone.replace(/[^+\d]/g, '')}`} className="font-mono text-foreground">
+                                  {hotel.phone}
+                                </a>
+                              </span>
+                            )}
+                          </span>
+                        )}
+                        {kind === 'voucher' &&
+                          (() => {
+                            const rooms = stayRoomSummary(reservation, stay, t, lang)
+                            if (!rooms.lines.length) return null
+                            return (
+                              <span className="mt-1 block rounded border border-dashed px-2 py-1 text-xs font-normal">
+                                <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+                                  {rooms.lines.map((line) => (
+                                    <span key={line} className="font-mono">
+                                      {line}
+                                    </span>
+                                  ))}
+                                </span>
+                                {rooms.total != null && (
+                                  <span className="mt-0.5 flex justify-between border-t border-dashed pt-0.5">
+                                    <span className="text-muted-foreground">
+                                      {t.hotelTotal} ({rooms.nights}
+                                      {t.nightsUnit})
+                                    </span>
+                                    <span className="font-mono font-bold">{formatEUR(rooms.total, lang)}</span>
+                                  </span>
+                                )}
+                              </span>
+                            )
+                          })()}
                         {stayRequests.length > 0 && (
                           <span className="mt-1 block rounded bg-warning/15 px-2 py-1 text-xs font-normal">
                             <span className="font-semibold">{t.requests}: </span>
@@ -193,6 +340,34 @@ export function DocumentDialog({
               value={`Single ${single} · Twin ${twin} · Triple ${triple} = ${totalRooms(reservation.rooms)}${t.roomsUnit}`}
             />
             <DocRow label={t.board} value={reservation.breakfast ? t.boardBB : t.boardRO} />
+            {kind === 'voucher' && conditions.length > 0 && (
+              <DocRow
+                label={t.specialConditions}
+                value={
+                  <ol className="flex flex-col gap-1">
+                    {conditions.map((c, i) => (
+                      <li key={c.id} className="rounded border border-primary/40 px-2 py-1">
+                        <span className="font-mono text-muted-foreground">{i + 1}. </span>
+                        {c.text}
+                        <span className={cn('block text-xs', c.verified ? 'font-semibold' : 'text-muted-foreground')}>
+                          {c.verified ? `→ ${c.where} ✓` : t.condPending}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                }
+              />
+            )}
+            {kind === 'voucher' &&
+              (() => {
+                const total = stayPayments(reservation).reduce((sum, p) => sum + (p.amount ?? 0), 0)
+                return total > 0 ? (
+                  <DocRow
+                    label={t.totalAmount}
+                    value={<span className="font-mono text-base font-bold text-primary">{formatEUR(total, lang)}</span>}
+                  />
+                ) : null
+              })()}
             {kind === 'voucher' && reservation.requests?.trim() && (
               <DocRow label={t.commonRequests} value={reservation.requests} />
             )}
@@ -203,7 +378,26 @@ export function DocumentDialog({
           </p>
         </div>
 
+        {voucherLocked && (
+          <p role="alert" className="no-print rounded-md bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive">
+            {t.voucherConditionsOpen}
+          </p>
+        )}
         <div className="no-print flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          {kind === 'voucher' && (
+            <Button
+              variant="outline"
+              disabled={voucherLocked}
+              onClick={async () => {
+                const ok = await copyText(itineraryText(reservation, t, lang, hotelById))
+                if (ok) toast.success(t.itineraryCopied)
+                else toast.error(t.copyFailed)
+              }}
+            >
+              <Copy aria-hidden="true" />
+              {t.copyItinerary}
+            </Button>
+          )}
           {kind === 'voucher' && reservation.voucherFile && (
             <Button
               variant="outline"
@@ -213,7 +407,7 @@ export function DocumentDialog({
               {t.originalVoucher}
             </Button>
           )}
-          <PrintButton />
+          <PrintButton disabled={voucherLocked} />
         </div>
       </DialogContent>
     </Dialog>

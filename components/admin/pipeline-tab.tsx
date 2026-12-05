@@ -1,14 +1,18 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
+  BedDouble,
+  BellRing,
   CircleDollarSign,
   FileSpreadsheet,
   Handshake,
   Mail,
   Pencil,
+  Trash2,
   PencilLine,
+  Users,
   XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -18,20 +22,31 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { blockProgress, formatEUR, getDeadline, negotiationProgress, stayPayments, unseenRevisions } from '@/lib/format'
+import { blockProgress, formatEUR, formatShortDate, getDeadline, negotiationProgress, stayPayments, unseenRevisions } from '@/lib/format'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ConfirmAction } from './confirm-action'
+import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 import { ConfirmDialog } from './confirm-dialog'
+import { ConditionsBadge } from './special-conditions-panel'
+import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
+import { hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
+import { PaxUpdateDialog } from '@/components/pax-update-dialog'
+import { hasOpenRoomChange } from '@/lib/room-change'
+import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
-export function PipelineTab() {
-  const { t, lang, reservations, agencies, agencyName, updateReservation, hotelById } = useApp()
+export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: number } | null }) {
+  const { t, lang, role, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
+  const isManager = role === 'admin'
+  const [deletingRes, setDeletingRes] = useState<Reservation | null>(null)
+  const [trashOpen, setTrashOpen] = useState(false)
   const download = useAttachmentDownload()
   const [status, setStatus] = useState<ReservationStatus | 'all'>('all')
   const [agency, setAgency] = useState('all')
@@ -41,6 +56,26 @@ export function PipelineTab() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
   const [payingId, setPayingId] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
+  const [onlyOpenConds, setOnlyOpenConds] = useState(false)
+  const [onlyCancelReq, setOnlyCancelReq] = useState(false)
+  const [onlyRevision, setOnlyRevision] = useState(false)
+  const [onlyRoom, setOnlyRoom] = useState(false)
+  const [roomChangeId, setRoomChangeId] = useState<string | null>(null)
+  const [paxOpen, setPaxOpen] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+
+  // Banner / notification click: show exactly the urgent items.
+  useEffect(() => {
+    if (!focus) return
+    setStatus('all')
+    setQuery('')
+    setOnlyOpenConds(false)
+    setOnlyCancelReq(focus.kind === 'cancel')
+    setOnlyRevision(focus.kind === 'revision')
+    setOnlyRoom(focus.kind === 'room')
+    sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focus])
+  const [cancelReqId, setCancelReqId] = useState<string | null>(null)
 
   const byAgency = useMemo(
     () => reservations.filter((r) => agency === 'all' || r.agencyId === agency),
@@ -52,8 +87,18 @@ export function PipelineTab() {
     return c
   }, [byAgency])
 
+  const hasOpenConds = (r: Reservation) => r.status !== 'cancelled' && openConditions(r, hotelById).length > 0
+  const openCondCount = byAgency.filter(hasOpenConds).length
+  const cancelReqCount = byAgency.filter(hasOpenCancelRequest).length
+  const revisionCount = byAgency.filter(hasUnseenRevision).length
+  const roomCount = byAgency.filter(hasOpenRoomChange).length
+
   const rows = byAgency
     .filter((r) => status === 'all' || r.status === status)
+    .filter((r) => !onlyOpenConds || hasOpenConds(r))
+    .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
+    .filter((r) => !onlyRevision || hasUnseenRevision(r))
+    .filter((r) => !onlyRoom || hasOpenRoomChange(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
@@ -76,7 +121,7 @@ export function PipelineTab() {
   ]
 
   return (
-    <section className="rounded-md border bg-card">
+    <section ref={sectionRef} className="scroll-mt-28 rounded-md border bg-card">
       <div className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center">
         <label htmlFor="admin-search" className="sr-only">
           {t.searchPlaceholder}
@@ -102,6 +147,80 @@ export function PipelineTab() {
           </SelectContent>
         </Select>
         <StatusFilter value={status} onChange={setStatus} counts={counts} />
+        {(cancelReqCount > 0 || onlyCancelReq) && (
+          <button
+            type="button"
+            aria-pressed={onlyCancelReq}
+            onClick={() => setOnlyCancelReq((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyCancelReq
+                ? 'border-destructive bg-destructive text-white'
+                : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
+            )}
+          >
+            <BellRing className="size-3.5" aria-hidden="true" />
+            {t.cancelRequested}
+            <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{cancelReqCount}</span>
+          </button>
+        )}
+        {(roomCount > 0 || onlyRoom) && (
+          <button
+            type="button"
+            aria-pressed={onlyRoom}
+            onClick={() => setOnlyRoom((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyRoom
+                ? 'border-destructive bg-destructive text-white'
+                : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
+            )}
+          >
+            <BedDouble className="size-3.5" aria-hidden="true" />
+            {t.roomChangeBadge}
+            <span className="rounded bg-white/25 px-1 font-mono text-[10px] tabular-nums">{roomCount}</span>
+          </button>
+        )}
+        {(revisionCount > 0 || onlyRevision) && (
+          <button
+            type="button"
+            aria-pressed={onlyRevision}
+            onClick={() => setOnlyRevision((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyRevision
+                ? 'border-destructive bg-destructive text-white'
+                : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
+            )}
+          >
+            <PencilLine className="size-3.5" aria-hidden="true" />
+            {t.urgentRevision}
+            <span className="rounded bg-white/25 px-1 font-mono text-[10px] tabular-nums">{revisionCount}</span>
+          </button>
+        )}
+        {(openCondCount > 0 || onlyOpenConds) && (
+          <button
+            type="button"
+            aria-pressed={onlyOpenConds}
+            onClick={() => setOnlyOpenConds((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:ml-auto',
+              onlyOpenConds
+                ? 'border-destructive bg-destructive text-white'
+                : 'border-destructive/50 text-destructive hover:bg-destructive/10',
+            )}
+          >
+            {t.conditionsOpen}
+            <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{openCondCount}</span>
+          </button>
+        )}
+        <div className={cn('flex gap-2', !(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
+          <Button size="sm" onClick={() => setPaxOpen(true)}>
+            <Users aria-hidden="true" />
+            {t.paxTitle}
+          </Button>
+          {isManager && <TrashButton onClick={() => setTrashOpen(true)} />}
+        </div>
       </div>
 
       {rows.length === 0 ? (
@@ -131,6 +250,8 @@ export function PipelineTab() {
                   className={cn(
                     (level === 'critical' || level === 'expired') && 'bg-destructive/[0.04]',
                     level === 'warn' && 'bg-warning/[0.07]',
+                    (hasOpenCancelRequest(r) || hasUnseenRevision(r) || hasOpenRoomChange(r)) &&
+                      'bg-destructive/[0.08] shadow-[inset_5px_0_0_var(--destructive)]',
                   )}
                 >
                   <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
@@ -144,11 +265,21 @@ export function PipelineTab() {
                     >
                     {r.groupName}
                   </button>
+                  <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
+                  <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
+                  <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
+                  {r.cancelledBy === 'agency' && (
+                    <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      <XCircle className="size-3" aria-hidden="true" />
+                      {t.cancelledByAgency}
+                      {r.cancelledAt && ` · ${formatShortDate(r.cancelledAt.slice(0, 10), lang)}`}
+                    </span>
+                  )}
                   {unseenRevisions(r).length > 0 && (
                     <button
                       type="button"
                       onClick={() => setWorkspaceId(r.id)}
-                      className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning px-2 py-0.5 text-[11px] font-semibold text-warning-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="mt-1 flex w-fit animate-pulse items-center gap-1 rounded-sm bg-destructive px-2 py-0.5 text-[11px] font-bold text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:animate-none"
                     >
                       <PencilLine className="size-3" aria-hidden="true" />
                       {t.revisionBadge} {unseenRevisions(r).length}
@@ -214,7 +345,32 @@ export function PipelineTab() {
                         </Button>
                       )}
                       {r.status === 'in_progress' &&
-                        (blockProgress(r).ready ? (
+                        (hasOpenCancelRequest(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setCancelReqId(r.id)}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.cancelHandle}
+                          </button>
+                        ) : hasOpenRoomChange(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setRoomChangeId(r.id)}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.roomChangeHandle}
+                          </button>
+                        ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.conditionsBlockHint}
+                            className="rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15"
+                          >
+                            {t.conditionsOpen} {openConditions(r, hotelById).length}
+                          </button>
+                        ) : blockProgress(r).ready ? (
                           <Button size="xs" onClick={() => setConfirming(r)}>
                             <BadgeCheck aria-hidden="true" />
                             {t.finalComplete}
@@ -281,6 +437,18 @@ export function PipelineTab() {
                           <XCircle />
                         </Button>
                       )}
+                      {isManager && (r.status === 'pending' || r.status === 'cancelled') && (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          aria-label={`${t.deleteReservation}: ${r.id}`}
+                          title={t.deleteReservation}
+                          onClick={() => setDeletingRes(r)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -307,6 +475,30 @@ export function PipelineTab() {
       )}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
+      {roomChangeId && <RoomChangeDialog reservationId={roomChangeId} onClose={() => setRoomChangeId(null)} />}
+      <PaxUpdateDialog open={paxOpen} onOpenChange={setPaxOpen} />
+      {cancelReqId && (
+        <CancelRequestDialog
+          reservationId={cancelReqId}
+          onClose={() => setCancelReqId(null)}
+          onOpenConfirmed={(target) => {
+            setCancelReqId(null)
+            setConfirming(target)
+          }}
+        />
+      )}
+      {deletingRes && (
+        <TypedDeleteDialog
+          title={t.deleteReservationTitle}
+          warn={t.deleteReservationWarn}
+          subject={`${deletingRes.id} · ${deletingRes.groupName} · ${agencyName(deletingRes.agencyId)}`}
+          expected={deletingRes.id}
+          typeLabel={t.deleteTypeId}
+          onDelete={() => deleteReservation(deletingRes.id, deletingRes.id)}
+          onClose={() => setDeletingRes(null)}
+        />
+      )}
+      {trashOpen && <TrashDialog kind="reservation" onClose={() => setTrashOpen(false)} />}
       {cancelling && (
         <ConfirmAction
           title={t.cancelBookingTitle}

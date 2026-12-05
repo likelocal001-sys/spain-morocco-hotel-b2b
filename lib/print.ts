@@ -26,6 +26,12 @@ export function printElement(element: HTMLElement, title = document.title) {
     html, body { background: #fff !important; }
     body { margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .print-root { border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+    /* The app-wide print rule pins .print-area with position:fixed, which clips it to one page here. */
+    @media print {
+      body * { visibility: visible !important; }
+      .print-root { position: static !important; inset: auto !important; overflow: visible !important; }
+      li, .print-avoid-break { break-inside: avoid; }
+    }
     .no-print { display: none !important; }
   </style></head><body class="${document.body.className}"><div class="print-root ${element.className}">${element.innerHTML}</div></body></html>`)
   doc.close()
@@ -48,7 +54,10 @@ export function printElement(element: HTMLElement, title = document.title) {
     ),
   ).then(() => {
     const fonts = (doc as Document & { fonts?: FontFaceSet }).fonts
-    return fonts ? fonts.ready.then(() => undefined) : undefined
+    const images = Array.from(doc.images).map((img) =>
+      img.complete ? Promise.resolve() : img.decode().catch(() => undefined),
+    )
+    return Promise.all([fonts ? fonts.ready : undefined, ...images])
   }).then(() => setTimeout(run, 150))
   setTimeout(run, 2500)
 }

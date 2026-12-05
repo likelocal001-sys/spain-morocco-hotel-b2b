@@ -32,7 +32,8 @@ import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 import { ConfirmDialog } from './confirm-dialog'
 import { ConditionsBadge } from './special-conditions-panel'
 import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
-import { hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { UrgentChangeChip, hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { hasPendingProposal, urgentChangeDays } from '@/lib/proposal'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
@@ -104,6 +105,14 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
     })
     .sort((a, b) => {
+      // Changes within 7 days of check-in come first, soonest first.
+      const soonA = urgentChangeDays(a)
+      const soonB = urgentChangeDays(b)
+      if (soonA != null || soonB != null) {
+        if (soonA == null) return 1
+        if (soonB == null) return -1
+        if (soonA !== soonB) return soonA - soonB
+      }
       const urgency = (r: Reservation) => {
         const { level, days } = getDeadline(r)
         if (level === 'expired' || level === 'critical' || level === 'warn') return days ?? -1
@@ -265,6 +274,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     >
                     {r.groupName}
                   </button>
+                  <UrgentChangeChip reservation={r} className="mt-1" />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
@@ -360,6 +370,15 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                             className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
                           >
                             {t.roomChangeHandle}
+                          </button>
+                        ) : hasPendingProposal(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.proposalBlocksConfirm}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.revisionBadge}
                           </button>
                         ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
                           <button

@@ -55,11 +55,9 @@ export function buildRoomUpdate(
   return patch
 }
 
-/** Apply an open room change once the hotels are updated: new rooms, re-priced stays, history. */
-export function applyRoomChange(r: Reservation): Partial<Reservation> {
-  const change = r.roomChange!
-  const next: Reservation = { ...r, rooms: change.to }
-  const negotiation = { ...r.negotiation }
+/** Stay amounts and the agency total recomputed for the booking as it now stands (rooms, dates). */
+export function repriceStays(next: Reservation): Pick<Reservation, 'negotiation' | 'finalAmount'> {
+  const negotiation = { ...next.negotiation }
   for (const stay of getStays(next)) {
     const n = negotiation[stay.id]
     if (!n) continue
@@ -69,7 +67,16 @@ export function applyRoomChange(r: Reservation): Partial<Reservation> {
   }
   const amounts = getStays(next).map((s) => negotiation[s.id]?.amount)
   const finalAmount =
-    r.finalAmount != null && amounts.every((a) => a != null) ? amounts.reduce((sum, a) => sum + (a ?? 0), 0) : r.finalAmount
+    next.finalAmount != null && amounts.every((a) => a != null)
+      ? amounts.reduce((sum, a) => sum + (a ?? 0), 0)
+      : next.finalAmount
+  return { negotiation, finalAmount }
+}
+
+/** Apply an open room change once the hotels are updated: new rooms, re-priced stays, history. */
+export function applyRoomChange(r: Reservation): Partial<Reservation> {
+  const change = r.roomChange!
+  const { negotiation, finalAmount } = repriceStays({ ...r, rooms: change.to })
   return {
     rooms: change.to,
     negotiation,

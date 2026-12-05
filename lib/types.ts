@@ -138,6 +138,8 @@ export interface RoomChange {
   tc?: number
   /** Hotel group key (hotel id) → when operations confirmed the hotel updated the rooms. */
   hotelUpdated?: Record<string, string>
+  /** Hotel group key → who confirmed it, with the hotel's email screenshot. */
+  hotelEvidence?: Record<string, CheckRecord>
 }
 
 export interface RoomVersion {
@@ -212,12 +214,40 @@ export interface BookingSnapshot {
   specialConditions?: SpecialCondition[]
 }
 
+/** Booking fields an agency can ask to change. */
+export type ProposedBooking = Pick<
+  Reservation,
+  | 'groupName'
+  | 'checkIn'
+  | 'checkOut'
+  | 'city'
+  | 'hotelId'
+  | 'preferredStars'
+  | 'stays'
+  | 'breakfast'
+  | 'roomingList'
+  | 'requestTags'
+  | 'requests'
+  | 'specialConditions'
+>
+
 export interface Revision {
   id: string
   at: string
   before: BookingSnapshot
   after: BookingSnapshot
   seen: boolean
+  /**
+   * Set on an agency edit of a booking already with the hotels: it is only applied once operations
+   * approve it. Absent means the edit was applied at once (a booking nobody had started on yet).
+   */
+  status?: 'pending' | 'approved' | 'rejected'
+  proposal?: ProposedBooking
+  /** Hotel group key (hotel id) → the hotel's confirmation of the change, with evidence. */
+  hotelConfirmed?: Record<string, CheckRecord>
+  decidedAt?: string
+  decidedBy?: string
+  rejectReason?: string
 }
 
 export interface HotelContact {

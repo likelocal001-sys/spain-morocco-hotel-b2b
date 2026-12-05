@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import useSWR from 'swr'
 import { getStays, nightsBetween, snapshotOf, totalRooms } from './format'
 import { dictionaries, type Dict } from './i18n'
+import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms } from './proposal'
+import { buildRoomUpdate } from './room-change'
 import { createClient } from './supabase/client'
 import type { Agency, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
 
@@ -287,22 +289,48 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       if (!current) return false
       const before = snapshotOf(current)
       const after = snapshotOf({ ...current, ...input })
-      if (JSON.stringify(before) === JSON.stringify(after)) return false
-      const revision: Revision = {
-        id: Math.random().toString(36).slice(2, 10),
-        at: new Date().toISOString(),
-        before,
-        after,
-        seen: false,
+      const at = new Date().toISOString()
+      const newId = () => Math.random().toString(36).slice(2, 10)
+      if (!needsApproval(current)) {
+        if (JSON.stringify(before) === JSON.stringify(after)) return false
+        // Nobody has contacted the hotels yet: apply at once, operations are notified.
+        const revision: Revision = { id: newId(), at, before, after, seen: false }
+        return persistReservation(id, (r) => ({ ...r, ...input, revisions: [...(r.revisions ?? []), revision] }))
       }
-      return persistReservation(id, (r) => ({ ...r, ...input, revisions: [...(r.revisions ?? []), revision] }))
+      // Already with the hotels: room counts go through the room-change flow, everything else is a
+      // request that only takes effect once operations have it confirmed by the hotels.
+      if (JSON.stringify(snapshotOf(editableView(current))) === JSON.stringify(after)) return false
+      return persistReservation(id, (r) => {
+        let next: Reservation = r
+        const target = r.roomChange?.status === 'open' ? r.roomChange.to : r.rooms
+        if (!sameRooms(target, input.rooms)) {
+          next = { ...next, ...buildRoomUpdate(next, { rooms: input.rooms, source: 'manual' }, 'agency') }
+        }
+        const proposal = pickProposal(input)
+        const requested = { ...r, ...proposal }
+        const pending = pendingProposal(r)
+        const others = (r.revisions ?? []).filter((rev) => rev.status !== 'pending')
+        const wantsChange = JSON.stringify(snapshotOf(requested)) !== JSON.stringify(snapshotOf(r))
+        const unchanged = pending && JSON.stringify(pending.proposal) === JSON.stringify(proposal)
+        // Same request again keeps the hotel confirmations already collected; a new one starts over.
+        const revisions = !wantsChange
+          ? others
+          : unchanged
+            ? r.revisions!
+            : [...others, { id: newId(), at, before: snapshotOf(r), after: snapshotOf(requested), seen: false, status: 'pending' as const, proposal }]
+        return { ...next, revisions }
+      })
     },
     [persistReservation],
   )
 
   const acknowledgeRevisions = useCallback(
     (id: string) => {
-      persistReservation(id, (r) => ({ ...r, revisions: r.revisions?.map((rev) => ({ ...rev, seen: true })) }))
+      // Pending requests stay open until they are approved or rejected.
+      persistReservation(id, (r) => ({
+        ...r,
+        revisions: r.revisions?.map((rev) => (rev.status === 'pending' ? rev : { ...rev, seen: true })),
+      }))
     },
     [persistReservation],
   )

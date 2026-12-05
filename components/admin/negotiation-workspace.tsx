@@ -47,6 +47,7 @@ import type {
   StayNegotiation,
 } from '@/lib/types'
 import { RevisionPanel } from './revision-panel'
+import { hasPendingProposal } from '@/lib/proposal'
 import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
 
@@ -262,7 +263,11 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             </Button>
           )}
           {(r.status === 'pending' || r.status === 'in_progress') &&
-            (blocks.all && openConds > 0 ? (
+            (hasPendingProposal(r) ? (
+              <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
+                {t.proposalBlocksConfirm}
+              </p>
+            ) : blocks.all && openConds > 0 ? (
               <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
                 {t.conditionsBlockHint} ({t.conditionsOpen} {openConds})
               </p>

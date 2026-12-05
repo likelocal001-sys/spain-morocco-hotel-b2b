@@ -9,6 +9,8 @@ import { useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
+import { urgentChangeDays } from '@/lib/proposal'
+import { cn } from '@/lib/utils'
 
 export type UrgentFocus = 'cancel' | 'revision' | 'room'
 
@@ -23,7 +25,8 @@ export function useUrgentItems() {
     const cancel = reservations.filter(hasOpenCancelRequest)
     const revision = reservations.filter(hasUnseenRevision)
     const room = reservations.filter(hasOpenRoomChange)
-    return { cancel, revision, room, total: cancel.length + revision.length + room.length }
+    const soon = reservations.filter((r) => urgentChangeDays(r) != null)
+    return { cancel, revision, room, soon, total: cancel.length + revision.length + room.length }
   }, [reservations])
 }
 
@@ -108,7 +111,7 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
 /** Sticky red banner on every operations tab while anything urgent is open. */
 export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void }) {
   const { t } = useApp()
-  const { cancel, revision, room, total } = useUrgentItems()
+  const { cancel, revision, room, soon, total } = useUrgentItems()
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
 
   useEffect(() => {
@@ -126,6 +129,11 @@ export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void 
         <span className="flex flex-col">
           <span className="text-base font-bold">{t.urgentTitle}</span>
           <span className="text-xs text-white/85">{t.urgentDesc}</span>
+          {soon.length > 0 && (
+            <span className="mt-1 w-fit rounded-sm bg-white px-2 py-0.5 text-xs font-bold text-destructive">
+              {t.urgentSoon} {soon.length}
+            </span>
+          )}
         </span>
       </span>
       <span className="flex flex-wrap gap-2 sm:ml-auto">
@@ -159,5 +167,25 @@ export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void 
         )}
       </span>
     </div>
+  )
+}
+
+/** "긴급 D-3" next to an open change when check-in is 7 days away or less. */
+export function UrgentChangeChip({ reservation, className }: { reservation: Reservation; className?: string }) {
+  const { t } = useApp()
+  const days = urgentChangeDays(reservation)
+  if (days == null) return null
+  const label = days > 0 ? `D-${days}` : days === 0 ? t.urgentDday : t.urgentPast
+  return (
+    <span
+      title={t.urgentWindowHint}
+      className={cn(
+        'flex w-fit items-center gap-1 rounded-sm bg-destructive px-2 py-0.5 text-[11px] font-bold text-white ring-2 ring-destructive/30',
+        className,
+      )}
+    >
+      <Siren className="size-3" aria-hidden="true" />
+      {t.urgentDays} {label}
+    </span>
   )
 }

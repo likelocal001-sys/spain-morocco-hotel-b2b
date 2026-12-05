@@ -3,6 +3,8 @@
 import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Wallet, XCircle } from 'lucide-react'
 import { agencyCancelMode } from './client-cancel-dialog'
 import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
+import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
+import { RequestOutcomeList } from '@/components/request-outcomes'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
@@ -87,10 +89,24 @@ export function ClientReservationsTable({
                     {r.cancelRequest.rejectReason && <span>{r.cancelRequest.rejectReason}</span>}
                   </span>
                 )}
-                {unseenRevisions(r).length > 0 && (
+                {hasPendingProposal(r) ? (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground">
                     <PencilLine className="size-3" aria-hidden="true" />
-                    {t.revisionPending}
+                    {t.proposalPendingAgency}
+                  </span>
+                ) : (
+                  unseenRevisions(r).length > 0 && (
+                    <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground">
+                      <PencilLine className="size-3" aria-hidden="true" />
+                      {t.revisionPending}
+                    </span>
+                  )
+                )}
+                <RequestOutcomeList reservation={r} />
+                {r.status !== 'cancelled' && lastRejectedProposal(r) && (
+                  <span className="mt-1 flex w-fit flex-col rounded-sm bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                    <span className="font-semibold">{t.proposalRejectedAgency}</span>
+                    {lastRejectedProposal(r)!.rejectReason && <span>{lastRejectedProposal(r)!.rejectReason}</span>}
                   </span>
                 )}
               </TableCell>

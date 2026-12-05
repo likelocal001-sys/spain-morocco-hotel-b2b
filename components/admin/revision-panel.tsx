@@ -1,14 +1,27 @@
 'use client'
 
-import { BellRing, Check } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, BellRing, Check, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { formatShortDate, nightsBetween } from '@/lib/format'
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
 import { describeCondition } from '@/lib/conditions'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { BookingSnapshot, Lang, Reservation, Revision, Stay } from '@/lib/types'
+import {
+  affectedHotels,
+  approveProposal,
+  rejectProposal,
+  staysToResecure,
+  urgentChangeDays,
+} from '@/lib/proposal'
+import type { BookingSnapshot, CheckRecord, Lang, Reservation, Revision, Stay } from '@/lib/types'
+import { CheckItem } from './check-item'
+import { ConfirmAction } from './confirm-action'
+import { UrgentChangeChip } from './urgent-alerts'
 
 interface Change {
   label: string
@@ -30,24 +43,26 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
   const revisions = reservation.revisions ?? []
   if (revisions.length === 0) return null
 
-  const unseen = revisions.filter((r) => !r.seen)
+  const pending = revisions.filter((r) => r.status === 'pending')
+  const unseen = revisions.filter((r) => !r.seen && r.status !== 'pending')
   const seen = revisions.filter((r) => r.seen)
+  const openCount = pending.length + unseen.length
 
   return (
     <section
       className={cn(
         'flex flex-col gap-3 rounded-md border p-4',
-        unseen.length ? 'border-warning/50 bg-warning/[0.06]' : 'bg-muted/30',
+        openCount ? 'border-warning/50 bg-warning/[0.06]' : 'bg-muted/30',
       )}
       aria-labelledby="revision-title"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="revision-title" className="flex items-center gap-2 text-sm font-semibold">
-          <BellRing className={cn('size-4', unseen.length ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
+          <BellRing className={cn('size-4', openCount ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
           {t.changesTitle}
-          {unseen.length > 0 && (
+          {openCount > 0 && (
             <span className="rounded-sm bg-warning px-2 py-0.5 font-mono text-[11px] text-warning-foreground">
-              {unseen.length}
+              {openCount}
             </span>
           )}
         </h3>
@@ -64,6 +79,12 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
           </Button>
         )}
       </div>
+
+      {pending.map((rev) => (
+        <ProposalCard key={rev.id} reservation={reservation} revision={rev}>
+          <RevisionDiff revision={rev} />
+        </ProposalCard>
+      ))}
 
       {unseen.map((rev) => (
         <RevisionDiff key={rev.id} revision={rev} />
@@ -88,7 +109,17 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
     const changes = diffSnapshots(revision.before, revision.after)
     return (
       <div className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3', muted && 'opacity-80')}>
-        <span className="font-mono text-[11px] text-muted-foreground">{formatTimestamp(revision.at, lang)}</span>
+        <span className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
+          {formatTimestamp(revision.at, lang)}
+          {revision.status === 'approved' && <span className="font-sans font-medium text-success">✓ {t.proposalApprovedToast}</span>}
+          {revision.status === 'rejected' && (
+            <span className="font-sans font-medium text-destructive">
+              ✕ {t.proposalRejectedToast}
+              {revision.rejectReason && ` · ${revision.rejectReason}`}
+            </span>
+          )}
+          {revision.decidedBy && <span>· {revision.decidedBy}</span>}
+        </span>
         <dl className="flex flex-col gap-2">
           {changes.map((c) => (
             <div key={c.label} className="grid gap-1 text-xs sm:grid-cols-[96px_1fr_1fr] sm:gap-3">
@@ -170,4 +201,125 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
     }
     return out
   }
+}
+
+/** An agency request on a booking already with the hotels: each affected hotel confirms, then approve or reject. */
+function ProposalCard({
+  reservation: r,
+  revision: rev,
+  children,
+}: {
+  reservation: Reservation
+  revision: Revision
+  children: React.ReactNode
+}) {
+  const { t, lang, profile, hotelById, updateReservation } = useApp()
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
+  const hotels = affectedHotels(r, rev, hotelById)
+  const confirmed = rev.hotelConfirmed ?? {}
+  const ready = hotels.every((h) => confirmed[h.key]?.evidence)
+  const resecure = staysToResecure(r, rev)
+  const by = { id: profile.id, name: profile.fullName || profile.email }
+
+  function setHotel(key: string, record?: CheckRecord) {
+    const next = { ...confirmed }
+    if (record) next[key] = record
+    else delete next[key]
+    updateReservation(r.id, {
+      revisions: (r.revisions ?? []).map((x) => (x.id === rev.id ? { ...x, hotelConfirmed: next } : x)),
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border-2 border-warning bg-card p-3">
+      <div className="flex flex-col gap-1">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          {t.proposalTitle}
+          <UrgentChangeChip reservation={r} />
+        </p>
+        <p className="text-xs text-muted-foreground text-pretty">{t.proposalDesc}</p>
+        {urgentChangeDays(r) != null && <p className="text-xs font-medium text-destructive">{t.urgentWindowHint}</p>}
+      </div>
+
+      {children}
+
+      <section className="flex flex-col gap-2">
+        <h4 className="text-xs font-semibold">
+          {t.proposalHotels} ({hotels.length})
+        </h4>
+        {hotels.length === 0 ? (
+          <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{t.proposalNoHotels}</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {hotels.map((h) => (
+              <li key={h.key} className="flex flex-col gap-1">
+                <span className="text-xs font-medium">
+                  {h.hotel.nameEs}
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    {h.stays.map((s) => `${cityLabel(s.city, lang)} ${formatShortDate(s.checkIn, lang)}–${formatShortDate(s.checkOut, lang)}`).join(', ')}
+                  </span>
+                </span>
+                {h.dropped && <span className="text-[11px] font-medium text-destructive">{t.proposalHotelDropped}</span>}
+                <CheckItem
+                  label={t.proposalHotelDone}
+                  checked={Boolean(confirmed[h.key])}
+                  record={confirmed[h.key]}
+                  evidenceHint={t.proposalHotelEvidence}
+                  onChange={(on, record) => setHotel(h.key, on ? record : undefined)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {resecure.length > 0 && (
+        <p className="flex items-start gap-1.5 rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          {t.proposalResecure}: {resecure.map((s) => cityLabel(s.city, lang)).join(', ')}
+        </p>
+      )}
+
+      <div className="flex flex-col-reverse gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-end">
+        {!ready && <p className="text-xs font-medium text-destructive sm:mr-auto">{t.proposalApproveHint}</p>}
+        <Button variant="outline" size="sm" onClick={() => setRejecting(true)}>
+          <X aria-hidden="true" />
+          {t.proposalReject}
+        </Button>
+        <Button
+          size="sm"
+          disabled={!ready}
+          onClick={() => {
+            updateReservation(r.id, approveProposal(r, rev, by))
+            toast.success(t.proposalApprovedToast, { description: r.id })
+          }}
+        >
+          <Check aria-hidden="true" />
+          {t.proposalApprove}
+        </Button>
+      </div>
+
+      {rejecting && (
+        <ConfirmAction
+          title={t.proposalRejectTitle}
+          confirmLabel={t.proposalReject}
+          destructive
+          onCancel={() => setRejecting(false)}
+          onConfirm={() => {
+            updateReservation(r.id, rejectProposal(r, rev, by, reason))
+            toast(t.proposalRejectedToast, { description: r.id })
+            setRejecting(false)
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`reject-${rev.id}`} className="text-xs">
+              {t.proposalRejectReason}
+            </Label>
+            <Textarea id={`reject-${rev.id}`} value={reason} onChange={(e) => setReason(e.target.value)} className="min-h-20 text-sm" />
+          </div>
+        </ConfirmAction>
+      )}
+    </div>
+  )
 }

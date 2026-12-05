@@ -3,16 +3,18 @@
 import { BedDouble, Copy, History, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
 import { formatShortDate, getStays } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { ROOM_SHORT, applyRoomChange, formatRooms, hasOpenRoomChange, roomDiff } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { Reservation } from '@/lib/types'
+import type { CheckRecord, Reservation } from '@/lib/types'
+import { urgentChangeDays } from '@/lib/proposal'
+import { CheckItem } from './check-item'
 import { buildRoomChangeEmail, groupStaysByHotel } from './spanish-email-dialog'
+import { UrgentChangeChip } from './urgent-alerts'
+import { HandleGuard } from './assignee'
 
 export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
   const { t } = useApp()
@@ -38,15 +40,24 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
   const groups = groupStaysByHotel(getStays(r), hotelById).filter((g) => g.hotel)
   const unassigned = getStays(r).filter((s) => !s.hotelId)
   const updated = change.hotelUpdated ?? {}
-  const allUpdated = groups.every((g) => updated[g.key])
+  const evidence = change.hotelEvidence ?? {}
+  // A hotel counts as updated only with its confirmation email attached.
+  const allUpdated = groups.every((g) => updated[g.key] && evidence[g.key]?.evidence)
+  const urgent = urgentChangeDays(r) != null
   const diff = roomDiff(change.from, change.to)
   const sourceLabel = change.source === 'status' ? t.paxKindStatus : change.source === 'rooming' ? t.paxKindRooming : t.roomChangeManual
 
-  function tick(key: string, on: boolean) {
-    const next = { ...updated }
-    if (on) next[key] = new Date().toISOString()
-    else delete next[key]
-    updateReservation(r!.id, { roomChange: { ...change, hotelUpdated: next } })
+  function tick(key: string, on: boolean, record?: CheckRecord) {
+    const nextUpdated = { ...updated }
+    const nextEvidence = { ...evidence }
+    if (on && record) {
+      nextUpdated[key] = record.at
+      nextEvidence[key] = record
+    } else {
+      delete nextUpdated[key]
+      delete nextEvidence[key]
+    }
+    updateReservation(r!.id, { roomChange: { ...change, hotelUpdated: nextUpdated, hotelEvidence: nextEvidence } })
   }
 
   return (
@@ -61,6 +72,14 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             <span className="font-mono">{r.id}</span> · {r.groupName}
           </DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={r}>
+
+        {urgent && (
+          <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2">
+            <UrgentChangeChip reservation={r} />
+            <p className="text-xs font-medium text-destructive">{t.urgentWindowHint}</p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 rounded-md border-2 border-destructive/40 bg-destructive/[0.04] px-3 py-2.5">
           <p className="flex flex-wrap items-baseline gap-2">
@@ -103,8 +122,9 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
               const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
               const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
               const done = Boolean(updated[g.key])
+              const proven = done && Boolean(evidence[g.key]?.evidence)
               return (
-                <li key={g.key} className={cn('flex flex-col gap-2 rounded-md border p-3', done ? 'border-success/40 bg-success/5' : 'border-destructive/40')}>
+                <li key={g.key} className={cn('flex flex-col gap-2 rounded-md border p-3', proven ? 'border-success/40 bg-success/5' : 'border-destructive/40')}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <p className="text-sm font-semibold">
                       {g.hotel?.nameEs}
@@ -135,11 +155,13 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                       </Button>
                     </div>
                   </div>
-                  <Label className="flex items-center gap-2 text-sm font-normal">
-                    <Checkbox checked={done} onCheckedChange={(on) => tick(g.key, Boolean(on))} />
-                    {t.roomChangeHotelDone}
-                    {done && <span className="text-xs text-muted-foreground">· {formatShortDate(updated[g.key].slice(0, 10), lang)}</span>}
-                  </Label>
+                  <CheckItem
+                    label={t.roomChangeHotelDone}
+                    checked={done}
+                    record={evidence[g.key]}
+                    evidenceHint={t.roomChangeEvidenceHint}
+                    onChange={(on, record) => tick(g.key, on, record)}
+                  />
                 </li>
               )
             })}
@@ -200,6 +222,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             {t.roomChangeApply}
           </Button>
         </div>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

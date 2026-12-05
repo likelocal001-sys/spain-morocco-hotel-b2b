@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
+  UserRound,
   BedDouble,
   BellRing,
   CircleDollarSign,
@@ -32,7 +33,11 @@ import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 import { ConfirmDialog } from './confirm-dialog'
 import { ConditionsBadge } from './special-conditions-panel'
 import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
-import { hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { UrgentChangeChip, hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
+import { hasPendingProposal, urgentChangeDays } from '@/lib/proposal'
+import { canHandle, needsAssignee } from '@/lib/assignee'
+import { openRequestCount } from '@/lib/request-replies'
+import { AssigneeControl } from './assignee'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
@@ -43,7 +48,7 @@ import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
 export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: number } | null }) {
-  const { t, lang, role, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
+  const { t, lang, role, profile, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
   const isManager = role === 'admin'
   const [deletingRes, setDeletingRes] = useState<Reservation | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -60,6 +65,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const [onlyCancelReq, setOnlyCancelReq] = useState(false)
   const [onlyRevision, setOnlyRevision] = useState(false)
   const [onlyRoom, setOnlyRoom] = useState(false)
+  const [onlyMine, setOnlyMine] = useState(false)
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false)
   const [roomChangeId, setRoomChangeId] = useState<string | null>(null)
   const [paxOpen, setPaxOpen] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
@@ -92,6 +99,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const cancelReqCount = byAgency.filter(hasOpenCancelRequest).length
   const revisionCount = byAgency.filter(hasUnseenRevision).length
   const roomCount = byAgency.filter(hasOpenRoomChange).length
+  const mineCount = byAgency.filter((r) => r.status !== 'cancelled' && r.assignee?.id === profile.id).length
+  const unassignedCount = byAgency.filter(needsAssignee).length
 
   const rows = byAgency
     .filter((r) => status === 'all' || r.status === status)
@@ -99,11 +108,21 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
     .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
     .filter((r) => !onlyRevision || hasUnseenRevision(r))
     .filter((r) => !onlyRoom || hasOpenRoomChange(r))
+    .filter((r) => !onlyMine || r.assignee?.id === profile.id)
+    .filter((r) => !onlyUnassigned || needsAssignee(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
       return !q || r.groupName.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)
     })
     .sort((a, b) => {
+      // Changes within 7 days of check-in come first, soonest first.
+      const soonA = urgentChangeDays(a)
+      const soonB = urgentChangeDays(b)
+      if (soonA != null || soonB != null) {
+        if (soonA == null) return 1
+        if (soonB == null) return -1
+        if (soonA !== soonB) return soonA - soonB
+      }
       const urgency = (r: Reservation) => {
         const { level, days } = getDeadline(r)
         if (level === 'expired' || level === 'critical' || level === 'warn') return days ?? -1
@@ -147,6 +166,34 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
           </SelectContent>
         </Select>
         <StatusFilter value={status} onChange={setStatus} counts={counts} />
+        <button
+          type="button"
+          aria-pressed={onlyMine}
+          onClick={() => setOnlyMine((v) => !v)}
+          className={cn(
+            'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            onlyMine ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
+          )}
+        >
+          <UserRound className="size-3.5" aria-hidden="true" />
+          {t.assigneeMine}
+          <span className="font-mono text-[10px] tabular-nums">{mineCount}</span>
+        </button>
+        {(unassignedCount > 0 || onlyUnassigned) && (
+          <button
+            type="button"
+            aria-pressed={onlyUnassigned}
+            onClick={() => setOnlyUnassigned((v) => !v)}
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-sm border-2 border-warning px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              onlyUnassigned ? 'bg-warning text-warning-foreground' : 'bg-warning/15 text-warning-foreground hover:bg-warning/25',
+            )}
+          >
+            <UserRound className="size-3.5" aria-hidden="true" />
+            {t.assigneeUnassigned}
+            <span className="font-mono text-[10px] tabular-nums">{unassignedCount}</span>
+          </button>
+        )}
         {(cancelReqCount > 0 || onlyCancelReq) && (
           <button
             type="button"
@@ -265,6 +312,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     >
                     {r.groupName}
                   </button>
+                  <AssigneeControl reservation={r} className="mt-1" />
+                  <UrgentChangeChip reservation={r} className="mt-1" />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
@@ -332,6 +381,12 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   </TableCell>
                   <TableCell className="pr-4">
                     <div className="flex items-center justify-end gap-1">
+                      {/* Only the assignee can act on a booking; others see the buttons but cannot use them. */}
+                      <div
+                        inert={!canHandle(r, profile)}
+                        title={canHandle(r, profile) ? undefined : r.assignee ? t.assigneeOnly : t.assigneeFirst}
+                        className={cn('flex items-center gap-1', !canHandle(r, profile) && r.status !== 'cancelled' && 'opacity-40')}
+                      >
                       {r.status === 'pending' && (
                         <Button
                           size="xs"
@@ -360,6 +415,24 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                             className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
                           >
                             {t.roomChangeHandle}
+                          </button>
+                        ) : hasPendingProposal(r) ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.proposalBlocksConfirm}
+                            className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                          >
+                            {t.revisionBadge}
+                          </button>
+                        ) : blockProgress(r).all && openRequestCount(r) > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setWorkspaceId(r.id)}
+                            title={t.requestsOpenHint}
+                            className="rounded-md bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive hover:bg-destructive/15"
+                          >
+                            {t.requestsOpen} {openRequestCount(r)}
                           </button>
                         ) : blockProgress(r).all && openConditions(r, hotelById).length > 0 ? (
                           <button
@@ -437,6 +510,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                           <XCircle />
                         </Button>
                       )}
+                      </div>
                       {isManager && (r.status === 'pending' || r.status === 'cancelled') && (
                         <Button
                           size="icon-xs"

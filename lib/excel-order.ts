@@ -529,7 +529,9 @@ export async function parseOrderWorkbook(file: File): Promise<ParsedWorkbook> {
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(await file.arrayBuffer())
   // Every visible sheet, in tab order: one sheet = one group.
-  const sheets = wb.worksheets.filter(Boolean).sort((a, b) => a.orderNo - b.orderNo)
+  // `wb.worksheets` is already in tab order (exceljs sorts by its internal,
+  // undeclared `orderNo`, taken from <sheets> in workbook.xml) and drops gaps.
+  const sheets = wb.worksheets
   const orders: ParsedOrder[] = []
   const failed: ParsedWorkbook['failed'] = []
   for (const ws of sheets) {

@@ -212,7 +212,33 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
 
   const failed = useCallback((error: unknown) => {
     console.error('[v0] Supabase write failed:', error)
-    toast.error(tRef.current.saveFailed)
+    const t = tRef.current
+    const message = (error as { message?: string } | null)?.message ?? ''
+    const blocked = message.match(/confirm_blocked:(.*)/)
+    if (blocked) {
+      // The database refused a final confirmation: say exactly why.
+      const label: Record<string, string> = {
+        not_assignee: t.cbNotAssignee,
+        no_hotel: t.cbNoHotel,
+        hotel_incomplete: t.cbHotelIncomplete,
+        no_block_proof: t.cbNoBlockProof,
+        agency_not_checked: t.cbAgencyNotChecked,
+        pending_change: t.cbPendingChange,
+        open_room_change: t.cbOpenRoomChange,
+        open_cancel_request: t.cbOpenCancel,
+      }
+      const reasons = [
+        ...new Set(
+          blocked[1].split('|').map((code) => {
+            const [key, detail] = code.split(':')
+            return key === 'hotel_incomplete' && detail ? `${label[key]}: ${detail}` : label[key] ?? key
+          }),
+        ),
+      ]
+      toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
+      return
+    }
+    toast.error(t.saveFailed)
   }, [])
 
   const signOut = useCallback(async () => {

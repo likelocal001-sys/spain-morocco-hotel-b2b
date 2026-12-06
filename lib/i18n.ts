@@ -1,6 +1,15 @@
 import type { City, GroupCheck, KnownCity, Lang, NegotiationStep, RequestTag, Stay } from './types'
 
 const ko = {
+  confirmBlockedServer: '최종 확정이 거부되었습니다',
+  cbNotAssignee: '담당자만 확정할 수 있습니다',
+  cbNoHotel: '호텔이 지정되지 않은 구간',
+  cbHotelIncomplete: '정보 미완성 호텔',
+  cbNoBlockProof: '블럭 확정 캡처가 없는 구간',
+  cbAgencyNotChecked: '여행사가 확정 메일을 확인하지 않은 구간',
+  cbPendingChange: '승인 대기 중인 여행사 변경 요청',
+  cbOpenRoomChange: '처리 중인 객실 변경',
+  cbOpenCancel: '처리 중인 취소 요청',
   proofShareTitle: '여행사 공개용 확정 메일',
   proofShareOriginal: '블럭 확정 캡처 원본을 여행사에 공개',
   proofShareWarn: '공개 전에 확인하세요: 커미션·내부 메모·다른 단체 내용이 보이면 원본 대신 가린 캡처를 따로 올리세요.',
@@ -871,6 +880,15 @@ const ko = {
 export type Dict = typeof ko
 
 const es: Dict = {
+  confirmBlockedServer: 'Confirmación final rechazada',
+  cbNotAssignee: 'Solo el responsable puede confirmar',
+  cbNoHotel: 'Estancia sin hotel',
+  cbHotelIncomplete: 'Hotel con ficha incompleta',
+  cbNoBlockProof: 'Estancia sin captura del bloqueo',
+  cbAgencyNotChecked: 'Confirmación no revisada por la agencia',
+  cbPendingChange: 'Cambio de la agencia pendiente de aprobar',
+  cbOpenRoomChange: 'Cambio de habitaciones abierto',
+  cbOpenCancel: 'Solicitud de cancelación abierta',
   proofShareTitle: 'Correo de confirmación para la agencia',
   proofShareOriginal: 'Compartir con la agencia la captura original del bloqueo',
   proofShareWarn: 'Antes de compartir: si se ven comisiones, notas internas u otros grupos, suba en su lugar una captura con esos datos tapados.',

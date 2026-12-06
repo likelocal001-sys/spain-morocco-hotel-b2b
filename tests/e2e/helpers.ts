@@ -4,8 +4,14 @@ import { USERS, tokenFor } from './fixtures.mjs'
 export const MOCK = 'http://localhost:54329'
 type Who = keyof typeof USERS
 
-/** Signs the browser in as a test user (the Supabase session cookie the app reads). */
+/**
+ * Signs the browser in as a test user (the Supabase session cookie the app reads).
+ * The screen starts in Korean (the tests read Korean labels) unless the page picks another language.
+ */
 export async function signIn(context: BrowserContext, who: Who) {
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('lang')) localStorage.setItem('lang', 'ko')
+  })
   const user = USERS[who]
   const session = {
     access_token: tokenFor(user),

@@ -8,9 +8,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { createClient } from '@/lib/supabase/client'
+import { authDictionaries } from '@/lib/auth-i18n'
+import { useSavedLang } from '@/lib/lang'
 
 export default function LoginPage() {
   const router = useRouter()
+  const [lang, setLang] = useSavedLang()
+  const t = authDictionaries[lang]
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -23,13 +27,13 @@ export default function LoginPage() {
     const { error: signInError } = await createClient().auth.signInWithPassword({ email, password })
     if (signInError) {
       if (signInError.code === 'email_not_confirmed') {
-        setError('이메일 인증이 아직 완료되지 않았습니다. 받은편지함의 인증 링크를 눌러주세요. · Confirma tu email primero.')
+        setError(t.errNotConfirmed)
       } else if (signInError.status === 429) {
-        setError('요청이 너무 많습니다. 잠시 후 다시 시도해주세요. · Demasiados intentos.')
+        setError(t.errTooMany)
       } else if (signInError.code === 'invalid_credentials') {
-        setError('이메일 또는 비밀번호가 올바르지 않습니다. · Email o contraseña incorrectos.')
+        setError(t.errBadCredentials)
       } else {
-        setError('로그인 중 예기치 않은 오류가 발생했습니다. · Error inesperado.')
+        setError(t.errLogin)
       }
       setLoading(false)
       return
@@ -39,10 +43,10 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthCard title="로그인 · Iniciar sesión" subtitle="등록된 계정으로 로그인하세요.">
+    <AuthCard title={t.loginTitle} subtitle={t.loginSubtitle} t={t} lang={lang} setLang={setLang}>
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
-          <Label htmlFor="email">이메일 · Email</Label>
+          <Label htmlFor="email">{t.email}</Label>
           <Input
             id="email"
             type="email"
@@ -53,7 +57,7 @@ export default function LoginPage() {
           />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="password">비밀번호 · Contraseña</Label>
+          <Label htmlFor="password">{t.password}</Label>
           <Input
             id="password"
             type="password"
@@ -69,13 +73,13 @@ export default function LoginPage() {
           </p>
         )}
         <Button type="submit" disabled={loading}>
-          {loading ? '로그인 중…' : '로그인'}
+          {loading ? t.loggingIn : t.loginButton}
         </Button>
       </form>
       <p className="text-center text-sm text-muted-foreground">
-        {'계정이 없으신가요? '}
+        {`${t.noAccount} `}
         <Link href="/auth/sign-up" className="font-medium text-primary underline-offset-4 hover:underline">
-          회원가입 · Registrarse
+          {t.signUpLink}
         </Link>
       </p>
     </AuthCard>

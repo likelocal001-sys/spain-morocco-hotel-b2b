@@ -105,6 +105,49 @@ test.describe('operations', () => {
   })
 })
 
+test.describe('language', () => {
+  test('a new visitor sees the login screen in Spanish and can switch to Korean', async ({ page }) => {
+    await page.goto('/auth/login')
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión' })).toBeVisible()
+    await expect(page.getByLabel('Contraseña')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await page.getByRole('radio', { name: '한국어' }).click()
+    await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible()
+  })
+
+  test('the urgent pop-up follows the screen language, and the choice is kept', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    // The saved language (Korean) is applied once the page is live.
+    await expect(page.getByRole('radio', { name: '한국어' })).toBeChecked()
+    await page.getByRole('radio', { name: 'Español' }).click()
+    await expect(page.getByRole('tab', { name: /Usuarios/ })).toBeVisible()
+
+    // An agency asks to cancel while the screen is open.
+    await mock('/__edit', { id: 'E2E-2', patch: { cancelRequest: { status: 'open', requestedAt: '2026-12-06T10:00:00Z', reason: 'x' } } })
+    const toast = page.locator('[data-sonner-toast]')
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        return toast.count()
+      }, { timeout: 20_000 })
+      .toBe(1)
+    await expect(toast).toContainText('Cancelación solicitada +1')
+    await expect(toast).toContainText('Ha llegado una nueva solicitud')
+    await expect(toast.getByRole('button', { name: 'Ver' })).toBeVisible()
+
+    await page.getByRole('radio', { name: '한국어' }).click()
+    await expect(toast).toContainText('취소 요청 +1')
+    await expect(toast.getByRole('button', { name: '보기' })).toBeVisible()
+
+    await page.getByRole('radio', { name: 'Español' }).click()
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /Usuarios/ })).toBeVisible()
+  })
+})
+
 test.describe('agency company details', () => {
   test('agency submits, operations check and approve; only then they are used', async ({ browser }) => {
     const agencyContext = await browser.newContext()

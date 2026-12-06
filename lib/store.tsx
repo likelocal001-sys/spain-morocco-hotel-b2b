@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import useSWR from 'swr'
 import { getStays, nightsBetween, snapshotOf, totalRooms } from './format'
 import { dictionaries, type Dict } from './i18n'
+import { DEFAULT_LANG, readSavedLang, saveLang } from './lang'
 import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms } from './proposal'
 import { buildRoomUpdate } from './room-change'
 import type { AppNotification } from './notifications'
@@ -292,13 +293,29 @@ function withoutVersion<T extends { rowVersion?: number }>(record: T): Omit<T, '
 const EMPTY_NOTIFICATIONS: AppNotification[] = []
 const EMPTY_RESERVATIONS: Reservation[] = []
 const EMPTY_HOTELS: Hotel[] = []
+export const URGENT_TOAST_ID = 'urgent-requests'
+
 const EMPTY_AGENCIES: Agency[] = []
 const EMPTY_MEMBERS: Profile[] = []
 const EMPTY_SETTLEMENTS: Record<string, CommissionSettlement> = {}
 
 export function AppProvider({ profile, children }: { profile: Profile; children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>('ko')
+  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG)
   const t = dictionaries[lang]
+  // Each person keeps the language they chose on this browser.
+  useEffect(() => {
+    const saved = readSavedLang()
+    if (saved) setLangState(saved)
+  }, [])
+  const setLang = useCallback((next: Lang) => {
+    // Open pop-ups were written in the old language: close them. The urgent-request pop-up
+    // stays and is rewritten in the new language by its owner (same id).
+    toast.getToasts().forEach((open) => {
+      if (open.id !== URGENT_TOAST_ID) toast.dismiss(open.id)
+    })
+    setLangState(next)
+    saveLang(next)
+  }, [])
   const role = profile.role
   const isAdmin = role === 'admin'
 

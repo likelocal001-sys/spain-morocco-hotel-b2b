@@ -18,6 +18,8 @@ import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
 import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
+import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
@@ -92,7 +94,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   const ibanTyped = normalizeIban(bank.iban)
   const ibanOk = ibanTyped ? ibanValid(ibanTyped) : null
   const bankIsChanging = bankChanged(savedBank, cleanBank(form.bank))
-  const [customCity, setCustomCity] = useState(() => (hotel ? !isKnownCity(hotel.city) : false))
+  const citiesInUse = useCitiesInUse()
+  // A city already used elsewhere is in the list, so only a brand-new name needs the text field.
+  const [customCity, setCustomCity] = useState(() => (hotel ? !isKnownCity(hotel.city) && !citiesInUse.includes(hotel.city) : false))
+  const [cityNewOk, setCityNewOk] = useState(false)
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((p) => ({ ...p, [key]: value }))
 
   const [mapsInput, setMapsInput] = useState(hotel?.location?.mapsUrl ?? '')
@@ -142,6 +147,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       .filter((c) => c.name || c.email || c.phone)
     if (!form.nameEs.trim()) return setError(t.errHotelName)
     if (!form.city.trim()) return setError(t.errCity)
+    if (customCity && !cityNewOk && cityNeedsReview(form.city, citiesInUse)) return setError(t.errCityReview)
     if (contacts.some((c) => c.email && !EMAIL_PATTERN.test(c.email))) return setError(t.errContactEmail)
     const nextBank = cleanBank(form.bank)
     if (bankIsChanging && !phoneVerified) return setError(t.errBankPhone)
@@ -166,7 +172,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       nameEs: form.nameEs.trim(),
       address: form.address?.trim() || undefined,
       phone: form.phone?.trim() || undefined,
-      city: form.city.trim(),
+      city: canonicalCity(form.city, citiesInUse),
       contacts,
       bank: nextBank ? { ...nextBank, iban: ibanValid(nextBank.iban) ? formatIban(nextBank.iban) : nextBank.iban } : undefined,
       bankHistory: bankHistory.length ? bankHistory : undefined,
@@ -195,7 +201,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   }
 
   const cityItems = [
-    ...cityOptions(lang),
+    ...cityOptions(lang, citiesInUse),
     { value: CUSTOM_CITY, label: t.customCity },
   ]
   const starItems = [3, 4, 5].map((s) => ({ value: String(s), label: `${s}${t.starsSuffix}` }))
@@ -360,12 +366,17 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   <Label htmlFor="h-city-custom" className="sr-only">
                     {t.customCity}
                   </Label>
-                  <Input
+                  <CustomCityInput
                     id="h-city-custom"
                     value={form.city}
                     placeholder={t.customCityPlaceholder}
-                    autoFocus
-                    onChange={(e) => set('city', e.target.value)}
+                    onChange={(text) => set('city', text)}
+                    onPick={(city) => {
+                      setCustomCity(false)
+                      set('city', city)
+                    }}
+                    confirmedNew={cityNewOk}
+                    onConfirmNew={setCityNewOk}
                   />
                 </>
               )}

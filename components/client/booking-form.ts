@@ -2,6 +2,7 @@ import { createStayDraft, type StayDraft } from '@/components/client/stay-editor
 import { NOTE_REQUIRED } from '@/lib/conditions'
 import { addDays, getStays, nightsBetween } from '@/lib/format'
 import { CITIES, type Dict } from '@/lib/i18n'
+import { canonicalCity } from '@/lib/city-match'
 import type { NewReservationInput } from '@/lib/store'
 import type { AttachedFile, Reservation, RoomCounts, SpecialCondition, Stay } from '@/lib/types'
 
@@ -53,6 +54,7 @@ export function formRooms(form: BookingFormState) {
 export function buildBookingInput(
   form: BookingFormState,
   t: Dict,
+  citiesInUse: readonly string[] = [],
 ): { error: string } | { input: NewReservationInput } {
   if (!form.groupName.trim()) return { error: t.errGroup }
   if (!form.stays.length) return { error: t.errDates }
@@ -61,12 +63,14 @@ export function buildBookingInput(
   if (form.stays.some((s, i) => i > 0 && s.checkIn < form.stays[i - 1].checkOut)) return { error: t.errStayOrder }
   if (formRooms(form) <= 0) return { error: t.errRooms }
   const nights = formNights(form)
-  const itineraryCities = new Set(form.stays.map((s) => s.city.trim()))
+  // Same city typed another way (accents, case, Korean/English name) is stored as the existing one.
+  const cityOf = (raw: string) => canonicalCity(raw, citiesInUse)
+  const itineraryCities = new Set(form.stays.map((s) => cityOf(s.city)))
   const specialConditions: SpecialCondition[] = form.specialConditions.map((c) => ({
     id: c.id,
     kind: c.kind,
     nights: c.nights,
-    cities: c.cities.filter((city) => itineraryCities.has(city)),
+    cities: [...new Set(c.cities.map(cityOf))].filter((city) => itineraryCities.has(city)),
     ...(c.note?.trim() ? { note: c.note.trim() } : {}),
   }))
   if (specialConditions.some((c) => NOTE_REQUIRED.includes(c.kind) && !c.note)) return { error: t.errConditionNote }
@@ -74,7 +78,7 @@ export function buildBookingInput(
 
   const stays: Stay[] = form.stays.map((s) => ({
     id: s.id,
-    city: s.city.trim(),
+    city: cityOf(s.city),
     checkIn: s.checkIn,
     checkOut: s.checkOut,
     stars: Number(s.stars),

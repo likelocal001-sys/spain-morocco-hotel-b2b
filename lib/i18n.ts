@@ -1,6 +1,12 @@
 import type { City, GroupCheck, KnownCity, Lang, NegotiationStep, RequestTag, Stay } from './types'
 
 const ko = {
+  cityMatchedExisting: '이미 있는 도시로 선택했습니다',
+  cityMaybe: '혹시 이 도시인가요?',
+  cityNewConfirm: '목록에 없는 새 도시가 맞습니다',
+  cityWillBeSaved: '새 도시로 저장됩니다',
+  errCityReview: '비슷한 이름의 도시가 이미 있습니다. 제안된 도시를 고르거나 "새 도시가 맞습니다"를 체크해 주세요.',
+  importCityMaybe: '혹시',
   gapAddress: '주소',
   gapPhone: '호텔 대표 전화',
   gapEmail: '담당자 이메일',
@@ -834,6 +840,12 @@ const ko = {
 export type Dict = typeof ko
 
 const es: Dict = {
+  cityMatchedExisting: 'Se ha elegido la ciudad que ya existe',
+  cityMaybe: '¿Quizá es esta ciudad?',
+  cityNewConfirm: 'Es una ciudad nueva que no está en la lista',
+  cityWillBeSaved: 'Se guardará como ciudad nueva',
+  errCityReview: 'Ya existe una ciudad con un nombre parecido. Elija la sugerencia o marque "Es una ciudad nueva".',
+  importCityMaybe: '¿quizá',
   gapAddress: 'Dirección',
   gapPhone: 'Teléfono del hotel',
   gapEmail: 'Email de contacto',

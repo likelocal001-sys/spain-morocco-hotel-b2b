@@ -70,6 +70,8 @@ interface AppContextValue {
   deleteHotel: (id: string, confirm: string) => Promise<string | null>
   restoreDeleted: (recordId: number) => Promise<boolean>
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
+  /** Agency: answer a shared hotel confirmation email ('issue' needs a note). */
+  ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
 }
 
 export interface DeletedRecord {
@@ -282,6 +284,27 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       reservationsRef.current = updated
       mutateReservations(updated, { revalidate: false })
       return created
+    },
+    [mutateReservations, failed],
+  )
+
+  const ackHotelProof = useCallback(
+    async (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => {
+      const { data, error } = await supabase().rpc('ack_hotel_proof', {
+        p_reservation: reservationId,
+        p_stay: stayId,
+        p_status: status,
+        p_note: note ?? null,
+      })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      const saved = data as Reservation
+      const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      return true
     },
     [mutateReservations, failed],
   )
@@ -530,6 +553,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       deleteHotel,
       restoreDeleted,
       createAgency,
+      ackHotelProof,
     }),
     [
       lang,
@@ -563,6 +587,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       deleteHotel,
       restoreDeleted,
       createAgency,
+      ackHotelProof,
     ],
   )
 

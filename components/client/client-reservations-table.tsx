@@ -5,6 +5,8 @@ import { agencyCancelMode } from './client-cancel-dialog'
 import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
 import { RequestOutcomeList } from '@/components/request-outcomes'
+import { ProofChip, ProofReviewDialog } from '@/components/client-proof'
+import { useState } from 'react'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
@@ -32,12 +34,15 @@ export function ClientReservationsTable({
 }) {
   const { t } = useApp()
   const download = useAttachmentDownload()
+  const [proofId, setProofId] = useState<string | null>(null)
 
   if (reservations.length === 0) {
     return <p className="px-4 py-12 text-center text-sm text-muted-foreground">{t.noResults}</p>
   }
 
   return (
+    <>
+    {proofId && <ProofReviewDialog reservationId={proofId} onClose={() => setProofId(null)} />}
     <Table className="min-w-[900px]">
       <TableHeader>
         <TableRow className="bg-muted/50 hover:bg-muted/50">
@@ -102,6 +107,7 @@ export function ClientReservationsTable({
                     </span>
                   )
                 )}
+                <ProofChip reservation={r} onClick={() => setProofId(r.id)} />
                 <RequestOutcomeList reservation={r} />
                 {r.status !== 'cancelled' && lastRejectedProposal(r) && (
                   <span className="mt-1 flex w-fit flex-col rounded-sm bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
@@ -198,5 +204,6 @@ export function ClientReservationsTable({
         })}
       </TableBody>
     </Table>
+    </>
   )
 }

@@ -66,9 +66,31 @@ export interface RequestReply {
   byName: string
 }
 
+/** The hotel's confirmation email as operations show it to the agency. */
+export interface ClientProof {
+  /** Share the internal block-confirmation capture as it is. */
+  shareOriginal?: boolean
+  /** A separate capture for the agency (commission and internal notes hidden). Wins over the original. */
+  file?: AttachedFile
+  sharedAt?: string
+  sharedBy?: string
+}
+
+/** The agency's answer to a shared confirmation email, stamped by the server (ack_hotel_proof). */
+export interface ProofAck {
+  status: 'ok' | 'issue'
+  note?: string
+  /** The file that was checked: a newer shared file needs a new answer. */
+  path: string
+  at: string
+  byId: string
+  byName: string
+}
+
 export interface StayNegotiation {
   steps: NegotiationStep[]
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
+  clientProof?: ClientProof
   /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
   requestReplies?: Record<string, RequestReply>
   rate?: number
@@ -233,6 +255,9 @@ export interface Reservation {
   /** The one team member responsible for completing this booking. */
   assignee?: StaffRef
   assigneeHistory?: AssigneeChange[]
+  /** Stay id → the agency's latest answer to the shared hotel confirmation (written by the server only). */
+  proofAcks?: Record<string, ProofAck>
+  proofAckLog?: (ProofAck & { stayId: string })[]
 }
 
 export interface BookingSnapshot {

@@ -9,7 +9,7 @@ import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms }
 import { buildRoomUpdate } from './room-change'
 import type { AppNotification } from './notifications'
 import { createClient } from './supabase/client'
-import type { Agency, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
+import type { Agency, AgencyBillingFields, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
 
 export const settlementKey = (agencyId: string, month: string) => `${agencyId}:${month}`
 
@@ -73,6 +73,10 @@ interface AppContextValue {
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
   /** Agency: answer a shared hotel confirmation email ('issue' needs a note). */
   ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
+  /** Agency: send its billing details for operations to check. */
+  submitAgencyBilling: (fields: AgencyBillingFields) => Promise<boolean>
+  /** Operations: accept the agency's details or send them back with a reason. */
+  reviewAgencyBilling: (agencyId: string, approve: boolean, note?: string) => Promise<boolean>
   notifications: AppNotification[]
   /** Marks the given notifications read (all when omitted). */
   markNotificationsRead: (ids?: number[]) => void
@@ -121,10 +125,31 @@ const AppContext = createContext<AppContextValue | null>(null)
 
 const supabase = () => createClient()
 
+interface AgencyRow {
+  id: string
+  name_ko: string
+  name_es: string
+  billing?: Agency['billing'] | null
+  billing_pending?: Agency['billingPending'] | null
+  billing_log?: Agency['billingLog'] | null
+}
+
+const agencyFromRow = (a: AgencyRow): Agency => ({
+  id: a.id,
+  nameKo: a.name_ko,
+  nameEs: a.name_es,
+  billing: a.billing ?? undefined,
+  billingPending: a.billing_pending ?? undefined,
+  billingLog: a.billing_log ?? [],
+})
+
 async function fetchAgencies(): Promise<Agency[]> {
-  const { data, error } = await supabase().from('agencies').select('id, name_ko, name_es').order('name_ko')
+  const { data, error } = await supabase()
+    .from('agencies')
+    .select('id, name_ko, name_es, billing, billing_pending, billing_log')
+    .order('name_ko')
   if (error) throw error
-  return data.map((a) => ({ id: a.id, nameKo: a.name_ko, nameEs: a.name_es }))
+  return data.map(agencyFromRow)
 }
 
 async function fetchHotels(): Promise<Hotel[]> {
@@ -545,6 +570,46 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [saveHotel],
   )
 
+  const replaceAgency = useCallback(
+    (row: AgencyRow) => {
+      const next = agencyFromRow(row)
+      mutateAgencies((prev = []) => prev.map((a) => (a.id === next.id ? next : a)), { revalidate: false })
+    },
+    [mutateAgencies],
+  )
+
+  const submitAgencyBilling = useCallback(
+    async (fields: AgencyBillingFields) => {
+      const { data, error } = await supabase().rpc('submit_agency_billing', { p: fields })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      replaceAgency(data as AgencyRow)
+      requestNotificationEmails()
+      return true
+    },
+    [replaceAgency, failed],
+  )
+
+  const reviewAgencyBilling = useCallback(
+    async (agencyId: string, approve: boolean, note?: string) => {
+      const { data, error } = await supabase().rpc('review_agency_billing', {
+        p_agency: agencyId,
+        p_approve: approve,
+        p_note: note ?? null,
+      })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      replaceAgency(data as AgencyRow)
+      requestNotificationEmails()
+      return true
+    },
+    [replaceAgency, failed],
+  )
+
   const markNotificationsRead = useCallback(
     (ids?: number[]) => {
       const now = new Date().toISOString()
@@ -727,6 +792,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      submitAgencyBilling,
+      reviewAgencyBilling,
       notifications,
       markNotificationsRead,
     }),
@@ -763,6 +830,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      submitAgencyBilling,
+      reviewAgencyBilling,
       notifications,
       markNotificationsRead,
     ],

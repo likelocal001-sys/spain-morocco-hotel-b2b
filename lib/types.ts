@@ -410,8 +410,47 @@ export interface CommissionSettlement {
   receiptNo?: string
 }
 
+export interface AgencyBillingFields {
+  /** Legal company name as registered (Latin letters), the name hotels invoice. */
+  legalName: string
+  /** Korean business registration number, digits only. */
+  taxId: string
+  /** Registered address (Latin letters). */
+  address: string
+  phone: string
+  /** Where hotels send invoices and payment details. */
+  billingEmail: string
+}
+
+/** Details checked by operations: the ones used in emails to hotels. */
+export interface AgencyBilling extends AgencyBillingFields {
+  submittedAt?: string
+  submittedBy?: string
+  verifiedAt?: string
+  verifiedBy?: string
+}
+
+/** Details the agency sent, waiting for operations (or sent back with a reason). */
+export interface AgencyBillingPending extends AgencyBillingFields {
+  at: string
+  byId: string
+  byName?: string
+  rejected?: { at: string; byName?: string; note?: string }
+}
+
+export interface AgencyBillingLogEntry {
+  action: 'submitted' | 'approved' | 'rejected'
+  at: string
+  byName?: string
+  note?: string
+  data?: AgencyBillingFields
+}
+
 export interface Agency {
   id: string
   nameKo: string
   nameEs: string
+  billing?: AgencyBilling
+  billingPending?: AgencyBillingPending
+  billingLog?: AgencyBillingLogEntry[]
 }

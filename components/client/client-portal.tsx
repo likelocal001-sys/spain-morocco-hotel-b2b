@@ -14,6 +14,7 @@ import { useApp } from '@/lib/store'
 import type { Reservation, ReservationStatus } from '@/lib/types'
 import { ClientReservationsTable } from './client-reservations-table'
 import { InvoiceDialog } from './invoice-dialog'
+import { AgencyBillingButton, AgencyBillingNotice } from '@/components/agency-billing'
 import { NewBookingDialog } from './new-booking-dialog'
 import { ExcelImportDialog } from './excel-import-dialog'
 import { ClientCancelDialog } from './client-cancel-dialog'
@@ -51,13 +52,16 @@ export function ClientPortal() {
           <h1 className="mt-1 font-serif text-3xl font-bold text-balance">{t.clientTitle}</h1>
           <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.clientSubtitle}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <AgencyBillingButton />
           <Button variant="outline" onClick={() => setInvoiceOpen(true)}>
             <Receipt aria-hidden="true" />
             {t.monthlyInvoice}
           </Button>
         </div>
       </div>
+
+      <AgencyBillingNotice />
 
       <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
       <button

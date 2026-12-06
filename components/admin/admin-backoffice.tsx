@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
 import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -11,9 +12,12 @@ import { MembersTab } from './members-tab'
 import { PipelineTab } from './pipeline-tab'
 
 export function AdminBackoffice() {
-  const { t, members, role } = useApp()
+  const { t, members, role, agencies } = useApp()
   const isManager = role === 'admin'
-  const pendingCount = members.filter((m) => m.role === 'client' && !m.agencyId).length
+  // New members waiting for an agency, and agencies' company details waiting for a check.
+  const pendingCount =
+    members.filter((m) => m.role === 'client' && !m.agencyId).length +
+    agencies.filter((a) => billingStatus(a) === 'pending').length
   const [tab, setTab] = useState('pipeline')
   const [focus, setFocus] = useState<{ kind: UrgentFocus; nonce: number } | null>(null)
   const urgent = useUrgentItems()

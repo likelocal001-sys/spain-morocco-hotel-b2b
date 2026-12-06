@@ -24,11 +24,11 @@ export function buildEmail(row: QueuedRow, appUrl: string) {
     const t = dictionaries[lang]
     return {
       title: notificationTitle(row.kind, t),
-      subject: notificationSubject(n, n.detail.city ? cityName(n.detail.city, lang) : undefined),
+      subject: notificationSubject(n, n.detail.city ? cityName(n.detail.city, lang) : undefined, { withCode: false }),
     }
   })
   const note = n.detail.note?.trim()
-  const subject = `[Spain Hotel Desk] ${parts.map((p) => p.title).join(' / ')}${row.reservation_id ? ` · ${row.reservation_id}` : ''}`
+  const subject = `[Spain Hotel Desk] ${parts.map((p) => p.title).join(' / ')}${n.detail.group ? ` · ${n.detail.group}` : ''}`
   const text = [
     ...parts.flatMap((p) => [p.title, p.subject, '']),
     ...(note ? [`“${note}”`, ''] : []),

@@ -126,4 +126,43 @@ test('notification email: agency in Korean, operations bilingual, user text esca
   assert.match(ops.subject, /problema.*\/.*문제/)
   assert.doesNotMatch(ops.html, /<script>|A<b>/)
   assert.match(ops.html, /&lt;script&gt;/)
+  for (const mail of [agency, ops]) {
+    assert.doesNotMatch(mail.subject + mail.text, /R1/, 'our booking code never goes out by email')
+    assert.match(mail.subject, /A<b>/, 'the group name is the reference')
+  }
+})
+
+test('hotel emails: on behalf of the agency, its own rates, paid by the agency, group name only', async () => {
+  const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
+    '@/lib/hotel-emails'
+  )
+  const r = booking({ id: 'SPM-2611-108', groupName: 'Hanatour Andalucía Mayo' })
+  const group = { key: 'h1', hotel: completeHotel, stays: r.stays! }
+  const agency = 'Agencia Test'
+  const mails = [
+    buildSpanishEmail(r, group, agency),
+    buildCancellationEmail(r, group, agency),
+    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, agency),
+    buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'Modetour Sur' }), r.stays![0], [], { source: agency, target: agency }),
+  ]
+  for (const mail of mails) {
+    const all = `${mail.subject}\n${mail.body}`
+    assert.doesNotMatch(all, /SPM-/, 'our booking code never goes to a hotel')
+    assert.match(all, /Agencia Test/, 'the agency is named')
+  }
+  const [request, , roomChange, transfer] = mails
+  assert.match(request.subject, /Hanatour Andalucía Mayo/)
+  assert.match(request.body, /en nombre y por cuenta de nuestro cliente, la agencia de viajes Agencia Test/)
+  assert.match(request.body, /mismas tarifas y condiciones que aplicarían directamente a Agencia Test/)
+  assert.match(request.body, /El pago lo realizará directamente Agencia Test al hotel/)
+  assert.match(request.body, /factura .* a nombre de Agencia Test/)
+  assert.match(request.body, /referencia el nombre del grupo: «Hanatour Andalucía Mayo»/)
+  assert.match(roomChange.body, /paga directamente al hotel/)
+  assert.match(transfer.body, /El pago lo realizará directamente/)
+  assert.match(transfer.subject, /Hanatour Andalucía Mayo → Modetour Sur/)
+
+  // The "email changed since sent" check follows the booking's facts, not the wording.
+  const sig = requestSignature(r, group, agency)
+  assert.equal(requestSignature({ ...r, rooms: { ...r.rooms } }, group, agency), sig)
+  assert.notEqual(requestSignature({ ...r, rooms: { ...r.rooms, twin: 11 } }, group, agency), sig)
 })

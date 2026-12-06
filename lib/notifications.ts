@@ -50,7 +50,11 @@ export function notificationTitle(kind: string, t: Dict) {
   return key ? (t[key] as string) : kind
 }
 
-/** "SPM-2611-108 · Group name · Madrid · 2027-01-10" */
-export function notificationSubject(n: Pick<AppNotification, 'reservationId' | 'detail'>, city?: string) {
-  return [n.reservationId, n.detail.group, city ?? n.detail.city, n.detail.checkIn].filter(Boolean).join(' · ')
+/** "SPM-2611-108 · Group name · Madrid · 2027-01-10"; emails leave out our code (bookings travel by group name). */
+export function notificationSubject(
+  n: Pick<AppNotification, 'reservationId' | 'detail'>,
+  city?: string,
+  { withCode = true }: { withCode?: boolean } = {},
+) {
+  return [withCode && n.reservationId, n.detail.group, city ?? n.detail.city, n.detail.checkIn].filter(Boolean).join(' · ')
 }

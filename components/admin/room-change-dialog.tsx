@@ -15,6 +15,7 @@ import { CheckItem } from './check-item'
 import { buildRoomChangeEmail, groupStaysByHotel } from './spanish-email-dialog'
 import { UrgentChangeChip } from './urgent-alerts'
 import { HandleGuard } from './assignee'
+import { ReleaseWarning } from './hotel-terms'
 
 export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
   const { t } = useApp()
@@ -45,6 +46,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
   const allUpdated = groups.every((g) => updated[g.key] && evidence[g.key]?.evidence)
   const urgent = urgentChangeDays(r) != null
   const diff = roomDiff(change.from, change.to)
+  const reduces = diff.some((d) => d.delta < 0)
   const sourceLabel = change.source === 'status' ? t.paxKindStatus : change.source === 'rooming' ? t.paxKindRooming : t.roomChangeManual
 
   function tick(key: string, on: boolean, record?: CheckRecord) {
@@ -125,6 +127,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
               const proven = done && Boolean(evidence[g.key]?.evidence)
               return (
                 <li key={g.key} className={cn('flex flex-col gap-2 rounded-md border p-3', proven ? 'border-success/40 bg-success/5' : 'border-destructive/40')}>
+                  {reduces && <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} />}
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <p className="text-sm font-semibold">
                       {g.hotel?.nameEs}

@@ -10,19 +10,19 @@ export const AGENCIES: Agency[] = [
 ]
 
 const SEED_PAYMENT: Record<string, Pick<Hotel, 'bank' | 'paymentDaysBefore'>> = {
-  'h-1': { paymentDaysBefore: 14, bank: { bankName: 'CaixaBank', holder: 'Gran Vía Centro S.L.', iban: 'ES76 2100 0418 4502 0005 1332', bic: 'CAIXESBBXXX' } },
-  'h-2': { paymentDaysBefore: 30, bank: { bankName: 'BBVA', holder: 'Castellana Park Hoteles S.A.', iban: 'ES12 0182 2370 4100 0159 8842', bic: 'BBVAESMMXXX' } },
-  'h-3': { paymentDaysBefore: 21, bank: { bankName: 'Banco Sabadell', holder: 'Diagonal Mar Plaza S.L.', iban: 'ES44 0081 0200 2500 0123 4567', bic: 'BSABESBBXXX' } },
+  'h-1': { paymentDaysBefore: 14, bank: { bankName: 'CaixaBank', holder: 'Gran Vía Centro S.L.', iban: 'ES91 2100 0418 4502 0005 1332', bic: 'CAIXESBBXXX' } },
+  'h-2': { paymentDaysBefore: 30, bank: { bankName: 'BBVA', holder: 'Castellana Park Hoteles S.A.', iban: 'ES68 0182 2370 4100 0159 8842', bic: 'BBVAESMMXXX' } },
+  'h-3': { paymentDaysBefore: 21, bank: { bankName: 'Banco Sabadell', holder: 'Diagonal Mar Plaza S.L.', iban: 'ES12 0081 0200 2500 0123 4567', bic: 'BSABESBBXXX' } },
   'h-4': { paymentDaysBefore: 7 },
-  'h-5': { paymentDaysBefore: 14, bank: { bankName: 'Banco Santander', holder: 'Giralda Sevilla Hotel S.L.', iban: 'ES98 0049 1500 0512 3456 7891', bic: 'BSCHESMMXXX' } },
-  'h-6': { paymentDaysBefore: 10, bank: { bankName: 'Unicaja', holder: 'Alhambra Mirador S.L.', iban: 'ES55 2103 1020 4100 3001 2345', bic: 'UCJAES2MXXX' } },
-  'h-7': { paymentDaysBefore: 14, bank: { bankName: 'CaixaBank', holder: 'Turia Artes Hotel S.L.', iban: 'ES21 2100 1234 5602 0011 7788', bic: 'CAIXESBBXXX' } },
-  'h-8': { paymentDaysBefore: 7, bank: { bankName: 'Globalcaja', holder: 'Puerta de Bisagra S.L.', iban: 'ES30 3190 0001 8100 2233 4455', bic: 'BCOEESMM190' } },
-  'h-9': { paymentDaysBefore: 14, bank: { bankName: 'Unicaja', holder: 'Málaga Puerto Centro S.L.', iban: 'ES67 2103 0146 9300 1122 3344', bic: 'UCJAES2MXXX' } },
-  'h-10': { paymentDaysBefore: 14, bank: { bankName: 'Ibercaja', holder: 'Pilar Plaza Hotel S.L.', iban: 'ES80 2085 5200 8103 3000 5566', bic: 'CAZRES2ZXXX' } },
-  'h-11': { paymentDaysBefore: 21, bank: { bankName: 'Millennium BCP', holder: 'Liberdade Hotéis Lda.', iban: 'PT50 0033 0000 4523 1234 5670 5', bic: 'BCOMPTPLXXX' } },
-  'h-12': { paymentDaysBefore: 10, bank: { bankName: 'Caixa Geral de Depósitos', holder: 'Santuário Hotelaria Lda.', iban: 'PT50 0035 0123 0001 2345 6789 0', bic: 'CGDIPTPLXXX' } },
-  'h-13': { paymentDaysBefore: 30, bank: { bankName: 'Novo Banco', holder: 'Ribeira Douro Hotéis S.A.', iban: 'PT50 0007 0000 0012 3456 7892 3', bic: 'BESCPTPLXXX' } },
+  'h-5': { paymentDaysBefore: 14, bank: { bankName: 'Banco Santander', holder: 'Giralda Sevilla Hotel S.L.', iban: 'ES87 0049 1500 0512 3456 7891', bic: 'BSCHESMMXXX' } },
+  'h-6': { paymentDaysBefore: 10, bank: { bankName: 'Unicaja', holder: 'Alhambra Mirador S.L.', iban: 'ES05 2103 1020 4100 3001 2345', bic: 'UCJAES2MXXX' } },
+  'h-7': { paymentDaysBefore: 14, bank: { bankName: 'CaixaBank', holder: 'Turia Artes Hotel S.L.', iban: 'ES14 2100 1234 5602 0011 7788', bic: 'CAIXESBBXXX' } },
+  'h-8': { paymentDaysBefore: 7, bank: { bankName: 'Globalcaja', holder: 'Puerta de Bisagra S.L.', iban: 'ES90 3190 0001 8100 2233 4455', bic: 'BCOEESMM190' } },
+  'h-9': { paymentDaysBefore: 14, bank: { bankName: 'Unicaja', holder: 'Málaga Puerto Centro S.L.', iban: 'ES82 2103 0146 9300 1122 3344', bic: 'UCJAES2MXXX' } },
+  'h-10': { paymentDaysBefore: 14, bank: { bankName: 'Ibercaja', holder: 'Pilar Plaza Hotel S.L.', iban: 'ES16 2085 5200 8103 3000 5566', bic: 'CAZRES2ZXXX' } },
+  'h-11': { paymentDaysBefore: 21, bank: { bankName: 'Millennium BCP', holder: 'Liberdade Hotéis Lda.', iban: 'PT94 0033 0000 4523 1234 5670 5', bic: 'BCOMPTPLXXX' } },
+  'h-12': { paymentDaysBefore: 10, bank: { bankName: 'Caixa Geral de Depósitos', holder: 'Santuário Hotelaria Lda.', iban: 'PT46 0035 0123 0001 2345 6789 0', bic: 'CGDIPTPLXXX' } },
+  'h-13': { paymentDaysBefore: 30, bank: { bankName: 'Novo Banco', holder: 'Ribeira Douro Hotéis S.A.', iban: 'PT76 0007 0000 0012 3456 7892 3', bic: 'BESCPTPLXXX' } },
 }
 
 export const SEED_HOTELS: Hotel[] = ([

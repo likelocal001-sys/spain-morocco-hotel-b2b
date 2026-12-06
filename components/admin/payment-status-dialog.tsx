@@ -10,6 +10,7 @@ import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { HandleGuard } from './assignee'
+import { ibanValid } from '@/lib/hotel-terms'
 
 export function PaymentStatusDialog({
   reservationId,
@@ -82,7 +83,10 @@ export function PaymentStatusDialog({
                     </span>
                   )}
                   {hotel?.bank?.iban ? (
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">{hotel.bank.iban}</span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      {hotel.bank.iban}
+                      {!ibanValid(hotel.bank.iban) && <span className="ml-1 font-sans font-semibold text-destructive">· {t.ibanInvalidShort}</span>}
+                    </span>
                   ) : (
                     <span className="text-[11px] font-semibold text-destructive">
                       {isClient ? t.bankMissingShort : t.bankMissing}

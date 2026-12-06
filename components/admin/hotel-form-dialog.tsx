@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Loader2, MapPin, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, History, Loader2, MapPin, Phone, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { HotelMapEmbed } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
@@ -13,9 +13,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_PAYMENT_DAYS, formatEUR } from '@/lib/format'
 import { CITIES, CUSTOM_CITY, cityLabel, isKnownCity } from '@/lib/i18n'
+import { bankChanged, busAccessOf, formatIban, ibanValid, normalizeIban } from '@/lib/hotel-terms'
 import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
-import type { City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
+import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
+import { cn } from '@/lib/utils'
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
@@ -58,8 +60,18 @@ function cleanBank(bank: HotelBank | undefined): HotelBank | undefined {
   return Object.values(next).some(Boolean) ? next : undefined
 }
 
+const BUS_ACCESS: BusAccess[] = ['yes', 'paid', 'reserve', 'no']
+
+/** Empty input → undefined, otherwise a non-negative number. */
+const numOrUndef = (v: string) => (v === '' || !(Number(v) >= 0) ? undefined : Number(v))
+const positive = (n: number | undefined) => (n != null && Number.isFinite(n) && n > 0 ? n : undefined)
+
+function stamp(at: string, lang: 'ko' | 'es') {
+  return new Date(at).toLocaleString(lang === 'ko' ? 'ko-KR' : 'es-ES', { year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
 export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClose: () => void }) {
-  const { t, lang, saveHotel } = useApp()
+  const { t, lang, profile, saveHotel } = useApp()
   const [form, setForm] = useState<Omit<Hotel, 'id'>>(() =>
     hotel
       ? {
@@ -67,12 +79,21 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
           contacts: hotel.contacts.length ? hotel.contacts : [newContact()],
           bank: hotel.bank ?? emptyBank(),
           paymentDaysBefore: hotel.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS,
+          busAccess: busAccessOf(hotel),
         }
       : emptyHotel(),
   )
   const bank = form.bank ?? emptyBank()
   const setBank = (patch: Partial<HotelBank>) => set('bank', { ...bank, ...patch })
   const [error, setError] = useState<string | null>(null)
+  const [phoneVerified, setPhoneVerified] = useState(false)
+  const [bankNote, setBankNote] = useState('')
+  const savedBank = hotel?.bank
+  const ibanTyped = normalizeIban(bank.iban)
+  const ibanOk = ibanTyped ? ibanValid(ibanTyped) : null
+  // An IBAN already stored as-is is only flagged; a new or edited one must be valid to save.
+  const ibanEdited = ibanTyped !== normalizeIban(savedBank?.iban ?? '')
+  const bankIsChanging = bankChanged(savedBank, cleanBank(form.bank))
   const [customCity, setCustomCity] = useState(() => (hotel ? !isKnownCity(hotel.city) : false))
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((p) => ({ ...p, [key]: value }))
 
@@ -124,6 +145,25 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
     if (!form.nameEs.trim() || !contacts.some((c) => c.email)) return setError(t.errHotelName)
     if (!form.city.trim()) return setError(t.errCity)
     if (contacts.some((c) => c.email && !EMAIL_PATTERN.test(c.email))) return setError(t.errContactEmail)
+    const nextBank = cleanBank(form.bank)
+    if (nextBank?.iban && ibanEdited && !ibanValid(nextBank.iban)) return setError(t.errIban)
+    if (bankIsChanging && !phoneVerified) return setError(t.errBankPhone)
+    const bankHistory = [...(hotel?.bankHistory ?? [])]
+    if (nextBank?.iban && (bankIsChanging || !savedBank?.iban)) {
+      const entry: BankChange = {
+        at: new Date().toISOString(),
+        byId: profile.id,
+        byName: profile.fullName || profile.email,
+        before: savedBank?.iban ? savedBank : undefined,
+        after: { ...nextBank, iban: formatIban(nextBank.iban) },
+        phoneVerified: bankIsChanging ? phoneVerified : false,
+        note: bankNote.trim() || undefined,
+      }
+      bankHistory.push(entry)
+    }
+    const every = positive(form.foc?.every)
+    const free = positive(form.foc?.free)
+    const busAccess = form.busAccess ?? 'yes'
     saveHotel({
       ...form,
       nameEs: form.nameEs.trim(),
@@ -131,8 +171,23 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       phone: form.phone?.trim() || undefined,
       city: form.city.trim(),
       contacts,
-      bank: cleanBank(form.bank),
+      bank: nextBank ? { ...nextBank, iban: ibanValid(nextBank.iban) ? formatIban(nextBank.iban) : nextBank.iban } : undefined,
+      bankHistory: bankHistory.length ? bankHistory : undefined,
       rates: cleanRates(form.rates),
+      ratesValidFrom: form.ratesValidFrom || undefined,
+      ratesValidTo: form.ratesValidTo || undefined,
+      breakfastPrice: positive(form.breakfastPrice),
+      releaseDays: form.releaseDays == null ? undefined : Math.max(0, Math.round(form.releaseDays)),
+      cancellationPolicy: form.cancellationPolicy?.trim() || undefined,
+      cityTax: positive(form.cityTax?.amount)
+        ? { amount: form.cityTax!.amount, maxNights: positive(form.cityTax!.maxNights), included: form.cityTax!.included || undefined }
+        : undefined,
+      foc: every && free ? { every: Math.round(every), free: Math.round(free), note: form.foc?.note?.trim() || undefined } : undefined,
+      busAccess,
+      busParking: busAccess !== 'no',
+      busNote: form.busNote?.trim() || undefined,
+      checkInTime: form.checkInTime || undefined,
+      checkOutTime: form.checkOutTime || undefined,
       paymentDaysBefore: Math.max(0, Math.round(form.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS)),
       id: hotel?.id ?? `h-${Date.now()}`,
     })
@@ -146,6 +201,15 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   ]
   const starItems = [3, 4, 5].map((s) => ({ value: String(s), label: `${s}${t.starsSuffix}` }))
   const rateItems = FEE_RATES.map((r) => ({ value: String(r), label: formatEUR(r, lang) }))
+  const busLabel: Record<BusAccess, string> = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
+  const busItems = BUS_ACCESS.map((b) => ({ value: b, label: busLabel[b] }))
+  const basisValue = form.ratesIncludeBreakfast == null ? 'unknown' : form.ratesIncludeBreakfast ? 'bb' : 'ro'
+  const basisItems = [
+    { value: 'unknown', label: t.ratesBasisUnknown },
+    { value: 'bb', label: t.ratesBB },
+    { value: 'ro', label: t.ratesRO },
+  ]
+  const ex = (v: string) => `${t.examplePh}${v}`
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -238,7 +302,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               <Input
                 id="h-address"
                 value={form.address ?? ''}
-                placeholder="Calle Mayor 1, 28013 Madrid"
+                placeholder={ex('Calle Mayor 1, 28013 Madrid')}
                 autoComplete="off"
                 onChange={(e) => set('address', e.target.value)}
               />
@@ -250,7 +314,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 type="tel"
                 inputMode="tel"
                 value={form.phone ?? ''}
-                placeholder="+34 910 00 00 00"
+                placeholder={ex('+34 910 00 00 00')}
                 autoComplete="off"
                 aria-describedby="h-phone-hint"
                 onChange={(e) => set('phone', e.target.value)}
@@ -340,10 +404,53 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 </SelectContent>
               </Select>
             </div>
-            <Label className="flex w-fit items-center gap-2 self-end pb-2 font-normal">
-              <Checkbox checked={form.busParking} onCheckedChange={(checked) => set('busParking', checked)} />
-              {t.busParking} — {t.available}
-            </Label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="h-bus">{t.busAccess}</Label>
+              <Select items={busItems} value={form.busAccess ?? 'yes'} onValueChange={(v) => v && set('busAccess', v as BusAccess)}>
+                <SelectTrigger id="h-bus" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {busItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <Label htmlFor="h-bus-note">{t.busNote}</Label>
+              <Input
+                id="h-bus-note"
+                value={form.busNote ?? ''}
+                placeholder={t.busNotePh}
+                onChange={(e) => set('busNote', e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <span className="text-sm font-medium">{t.hotelTimes}</span>
+              <div className="flex flex-wrap gap-3">
+                <Label className="flex items-center gap-2 text-xs font-normal">
+                  {t.checkInTime}
+                  <Input
+                    type="time"
+                    value={form.checkInTime ?? ''}
+                    onChange={(e) => set('checkInTime', e.target.value)}
+                    className="w-32 font-mono"
+                  />
+                </Label>
+                <Label className="flex items-center gap-2 text-xs font-normal">
+                  {t.checkOutTime}
+                  <Input
+                    type="time"
+                    value={form.checkOutTime ?? ''}
+                    onChange={(e) => set('checkOutTime', e.target.value)}
+                    className="w-32 font-mono"
+                  />
+                </Label>
+              </div>
+            </div>
             <Label className="flex items-center gap-2 rounded-md border border-brand/40 bg-brand/5 px-3 py-2 font-medium sm:col-span-2">
               <Checkbox checked={Boolean(form.parador)} onCheckedChange={(checked) => set('parador', Boolean(checked))} />
               {t.paradorCheck}
@@ -356,7 +463,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               {ROOM_TYPES.map(({ key, label }) => (
                 <div key={key} className="flex flex-col gap-1">
                   <Label htmlFor={`h-rate-${key}`} className="text-xs text-muted-foreground">
-                    {label}
+                    {key === 'twin' ? t.twinIncludesDouble : label}
                   </Label>
                   <Input
                     id={`h-rate-${key}`}
@@ -379,6 +486,179 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
             <p id="h-rates-hint" className="text-[11px] text-muted-foreground">
               {t.hotelDefaultRatesHint}
             </p>
+            <div className="grid grid-cols-1 gap-2 border-t pt-2 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium">{t.ratesSeason}</span>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    aria-label={`${t.ratesSeason} · ${t.dateFrom}`}
+                    value={form.ratesValidFrom ?? ''}
+                    onChange={(e) => set('ratesValidFrom', e.target.value || undefined)}
+                    className="h-8 min-w-0 font-mono text-xs"
+                  />
+                  <span aria-hidden="true">–</span>
+                  <Input
+                    type="date"
+                    aria-label={`${t.ratesSeason} · ${t.dateTo}`}
+                    value={form.ratesValidTo ?? ''}
+                    min={form.ratesValidFrom}
+                    onChange={(e) => set('ratesValidTo', e.target.value || undefined)}
+                    className="h-8 min-w-0 font-mono text-xs"
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">{t.ratesSeasonHint}</p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="h-basis" className="text-xs">
+                  {t.ratesBasis}
+                </Label>
+                <Select
+                  items={basisItems}
+                  value={basisValue}
+                  onValueChange={(v) => set('ratesIncludeBreakfast', v === 'unknown' || !v ? undefined : v === 'bb')}
+                >
+                  <SelectTrigger id="h-basis" className="h-8 w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {basisItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {form.ratesIncludeBreakfast === false && (
+                  <Label className="flex items-center gap-2 text-[11px] font-normal">
+                    {t.breakfastPrice}
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="0.5"
+                      placeholder="€"
+                      value={form.breakfastPrice ?? ''}
+                      onChange={(e) => set('breakfastPrice', numOrUndef(e.target.value))}
+                      className="h-8 w-20 font-mono"
+                    />
+                  </Label>
+                )}
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
+            <legend className="px-1 text-sm font-medium">{t.termsSection}</legend>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="h-release" className="text-xs">
+                {t.releaseDays}
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="h-release"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={180}
+                  value={form.releaseDays ?? ''}
+                  onChange={(e) => set('releaseDays', numOrUndef(e.target.value))}
+                  className="w-24 font-mono"
+                  aria-describedby="h-release-hint"
+                />
+                <span className="text-xs text-muted-foreground">{t.daysBeforeCheckIn}</span>
+              </div>
+              <p id="h-release-hint" className="text-[11px] text-muted-foreground">
+                {t.releaseDaysHint}
+              </p>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="h-cancel-policy" className="text-xs">
+                {t.cancellationPolicy}
+              </Label>
+              <Textarea
+                id="h-cancel-policy"
+                rows={2}
+                value={form.cancellationPolicy ?? ''}
+                placeholder={t.cancellationPolicyPh}
+                onChange={(e) => set('cancellationPolicy', e.target.value)}
+                className="text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-medium">{t.cityTax}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <Label className="flex items-center gap-2 text-[11px] font-normal">
+                  {t.cityTaxPerPerson}
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.05"
+                    placeholder="€"
+                    value={form.cityTax?.amount || ''}
+                    onChange={(e) => set('cityTax', { ...form.cityTax, amount: numOrUndef(e.target.value) ?? 0 })}
+                    className="h-8 w-20 font-mono"
+                  />
+                </Label>
+                <Label className="flex items-center gap-2 text-[11px] font-normal">
+                  {t.cityTaxMaxNights}
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.cityTax?.maxNights ?? ''}
+                    onChange={(e) => set('cityTax', { amount: form.cityTax?.amount ?? 0, ...form.cityTax, maxNights: numOrUndef(e.target.value) })}
+                    className="h-8 w-16 font-mono"
+                  />
+                </Label>
+                <Label className="flex items-center gap-2 text-[11px] font-normal">
+                  <Checkbox
+                    checked={Boolean(form.cityTax?.included)}
+                    onCheckedChange={(on) => set('cityTax', { amount: form.cityTax?.amount ?? 0, ...form.cityTax, included: Boolean(on) })}
+                  />
+                  {t.cityTaxIncluded}
+                </Label>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs font-medium">{t.foc}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <Label className="flex items-center gap-2 text-[11px] font-normal">
+                  {t.focEvery}
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.foc?.every || ''}
+                    onChange={(e) => set('foc', { free: form.foc?.free ?? 0, ...form.foc, every: numOrUndef(e.target.value) ?? 0 })}
+                    className="h-8 w-16 font-mono"
+                  />
+                </Label>
+                <Label className="flex items-center gap-2 text-[11px] font-normal">
+                  {t.focFree}
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.foc?.free || ''}
+                    onChange={(e) => set('foc', { every: form.foc?.every ?? 0, ...form.foc, free: numOrUndef(e.target.value) ?? 0 })}
+                    className="h-8 w-16 font-mono"
+                  />
+                </Label>
+              </div>
+              <p className="text-[11px] text-muted-foreground">{t.focHint}</p>
+              <Label htmlFor="h-foc-note" className="sr-only">
+                {t.focNote}
+              </Label>
+              <Input
+                id="h-foc-note"
+                value={form.foc?.note ?? ''}
+                placeholder={t.focNote}
+                onChange={(e) => set('foc', { every: form.foc?.every ?? 0, free: form.foc?.free ?? 0, ...form.foc, note: e.target.value })}
+                className="h-8 text-xs"
+              />
+            </div>
           </fieldset>
 
           <fieldset className="flex flex-col gap-2 rounded-lg border p-3">
@@ -397,13 +677,13 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label htmlFor={`${c.id}-email`} className={i > 0 ? 'sm:sr-only' : 'text-xs text-muted-foreground'}>
-                    {t.salesEmail}
+                    {t.salesEmail} *
                   </Label>
                   <Input
                     id={`${c.id}-email`}
                     type="email"
                     value={c.email}
-                    placeholder="grupos@hotel.es"
+                    placeholder={ex('grupos@hotel.es')}
                     onChange={(e) => updateContact(c.id, { email: e.target.value })}
                   />
                 </div>
@@ -415,7 +695,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                     id={`${c.id}-phone`}
                     type="tel"
                     value={c.phone}
-                    placeholder="+34 900 000 000"
+                    placeholder={ex('+34 900 000 000')}
                     className="font-mono"
                     onChange={(e) => updateContact(c.id, { phone: e.target.value })}
                   />
@@ -467,12 +747,31 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   <Input
                     id="h-bank-iban"
                     value={bank.iban}
-                    placeholder="ES00 0000 0000 0000 0000 0000"
+                    placeholder={ex('ES00 0000 0000 0000 0000 0000')}
                     autoComplete="off"
                     spellCheck={false}
                     className="font-mono uppercase"
+                    aria-invalid={ibanOk === false || undefined}
+                    aria-describedby="h-bank-iban-status"
                     onChange={(e) => setBank({ iban: e.target.value })}
                   />
+                  {ibanOk != null && (
+                    <p
+                      id="h-bank-iban-status"
+                      aria-live="polite"
+                      className={cn(
+                        'flex items-start gap-1 text-[11px]',
+                        ibanOk ? 'text-success' : 'font-medium text-destructive',
+                      )}
+                    >
+                      {ibanOk ? (
+                        <CheckCircle2 className="mt-px size-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden="true" />
+                      )}
+                      {ibanOk ? t.ibanOk : t.ibanInvalid}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1 sm:w-40">
                   <Label htmlFor="h-bank-bic" className="text-xs text-muted-foreground">
@@ -481,7 +780,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   <Input
                     id="h-bank-bic"
                     value={bank.bic}
-                    placeholder="XXXXESMMXXX"
+                    placeholder={ex('CAIXESBBXXX')}
                     autoComplete="off"
                     spellCheck={false}
                     className="font-mono uppercase"
@@ -490,6 +789,59 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 </div>
               </div>
             </div>
+            {bankIsChanging && (
+              <div role="alert" className="flex flex-col gap-2 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-destructive">
+                  <ShieldAlert className="size-4" aria-hidden="true" />
+                  {t.bankChangeTitle}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground break-all">
+                  {savedBank?.holder} · {savedBank?.iban} → <span className="font-semibold text-foreground">{bank.holder} · {bank.iban}</span>
+                </p>
+                <p className="text-xs text-destructive text-pretty">{t.bankChangeWarn}</p>
+                <Label className="flex items-center gap-2 text-xs font-semibold">
+                  <Checkbox checked={phoneVerified} onCheckedChange={(on) => setPhoneVerified(Boolean(on))} />
+                  <Phone className="size-3.5" aria-hidden="true" />
+                  {t.bankPhoneVerified}
+                </Label>
+                <Label htmlFor="h-bank-note" className="sr-only">
+                  {t.bankChangeNote}
+                </Label>
+                <Input
+                  id="h-bank-note"
+                  value={bankNote}
+                  placeholder={t.bankChangeNote}
+                  onChange={(e) => setBankNote(e.target.value)}
+                  className="h-8 bg-card text-xs"
+                />
+              </div>
+            )}
+            {(hotel?.bankHistory?.length ?? 0) > 0 && (
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="flex cursor-pointer items-center gap-1 font-medium">
+                  <History className="size-3.5" aria-hidden="true" />
+                  {t.bankHistory} ({hotel!.bankHistory!.length})
+                </summary>
+                <ol className="mt-1 flex flex-col gap-1 pl-4">
+                  {[...hotel!.bankHistory!].reverse().map((h, i) => (
+                    <li key={i}>
+                      <span className="font-mono">{stamp(h.at, lang)}</span> · {h.byName} ·{' '}
+                      {h.before ? (
+                        <span className="font-mono">
+                          {h.before.iban} → {h.after?.iban}
+                        </span>
+                      ) : (
+                        <>
+                          {t.bankHistoryFirst} <span className="font-mono">{h.after?.iban}</span>
+                        </>
+                      )}
+                      {h.phoneVerified && <span className="font-medium text-success"> · {t.bankHistoryPhone}</span>}
+                      {h.note && ` · ${h.note}`}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
             <div className="flex flex-col gap-1">
               <Label htmlFor="h-pay-days" className="text-xs">
                 {t.paymentDaysBefore}

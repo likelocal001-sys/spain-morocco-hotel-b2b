@@ -16,6 +16,7 @@ import { findTransferCandidates, stayRates, type TransferCandidate } from '@/lib
 import type { Hotel, Reservation } from '@/lib/types'
 import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, type HotelGroup } from './spanish-email-dialog'
 import { HandleGuard } from './assignee'
+import { ReleaseWarning } from './hotel-terms'
 
 export function hasOpenCancelRequest(r: Reservation) {
   return r.status !== 'cancelled' && r.cancelRequest?.status === 'open'
@@ -309,6 +310,7 @@ export function CancelRequestDialog({
                     key={g.key}
                     className={cn('flex flex-col gap-2 rounded-md border p-3', done ? 'border-success/40 bg-success/5' : 'border-destructive/40')}
                   >
+                    <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} />
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="text-sm font-semibold">
                         {g.hotel?.nameEs}

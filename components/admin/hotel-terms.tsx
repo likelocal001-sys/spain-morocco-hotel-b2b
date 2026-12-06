@@ -1,0 +1,153 @@
+'use client'
+
+import { AlertTriangle, Bus, Clock, Coffee, Gift, Landmark, ScrollText } from 'lucide-react'
+import { formatEUR, nightsBetween } from '@/lib/format'
+import {
+  breakfastMismatch,
+  busAccessOf,
+  cityTaxTotal,
+  daysToRelease,
+  focRooms,
+  ibanValid,
+  outsideRateSeason,
+  pastRelease,
+} from '@/lib/hotel-terms'
+import { useApp } from '@/lib/store'
+import type { BusAccess, Hotel, RoomCounts, Stay } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+function Warn({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] font-medium text-destructive text-pretty">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  )
+}
+
+function Row({ icon: Icon, label, children }: { icon: typeof Bus; label: string; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-1.5">
+      <Icon className="mt-px size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="shrink-0 font-medium">{label}</span>
+      <span className="min-w-0 text-muted-foreground break-words">{children}</span>
+    </li>
+  )
+}
+
+/** The hotel's terms that matter for this stay, with warnings where the booking and the hotel disagree. */
+export function HotelTermsPanel({
+  hotel,
+  stay,
+  rooms,
+  breakfast,
+}: {
+  hotel: Hotel
+  stay: Stay
+  rooms: RoomCounts
+  breakfast: boolean
+}) {
+  const { t, lang } = useApp()
+  const nights = nightsBetween(stay.checkIn, stay.checkOut)
+  const season = outsideRateSeason(hotel, stay.checkIn, stay.checkOut)
+  const meal = breakfastMismatch(hotel, breakfast, rooms, nights)
+  const tax = cityTaxTotal(hotel, rooms, stay.checkIn, stay.checkOut)
+  const foc = focRooms(hotel, rooms)
+  const release = daysToRelease(hotel, stay.checkIn)
+  const bus = busAccessOf(hotel)
+  const busLabel: Record<BusAccess, string> = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
+  const badIban = Boolean(hotel.bank?.iban) && !ibanValid(hotel.bank!.iban)
+
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border px-3 py-2.5">
+      <span className="flex items-center gap-1.5 text-xs font-semibold">
+        <ScrollText className="size-3.5" aria-hidden="true" />
+        {t.hotelTerms}
+      </span>
+      {season && (
+        <Warn>
+          {t.warnRateSeason} ({hotel.ratesValidFrom ?? '…'} – {hotel.ratesValidTo ?? '…'})
+        </Warn>
+      )}
+      {meal?.kind === 'add' && (
+        <Warn>
+          {t.warnBreakfastAdd}
+          {meal.extra != null && ` ${t.warnBreakfastAddCost}: ${formatEUR(meal.extra, lang)}`}
+        </Warn>
+      )}
+      {meal?.kind === 'included' && <Warn>{t.warnBreakfastIncluded}</Warn>}
+      {release != null && release < 0 && <Warn>{t.releasePastWarn}</Warn>}
+      {badIban && (
+        <Warn>
+          {t.ibanInvalidShort}: <span className="font-mono">{hotel.bank!.iban}</span>
+        </Warn>
+      )}
+      <ul className="flex flex-col gap-1 text-[11px]">
+        <Row icon={Bus} label={t.busAccess}>
+          <span className={cn(bus === 'no' && 'font-semibold text-destructive', bus === 'reserve' && 'font-semibold text-warning-foreground')}>
+            {busLabel[bus]}
+          </span>
+          {hotel.busNote && ` · ${hotel.busNote}`}
+        </Row>
+        {(hotel.checkInTime || hotel.checkOutTime) && (
+          <Row icon={Clock} label={t.hotelTimes}>
+            <span className="font-mono">
+              {hotel.checkInTime ?? '—'} / {hotel.checkOutTime ?? '—'}
+            </span>
+          </Row>
+        )}
+        {hotel.ratesIncludeBreakfast != null && (
+          <Row icon={Coffee} label={t.ratesBasis}>
+            {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
+            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${formatEUR(hotel.breakfastPrice, lang)}` : ''}
+          </Row>
+        )}
+        {release != null && (
+          <Row icon={ScrollText} label={t.releaseInfo}>
+            <span className={cn('font-mono', release < 0 ? 'font-semibold text-destructive' : release <= 3 && 'font-semibold text-warning-foreground')}>
+              D-{hotel.releaseDays} · {release < 0 ? t.releasePast : `${release}${t.releaseLeft}`}
+            </span>
+            {hotel.cancellationPolicy && ` · ${hotel.cancellationPolicy}`}
+          </Row>
+        )}
+        {release == null && hotel.cancellationPolicy && (
+          <Row icon={ScrollText} label={t.cancellationPolicy}>
+            {hotel.cancellationPolicy}
+          </Row>
+        )}
+        {tax && (
+          <Row icon={Landmark} label={t.cityTaxInfo}>
+            <span className="font-mono">
+              {formatEUR(hotel.cityTax!.amount, lang)} × {tax.persons}
+              {t.personsUnit} × {tax.nights}
+              {t.nightsUnit} = {formatEUR(tax.total, lang)}
+            </span>{' '}
+            · <span className={cn(!tax.included && 'font-medium text-warning-foreground')}>{tax.included ? t.cityTaxInRate : t.cityTaxGuestsPay}</span>
+          </Row>
+        )}
+        {hotel.foc && (
+          <Row icon={Gift} label={t.focInfo}>
+            <span className={cn('font-mono', foc > 0 && 'font-semibold text-success')}>
+              {foc > 0 ? `${foc}${t.focRoomsUnit}` : t.focNone}
+            </span>{' '}
+            ({hotel.foc.every}:{hotel.foc.free}){hotel.foc.note && ` · ${hotel.foc.note}`}
+          </Row>
+        )}
+      </ul>
+    </section>
+  )
+}
+
+/** Red box for room reductions / cancellations once the hotel's release date has passed. */
+export function ReleaseWarning({ hotel, checkIn, className }: { hotel?: Hotel; checkIn: string; className?: string }) {
+  const { t } = useApp()
+  if (!hotel || !pastRelease(hotel, checkIn)) return null
+  return (
+    <div className={className}>
+      <Warn>
+        {t.releasePastWarn} (D-{hotel.releaseDays})
+        {hotel.cancellationPolicy && ` · ${t.cancellationPolicy}: ${hotel.cancellationPolicy}`}
+      </Warn>
+    </div>
+  )
+}

@@ -14,7 +14,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { findTransferCandidates, stayRates, type TransferCandidate } from '@/lib/transfer'
 import type { Hotel, Reservation } from '@/lib/types'
-import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, useAgencyNameEs, type HotelGroup } from './spanish-email-dialog'
+import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, useAgencyRef, type HotelGroup } from './spanish-email-dialog'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
 
@@ -76,7 +76,7 @@ function TransferCandidates({
   onOpenConfirmed: (r: Reservation) => void
 }) {
   const { t, lang, reservations, hotelById, agencyName } = useApp()
-  const agencyNameEs = useAgencyNameEs()
+  const agencyRef = useAgencyRef()
   const [open, setOpen] = useState(true)
   const hotel = group.hotel!
   const candidates = findTransferCandidates(source, hotel, group.stays, reservations, hotelById)
@@ -90,8 +90,8 @@ function TransferCandidates({
 
   const row = (c: TransferCandidate) => {
     const email = buildTransferEmail(source, group, c.reservation, c.stay, c.unusedNights, {
-      source: agencyNameEs(source.agencyId),
-      target: agencyNameEs(c.reservation.agencyId),
+      source: agencyRef(source.agencyId),
+      target: agencyRef(c.reservation.agencyId),
     })
     const recipients = (hotel.contacts ?? []).map((x) => x.email).filter(Boolean)
     const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
@@ -221,7 +221,7 @@ export function CancelRequestDialog({
   onOpenConfirmed: (r: Reservation) => void
 }) {
   const { t, lang, reservations, hotelById, updateReservation } = useApp()
-  const agencyNameEs = useAgencyNameEs()
+  const agencyRef = useAgencyRef()
   const r = reservations.find((x) => x.id === reservationId)
   const [rejecting, setRejecting] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
@@ -306,7 +306,7 @@ export function CancelRequestDialog({
           ) : (
             <ul className="flex flex-col gap-2">
               {groups.map((g) => {
-                const email = buildCancellationEmail(r, g, agencyNameEs(r.agencyId))
+                const email = buildCancellationEmail(r, g, agencyRef(r.agencyId))
                 const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
                 const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
                 const done = Boolean(notified[g.key])

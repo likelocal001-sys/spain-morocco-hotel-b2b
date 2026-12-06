@@ -16,6 +16,7 @@ import {
   requestSignature,
   signatureOf,
   SIGNATURE_V2,
+  type AgencyRef,
   type HotelGroup,
 } from '@/lib/hotel-emails'
 import type { Hotel, Reservation } from '@/lib/types'
@@ -34,31 +35,34 @@ export {
 
 type EmailState = 'unsent' | 'sent' | 'changed'
 
-function groupEmailState(r: Reservation, group: HotelGroup, agency: string): EmailState {
+function groupEmailState(r: Reservation, group: HotelGroup): EmailState {
   const records = group.stays.map((s) => r.negotiation?.[s.id])
   if (records.some((n) => !n?.emailSentAt)) return 'unsent'
-  const current = requestSignature(r, group, agency)
+  const current = requestSignature(r, group)
   // Requests sent before the template changed carry the fingerprint of the old wording.
   const legacy = records.some((n) => !n?.emailSignature?.startsWith(SIGNATURE_V2)) ? signatureOf(legacyRequestEmail(r, group).body) : null
   return records.every((n) => n?.emailSignature === current || n?.emailSignature === legacy) ? 'sent' : 'changed'
 }
 
-export function emailNeedsAttention(r: Reservation, hotelById: (id?: string) => Hotel | undefined, agency: string) {
+export function emailNeedsAttention(r: Reservation, hotelById: (id?: string) => Hotel | undefined) {
   if (r.status === 'cancelled') return false
-  return groupStaysByHotel(getStays(r), hotelById).some((g) => g.hotel && groupEmailState(r, g, agency) !== 'sent')
+  return groupStaysByHotel(getStays(r), hotelById).some((g) => g.hotel && groupEmailState(r, g) !== 'sent')
 }
 
-/** The agency's Spanish name, as hotels know it. */
-export function useAgencyNameEs() {
+/** The agency as hotel emails present it: registered Spanish name, and its details once operations checked them. */
+export function useAgencyRef() {
   const { agencies } = useApp()
-  return (id: string) => agencies.find((a) => a.id === id)?.nameEs ?? id
+  return (id: string): AgencyRef => {
+    const a = agencies.find((x) => x.id === id)
+    return { name: a?.nameEs ?? id, billing: a?.billing }
+  }
 }
 
 export function SpanishEmailDialog({ reservation: initial, onClose }: { reservation: Reservation; onClose: () => void }) {
   const { t, lang, hotelById, reservations, updateReservation } = useApp()
-  const agencyNameEs = useAgencyNameEs()
+  const agencyRef = useAgencyRef()
   const reservation = reservations.find((r) => r.id === initial.id) ?? initial
-  const agency = agencyNameEs(reservation.agencyId)
+  const agency = agencyRef(reservation.agencyId)
   const groups = groupStaysByHotel(getStays(reservation), hotelById)
   const [groupIndex, setGroupIndex] = useState(0)
   const group = groups[groupIndex] ?? groups[0]
@@ -73,11 +77,11 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
   const recipients = (hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
   const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
 
-  const state = groupEmailState(reservation, group, agency)
+  const state = groupEmailState(reservation, group)
   const sentAt = group.stays.map((s) => reservation.negotiation?.[s.id]?.emailSentAt).filter(Boolean).sort().at(-1)
 
   function markSent() {
-    const signature = requestSignature(reservation, group, agency)
+    const signature = requestSignature(reservation, group)
     const emailSentAt = new Date().toISOString()
     const negotiation = { ...reservation.negotiation }
     for (const s of group.stays) negotiation[s.id] = { ...negotiation[s.id], steps: negotiation[s.id]?.steps ?? [], emailSentAt, emailSignature: signature }
@@ -113,6 +117,12 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
           <DialogDescription>{t.emailDesc}</DialogDescription>
         </DialogHeader>
         <HandleGuard reservation={reservation}>
+          {!agency.billing && (
+            <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {t.billingEmailWarn}
+            </p>
+          )}
         {groups.length > 1 && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.itinerary}>
             {groups.map((g, index) => (
@@ -127,7 +137,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
                 <span className="font-mono">{index + 1}</span>
                 {g.hotel?.nameEs ?? `${cityLabel(g.stays[0].city, lang)} · ${g.stays[0].stars}★`}
                 {g.stays.length > 1 && <span className="font-mono text-xs opacity-70">×{g.stays.length}</span>}
-                {g.hotel && groupEmailState(reservation, g, agency) !== 'sent' && (
+                {g.hotel && groupEmailState(reservation, g) !== 'sent' && (
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" />
                 )}
               </Button>

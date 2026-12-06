@@ -132,37 +132,67 @@ test('notification email: agency in Korean, operations bilingual, user text esca
   }
 })
 
+test('agency billing details: required fields, Latin letters, Korean business number check digit', async () => {
+  const { billingProblems, billingStatus, krBusinessNoValid, formatBusinessNo } = await import('@/lib/agency-billing')
+  assert.equal(krBusinessNoValid('123-45-67891'), true)
+  assert.equal(krBusinessNoValid('123-45-67890'), false, 'wrong check digit')
+  assert.equal(krBusinessNoValid('12345678'), false)
+  assert.equal(formatBusinessNo('1234567891'), '123-45-67891')
+  const ok = { legalName: 'TEST TRAVEL CO., LTD.', taxId: '1234567891', address: '1 Jongno, Seoul, Korea', phone: '+82 2 1234 5678', billingEmail: 'bill@test.kr' }
+  assert.deepEqual(billingProblems(ok), [])
+  assert.deepEqual(billingProblems({ ...ok, legalName: '테스트여행사', address: '서울 종로구' }), ['legalNameLatin', 'addressLatin'])
+  assert.deepEqual(billingProblems({ ...ok, phone: '123', billingEmail: 'bill' }), ['phone', 'billingEmail'])
+  assert.equal(billingStatus({}), 'missing')
+  assert.equal(billingStatus({ billingPending: { ...ok, at: 'x', byId: 'u' } }), 'pending')
+  assert.equal(billingStatus({ billingPending: { ...ok, at: 'x', byId: 'u', rejected: { at: 'y' } } }), 'rejected')
+  assert.equal(billingStatus({ billing: ok }), 'verified')
+  assert.equal(billingStatus({ billing: ok, billingPending: { ...ok, at: 'x', byId: 'u' } }), 'pending', 'an update waits for a check')
+})
+
 test('hotel emails: on behalf of the agency, its own rates, paid by the agency, group name only', async () => {
   const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
     '@/lib/hotel-emails'
   )
-  const r = booking({ id: 'SPM-2611-108', groupName: 'Hanatour Andalucía Mayo' })
+  const r = booking({ id: 'SPM-2611-108', groupName: 'TON 1001 13 ML' })
   const group = { key: 'h1', hotel: completeHotel, stays: r.stays! }
-  const agency = 'Agencia Test'
+  const agency = { name: 'Agencia Test' }
   const mails = [
     buildSpanishEmail(r, group, agency),
     buildCancellationEmail(r, group, agency),
     buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, agency),
-    buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'Modetour Sur' }), r.stays![0], [], { source: agency, target: agency }),
+    buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'KCT 0108 LM' }), r.stays![0], [], { source: agency, target: agency }),
   ]
   for (const mail of mails) {
     const all = `${mail.subject}\n${mail.body}`
     assert.doesNotMatch(all, /SPM-/, 'our booking code never goes to a hotel')
     assert.match(all, /Agencia Test/, 'the agency is named')
+    assert.doesNotMatch(all, /Datos de facturación/, 'no invoicing details before operations checked them')
   }
   const [request, , roomChange, transfer] = mails
-  assert.match(request.subject, /Hanatour Andalucía Mayo/)
+  assert.match(request.subject, /TON 1001 13 ML/)
   assert.match(request.body, /en nombre y por cuenta de nuestro cliente, la agencia de viajes Agencia Test/)
   assert.match(request.body, /mismas tarifas y condiciones que aplicarían directamente a Agencia Test/)
   assert.match(request.body, /El pago lo realizará directamente Agencia Test al hotel/)
   assert.match(request.body, /factura .* a nombre de Agencia Test/)
-  assert.match(request.body, /referencia el nombre del grupo: «Hanatour Andalucía Mayo»/)
+  assert.match(request.body, /referencia el nombre del grupo: «TON 1001 13 ML»/)
   assert.match(roomChange.body, /paga directamente al hotel/)
   assert.match(transfer.body, /El pago lo realizará directamente/)
-  assert.match(transfer.subject, /Hanatour Andalucía Mayo → Modetour Sur/)
+  assert.match(transfer.subject, /TON 1001 13 ML → KCT 0108 LM/)
 
-  // The "email changed since sent" check follows the booking's facts, not the wording.
-  const sig = requestSignature(r, group, agency)
-  assert.equal(requestSignature({ ...r, rooms: { ...r.rooms } }, group, agency), sig)
-  assert.notEqual(requestSignature({ ...r, rooms: { ...r.rooms, twin: 11 } }, group, agency), sig)
+  // Checked details: the legal name is used and the invoicing block is included.
+  const verified = {
+    name: 'Agencia Test',
+    billing: { legalName: 'TEST TRAVEL CO., LTD.', taxId: '1234567891', address: '1 Jongno\nSeoul, Korea', phone: '+82 2 1234 5678', billingEmail: 'bill@test.kr' },
+  }
+  const withBilling = buildSpanishEmail(r, group, verified)
+  assert.match(withBilling.body, /agencia de viajes TEST TRAVEL CO\., LTD\./)
+  assert.match(withBilling.body, /N\.º de registro de empresa \(Corea del Sur\): 123-45-67891/)
+  assert.match(withBilling.body, /Dirección fiscal: 1 Jongno, Seoul, Korea/)
+  assert.match(withBilling.body, /Email de facturación: bill@test\.kr/)
+  assert.match(buildCancellationEmail(r, group, verified).body, /Datos de facturación de la agencia/)
+
+  // The "email changed since sent" check follows the booking's facts, not the wording or the agency details.
+  const sig = requestSignature(r, group)
+  assert.equal(requestSignature({ ...r, rooms: { ...r.rooms } }, group), sig)
+  assert.notEqual(requestSignature({ ...r, rooms: { ...r.rooms, twin: 11 } }, group), sig)
 })

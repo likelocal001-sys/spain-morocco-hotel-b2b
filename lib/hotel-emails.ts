@@ -2,7 +2,33 @@
 // rates, says the agency pays the hotel directly, and refers to the booking only by the agency's group name.
 import { cityName, REQUEST_TAG_LABELS } from './i18n'
 import { formatDate, nightsBetween, totalRooms } from './format'
-import type { Hotel, Reservation, RoomCounts, Stay } from './types'
+import { formatBusinessNo } from './agency-billing'
+import type { AgencyBilling, Hotel, Reservation, RoomCounts, Stay } from './types'
+
+/** The agency a booking belongs to, as hotels should know it. */
+export interface AgencyRef {
+  /** Name registered in the app (used until the agency's details are checked). */
+  name: string
+  /** Details checked by operations; their legal name is what hotels invoice. */
+  billing?: AgencyBilling
+}
+
+/** The name hotels invoice: the checked legal name, otherwise the registered name. */
+export const agencyLabel = (a: AgencyRef) => a.billing?.legalName || a.name
+
+/** The agency's invoicing details, so the hotel can invoice it directly (only once operations checked them). */
+export function billingLines(a: AgencyRef, indent = '') {
+  const b = a.billing
+  if (!b) return []
+  return [
+    `${indent}Datos de facturación de la agencia:`,
+    `${indent}• Razón social: ${b.legalName}`,
+    `${indent}• N.º de registro de empresa (Corea del Sur): ${formatBusinessNo(b.taxId)}`,
+    `${indent}• Dirección fiscal: ${b.address.replace(/\s*\n\s*/g, ', ')}`,
+    `${indent}• Teléfono: ${b.phone}`,
+    `${indent}• Email de facturación: ${b.billingEmail}`,
+  ]
+}
 
 export const hasKorean = (text: string) => /[\u3131-\uD79D]/.test(text)
 
@@ -60,8 +86,9 @@ export function roomPartsOf(rooms: RoomCounts) {
 }
 
 /** Spanish email asking a hotel for availability and the agency's group rate. */
-export function buildSpanishEmail(r: Reservation, group: HotelGroup, agency: string) {
+export function buildSpanishEmail(r: Reservation, group: HotelGroup, ref: AgencyRef) {
   const { hotel, stays } = group
+  const agency = agencyLabel(ref)
   const first = stays[0]
 
   const stayLines =
@@ -98,6 +125,7 @@ export function buildSpanishEmail(r: Reservation, group: HotelGroup, agency: str
       ? [`• Observaciones generales${hasKorean(r.requests) ? ' (texto original del cliente)' : ''}: ${r.requests.trim()}`]
       : []),
     ...(r.roomingList ? ['• Adjuntamos la rooming list del grupo.'] : []),
+    ...(ref.billing ? ['', ...billingLines(ref)] : []),
     '',
     `Les agradeceríamos que nos indicaran la tarifa por habitación y noche aplicable a ${agency}, las condiciones de cancelación y la fecha límite de pago (payment limit).`,
     '',
@@ -112,9 +140,8 @@ export function buildSpanishEmail(r: Reservation, group: HotelGroup, agency: str
 }
 
 /** What the block-request email says about the booking (not its wording): when this changes, the hotel must hear again. */
-export function requestEmailFacts(r: Reservation, group: HotelGroup, agency: string) {
+export function requestEmailFacts(r: Reservation, group: HotelGroup) {
   return JSON.stringify({
-    agency,
     group: r.groupName,
     hotel: group.hotel?.id ?? null,
     stars: group.hotel ? null : group.stays[0]?.stars,
@@ -127,8 +154,7 @@ export function requestEmailFacts(r: Reservation, group: HotelGroup, agency: str
 }
 
 export const SIGNATURE_V2 = 'v2:'
-export const requestSignature = (r: Reservation, group: HotelGroup, agency: string) =>
-  SIGNATURE_V2 + signatureOf(requestEmailFacts(r, group, agency))
+export const requestSignature = (r: Reservation, group: HotelGroup) => SIGNATURE_V2 + signatureOf(requestEmailFacts(r, group))
 
 /**
  * The block-request email exactly as it was written before 2026-12 (with our reference code). Kept only to
@@ -189,8 +215,9 @@ export function legacyRequestEmail(r: Reservation, group: HotelGroup) {
 }
 
 /** Spanish email releasing the group's rooms at one hotel. */
-export function buildCancellationEmail(r: Reservation, group: HotelGroup, agency: string) {
+export function buildCancellationEmail(r: Reservation, group: HotelGroup, ref: AgencyRef) {
   const { hotel, stays } = group
+  const agency = agencyLabel(ref)
   const first = stays[0]
   const subject = `Cancelación de reserva de grupo – ${r.groupName} (${formatDate(first.checkIn, 'es')}) – Agencia ${agency}`
   const body = [
@@ -205,6 +232,7 @@ export function buildCancellationEmail(r: Reservation, group: HotelGroup, agency
     `• Habitaciones: ${totalRooms(r.rooms)}`,
     '',
     `Les agradeceríamos que nos confirmaran la cancelación por escrito y nos indicaran si se aplica algún gasto; en ese caso, la factura debe emitirse a nombre de ${agency}, que realiza los pagos directamente al hotel.`,
+    ...(ref.billing ? ['', ...billingLines(ref)] : []),
     '',
     referenceLine(r.groupName),
     '',
@@ -222,9 +250,10 @@ export function buildTransferEmail(
   target: Reservation,
   stay: Stay,
   unusedNights: string[],
-  agencies: { source: string; target: string },
+  refs: { source: AgencyRef; target: AgencyRef },
 ) {
   const { hotel, stays } = group
+  const agencies = { source: agencyLabel(refs.source), target: agencyLabel(refs.target) }
   const roomParts = roomPartsOf(target.rooms)
   const subject = `Cambio de grupo en reserva – ${source.groupName} → ${target.groupName}`
   const body = [
@@ -255,6 +284,7 @@ export function buildTransferEmail(
         : []),
     '',
     ...onBehalfLines(agencies.target),
+    ...(refs.target.billing ? ['', ...billingLines(refs.target)] : []),
     '',
     `Les agradeceríamos que nos confirmaran el cambio y la tarifa aplicable a ${agencies.target}.`,
     '',
@@ -266,8 +296,9 @@ export function buildTransferEmail(
 }
 
 /** Spanish email asking a hotel to change the number of rooms held for a group. */
-export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, agency: string) {
+export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, ref: AgencyRef) {
   const { hotel, stays } = group
+  const agency = agencyLabel(ref)
   const label: Record<keyof RoomCounts, [string, string]> = {
     single: ['individual', 'individuales'],
     twin: ['doble (twin)', 'dobles (twin)'],

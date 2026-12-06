@@ -10,7 +10,7 @@
     "test": "pnpm test:unit && pnpm test:e2e",
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "test:e2e": "playwright test",
-    "test:db": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=0 -f tests/db/guards.sql 2>&1 | tee /dev/stderr | grep -q 'ALL DB TESTS PASSED'"
+    "test:db": "for f in tests/db/*.sql; do psql \"$DATABASE_URL\" -v ON_ERROR_STOP=0 -f \"$f\" 2>&1 | tee /dev/stderr | grep -q 'TESTS PASSED' || exit 1; done"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

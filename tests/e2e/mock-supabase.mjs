@@ -56,7 +56,7 @@ function initialState() {
   ]
   return {
     profiles: Object.values(USERS).map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
-    agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test' }],
+    agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test', billing: null, billing_pending: null, billing_log: [] }],
     hotels: [{ id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' }],
     reservations: rows.map((data) => ({
       id: data.id,
@@ -199,6 +199,29 @@ async function handle(req, res) {
       row.data = { ...row.data, proofAcks: { ...(row.data.proofAcks ?? {}), [args.p_stay]: ack } }
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    if (rpc[1] === 'submit_agency_billing') {
+      const agency = state.agencies.find((x) => x.id === user.agency_id)
+      if (!agency || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const at = new Date().toISOString()
+      const data = { ...args.p, taxId: String(args.p.taxId).replace(/\D/g, ''), billingEmail: String(args.p.billingEmail).toLowerCase() }
+      agency.billing_pending = { ...data, at, byId: user.id, byName: user.full_name }
+      agency.billing_log = [...agency.billing_log, { action: 'submitted', at, byName: user.full_name, data }]
+      return send(res, 200, agency)
+    }
+    if (rpc[1] === 'review_agency_billing') {
+      const agency = state.agencies.find((x) => x.id === args.p_agency)
+      if (user.role === 'client' || !agency?.billing_pending) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const at = new Date().toISOString()
+      if (args.p_approve) {
+        const { at: submittedAt, byId: _, byName, ...fields } = agency.billing_pending
+        agency.billing = { ...fields, submittedAt, submittedBy: byName, verifiedAt: at, verifiedBy: user.full_name }
+        agency.billing_pending = null
+      } else {
+        agency.billing_pending = { ...agency.billing_pending, rejected: { at, byName: user.full_name, note: args.p_note } }
+      }
+      agency.billing_log = [...agency.billing_log, { action: args.p_approve ? 'approved' : 'rejected', at, byName: user.full_name, note: args.p_note }]
+      return send(res, 200, agency)
     }
     return send(res, 404, { message: `rpc ${rpc[1]} not mocked` })
   }

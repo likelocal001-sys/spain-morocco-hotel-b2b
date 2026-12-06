@@ -43,14 +43,13 @@ import { ProofStatusChip } from '@/components/client-proof'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
-import { emailNeedsAttention, useAgencyNameEs } from './spanish-email-dialog'
+import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
 export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: number } | null }) {
   const { t, lang, role, profile, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
-  const agencyNameEs = useAgencyNameEs()
   const isManager = role === 'admin'
   const [deletingRes, setDeletingRes] = useState<Reservation | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -486,14 +485,14 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                           size="icon-xs"
                           variant="ghost"
                           aria-label={
-                            emailNeedsAttention(r, hotelById, agencyNameEs(r.agencyId)) ? `${t.spanishEmail} · ${t.emailNeedsAttention}` : t.spanishEmail
+                            emailNeedsAttention(r, hotelById) ? `${t.spanishEmail} · ${t.emailNeedsAttention}` : t.spanishEmail
                           }
-                          title={emailNeedsAttention(r, hotelById, agencyNameEs(r.agencyId)) ? t.emailNeedsAttention : t.spanishEmail}
+                          title={emailNeedsAttention(r, hotelById) ? t.emailNeedsAttention : t.spanishEmail}
                           onClick={() => setEmailing(r)}
                           className="relative"
                         >
                           <Mail />
-                          {emailNeedsAttention(r, hotelById, agencyNameEs(r.agencyId)) && (
+                          {emailNeedsAttention(r, hotelById) && (
                             <span
                               aria-hidden="true"
                               className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-destructive"

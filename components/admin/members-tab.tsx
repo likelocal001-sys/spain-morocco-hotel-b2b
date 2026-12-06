@@ -1,6 +1,7 @@
 'use client'
 
 import { Plus, Trash2 } from 'lucide-react'
+import { AgencyBillingReview } from '@/components/agency-billing'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import useSWR, { useSWRConfig } from 'swr'
@@ -343,6 +344,8 @@ export function MembersTab() {
           </div>
         </ConfirmAction>
       )}
+
+      <AgencyBillingReview />
 
       <MemberChangeLog />
 

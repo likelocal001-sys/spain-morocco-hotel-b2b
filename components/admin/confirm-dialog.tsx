@@ -28,6 +28,7 @@ import { hasOpenRoomChange } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 import { HandleGuard } from './assignee'
+import { ibanValid } from '@/lib/hotel-terms'
 
 interface StayDraft {
   stay: Stay
@@ -403,6 +404,7 @@ function StayPaymentRow({
               <Landmark className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">
                 {hotel.bank.bankName} · <span className="font-mono">{hotel.bank.iban}</span>
+                {!ibanValid(hotel.bank.iban) && <span className="ml-1 font-semibold text-destructive">· {t.ibanInvalidShort}</span>}
               </span>
             </>
           ) : (

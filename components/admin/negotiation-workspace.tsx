@@ -54,6 +54,7 @@ import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle } from '@/lib/assignee'
+import { HotelTermsPanel } from './hotel-terms'
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -471,6 +472,8 @@ function StayCard({
               <span className="text-xs text-muted-foreground">{t.noContacts}</span>
             )}
           </div>
+
+          {hotel && <HotelTermsPanel hotel={hotel} stay={stay} rooms={rooms} breakfast={reservation.breakfast} />}
 
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">{t.ratesByType}</legend>

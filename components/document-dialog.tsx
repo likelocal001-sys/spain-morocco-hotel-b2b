@@ -177,6 +177,8 @@ function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById:
     )
     if (hotel?.address) lines.push(`   ${t.addressShort}: ${hotel.address}`)
     if (hotel?.phone) lines.push(`   ${t.phoneShort}: ${hotel.phone}`)
+    if (hotel?.checkInTime || hotel?.checkOutTime)
+      lines.push(`   ${t.checkInTime} ${hotel.checkInTime ?? '—'} / ${t.checkOutTime} ${hotel.checkOutTime ?? '—'}`)
     if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
     const rooms = stayRoomSummary(reservation, stay, t, lang)
     if (rooms.lines.length) lines.push(`   ${t.roomRates}: ${rooms.lines.join(', ')}`)
@@ -265,7 +267,7 @@ export function DocumentDialog({
                           {nightsBetween(stay.checkIn, stay.checkOut)}
                           {t.nightsUnit})
                         </span>
-                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone) && (
+                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone || hotel.checkInTime || hotel.checkOutTime) && (
                           <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
                             {hotel.address && (
                               <span className="block">
@@ -290,6 +292,11 @@ export function DocumentDialog({
                                 <a href={`tel:${hotel.phone.replace(/[^+\d]/g, '')}`} className="font-mono text-foreground">
                                   {hotel.phone}
                                 </a>
+                              </span>
+                            )}
+                            {(hotel.checkInTime || hotel.checkOutTime) && (
+                              <span className="block font-mono text-foreground">
+                                {t.checkInTime} {hotel.checkInTime ?? '—'} / {t.checkOutTime} {hotel.checkOutTime ?? '—'}
                               </span>
                             )}
                           </span>

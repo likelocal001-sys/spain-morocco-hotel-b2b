@@ -1,0 +1,94 @@
+import { daysUntil, nightsBetween, totalRooms } from './format'
+import type { BusAccess, Hotel, HotelBank, RoomCounts } from './types'
+
+/** IBAN length per country for the countries this business pays into (others only get the mod-97 check). */
+const IBAN_LENGTH: Record<string, number> = { ES: 24, PT: 25, FR: 27, IT: 27, DE: 22, MA: 28, GB: 22, AD: 24, NL: 18, BE: 16 }
+
+export const normalizeIban = (iban: string) => iban.replace(/[\s-]/g, '').toUpperCase()
+
+/** Checks the IBAN's country length and its mod-97 check digits (a typo almost always fails). */
+export function ibanValid(raw: string): boolean {
+  const iban = normalizeIban(raw)
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(iban)) return false
+  const expected = IBAN_LENGTH[iban.slice(0, 2)]
+  if (expected && iban.length !== expected) return false
+  const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))
+  let rest = 0
+  for (const d of digits) rest = (rest * 10 + Number(d)) % 97
+  return rest === 1
+}
+
+/** "ES7621000418450200051332" → "ES76 2100 0418 4502 0005 1332". */
+export const formatIban = (raw: string) => normalizeIban(raw).replace(/(.{4})(?=.)/g, '$1 ')
+
+/** The account money goes to changed (IBAN or holder): a classic invoice-fraud route, so it is checked by phone. */
+export function bankChanged(before: HotelBank | undefined, after: HotelBank | undefined) {
+  if (!before?.iban) return false
+  return (
+    normalizeIban(before.iban) !== normalizeIban(after?.iban ?? '') ||
+    before.holder.trim().toLowerCase() !== (after?.holder ?? '').trim().toLowerCase()
+  )
+}
+
+/** Guests in the rooms: Twin (incl. double) = 2, Triple = 3. */
+export function personsIn(rooms: RoomCounts) {
+  return rooms.single + rooms.twin * 2 + rooms.triple * 3
+}
+
+export function busAccessOf(hotel: Pick<Hotel, 'busAccess' | 'busParking'>): BusAccess {
+  return hotel.busAccess ?? (hotel.busParking ? 'yes' : 'no')
+}
+
+const addDays = (iso: string, days: number) => {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** The stay has nights outside the season the hotel's default rates are for. */
+export function outsideRateSeason(hotel: Hotel, checkIn: string, checkOut: string) {
+  if (!hotel.ratesValidFrom && !hotel.ratesValidTo) return false
+  const lastNight = addDays(checkOut, -1) < checkIn ? checkIn : addDays(checkOut, -1)
+  return Boolean(
+    (hotel.ratesValidFrom && checkIn < hotel.ratesValidFrom) || (hotel.ratesValidTo && lastNight > hotel.ratesValidTo),
+  )
+}
+
+/**
+ * Booking wants breakfast but the rates are room only ('add', with the extra cost when known),
+ * or the rates include breakfast the booking did not ask for ('included'). null when they match or it is unknown.
+ */
+export function breakfastMismatch(hotel: Hotel, wantsBreakfast: boolean, rooms: RoomCounts, nights: number) {
+  if (hotel.ratesIncludeBreakfast == null) return null
+  if (wantsBreakfast && !hotel.ratesIncludeBreakfast)
+    return { kind: 'add' as const, extra: hotel.breakfastPrice ? hotel.breakfastPrice * personsIn(rooms) * nights : undefined }
+  if (!wantsBreakfast && hotel.ratesIncludeBreakfast) return { kind: 'included' as const }
+  return null
+}
+
+/** City tax the guests owe for the stay (€), when the hotel has one set. */
+export function cityTaxTotal(hotel: Hotel, rooms: RoomCounts, checkIn: string, checkOut: string) {
+  const tax = hotel.cityTax
+  if (!tax?.amount) return null
+  const nights = nightsBetween(checkIn, checkOut)
+  const charged = tax.maxNights ? Math.min(nights, tax.maxNights) : nights
+  return { total: tax.amount * personsIn(rooms) * charged, persons: personsIn(rooms), nights: charged, included: Boolean(tax.included) }
+}
+
+/** Free rooms the hotel owes for the block under its FOC rule. */
+export function focRooms(hotel: Hotel, rooms: RoomCounts) {
+  const rule = hotel.foc
+  if (!rule?.every || !rule.free) return 0
+  return Math.floor(totalRooms(rooms) / rule.every) * rule.free
+}
+
+/** Days left before the release date (negative once past it), or null when the hotel has no release rule. */
+export function daysToRelease(hotel: Hotel | undefined, checkIn: string, today = new Date()) {
+  if (hotel?.releaseDays == null) return null
+  return daysUntil(checkIn, today) - hotel.releaseDays
+}
+
+export const pastRelease = (hotel: Hotel | undefined, checkIn: string, today = new Date()) => {
+  const left = daysToRelease(hotel, checkIn, today)
+  return left != null && left < 0
+}

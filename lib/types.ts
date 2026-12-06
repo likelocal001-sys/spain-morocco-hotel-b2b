@@ -323,6 +323,53 @@ export interface Hotel {
   notes: string
   bank?: HotelBank
   paymentDaysBefore?: number
+  /** Every change of bank details, with the phone check that it really came from the hotel. */
+  bankHistory?: BankChange[]
+  /** Season the default rates are valid for (ISO dates). */
+  ratesValidFrom?: string
+  ratesValidTo?: string
+  /** true = rates include breakfast (BB), false = room only (RO). */
+  ratesIncludeBreakfast?: boolean
+  /** Breakfast per person per night when it is not included. */
+  breakfastPrice?: number
+  /** Rooms can be released without penalty up to this many days before arrival. */
+  releaseDays?: number
+  cancellationPolicy?: string
+  cityTax?: CityTax
+  foc?: FocRule
+  busAccess?: BusAccess
+  busNote?: string
+  checkInTime?: string
+  checkOutTime?: string
+}
+
+export type BusAccess = 'yes' | 'paid' | 'reserve' | 'no'
+
+export interface CityTax {
+  /** € per person per night. */
+  amount: number
+  /** Nights charged at most (e.g. Barcelona charges up to 7). */
+  maxNights?: number
+  /** Already part of the rate (otherwise guests pay it at the hotel). */
+  included?: boolean
+}
+
+/** e.g. 1 free room for every 20 paid. */
+export interface FocRule {
+  every: number
+  free: number
+  note?: string
+}
+
+export interface BankChange {
+  at: string
+  byId: string
+  byName: string
+  before?: HotelBank
+  after?: HotelBank
+  /** The person who saved it called the hotel on a known number to confirm the new account. */
+  phoneVerified: boolean
+  note?: string
 }
 
 export interface CommissionSettlement {

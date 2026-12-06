@@ -1,6 +1,19 @@
 import type { City, GroupCheck, KnownCity, Lang, NegotiationStep, RequestTag, Stay } from './types'
 
 const ko = {
+  gapAddress: '주소',
+  gapPhone: '호텔 대표 전화',
+  gapEmail: '담당자 이메일',
+  gapBank: '계좌 정보 (은행명·예금주·IBAN)',
+  gapIban: '올바른 IBAN',
+  hotelIncomplete: '정보 미완성',
+  hotelIncompleteOption: '정보 미완성 · 배정 불가',
+  onlyIncomplete: '미완성만',
+  hotelIncompleteMissing: '빠진 정보',
+  requiredForBookingHint: '* 표시는 예약에 배정하는 데 필요한 정보입니다. 비어 있어도 저장은 되지만, 채우기 전까지는 "정보 미완성"으로 표시되고 예약에 배정할 수 없습니다.',
+  hotelSavedIncomplete: '저장했습니다. 정보가 미완성이라 예약에 배정할 수 없습니다.',
+  stayHotelIncomplete: '이 호텔은 정보가 미완성이라 예약을 확정할 수 없습니다. 호텔 관리에서 빠진 정보를 채워주세요.',
+  confirmBlockedIncomplete: '정보가 미완성인 호텔이 있어 확정할 수 없습니다. 호텔 관리에서 채워주세요.',
   ibanOk: 'IBAN 확인됨 (자릿수·검증번호 정상)',
   ibanInvalid: 'IBAN이 올바르지 않습니다 — 자릿수나 검증번호가 맞지 않아요. 한 글자라도 틀리면 송금이 실패하거나 다른 계좌로 갈 수 있습니다.',
   ibanInvalidShort: 'IBAN 오류',
@@ -480,7 +493,7 @@ const ko = {
   contact: '세일즈 연락처',
   edit: '수정',
   hotelSaved: '호텔 정보가 저장되었습니다',
-  errHotelName: '호텔명과 담당자 이메일을 1개 이상 입력해 주세요',
+  errHotelName: '호텔명을 입력해 주세요',
   hotelCount: '개 호텔',
   paymentSettings: '결제 정보',
   bankName: '은행명',
@@ -821,6 +834,19 @@ const ko = {
 export type Dict = typeof ko
 
 const es: Dict = {
+  gapAddress: 'Dirección',
+  gapPhone: 'Teléfono del hotel',
+  gapEmail: 'Email de contacto',
+  gapBank: 'Datos bancarios (banco, titular, IBAN)',
+  gapIban: 'IBAN válido',
+  hotelIncomplete: 'Ficha incompleta',
+  hotelIncompleteOption: 'Ficha incompleta · no asignable',
+  onlyIncomplete: 'Solo incompletos',
+  hotelIncompleteMissing: 'Falta',
+  requiredForBookingHint: '* Datos necesarios para asignar reservas. Se puede guardar sin ellos, pero el hotel quedará como "ficha incompleta" y no se podrá asignar a reservas.',
+  hotelSavedIncomplete: 'Guardado. La ficha está incompleta: no se puede asignar a reservas.',
+  stayHotelIncomplete: 'La ficha de este hotel está incompleta: no se puede confirmar la reserva. Complétela en Hoteles.',
+  confirmBlockedIncomplete: 'Hay hoteles con la ficha incompleta: no se puede confirmar. Complételos en Hoteles.',
   ibanOk: 'IBAN válido (longitud y dígitos de control)',
   ibanInvalid: 'IBAN no válido: la longitud o los dígitos de control no cuadran. Un solo carácter erróneo puede hacer fallar la transferencia o enviarla a otra cuenta.',
   ibanInvalidShort: 'IBAN erróneo',
@@ -1302,7 +1328,7 @@ const es: Dict = {
   contact: 'Contacto comercial',
   edit: 'Editar',
   hotelSaved: 'Hotel guardado',
-  errHotelName: 'Indique el nombre y al menos un email de contacto',
+  errHotelName: 'Indique el nombre del hotel',
   hotelCount: ' hoteles',
   paymentSettings: 'Datos de pago',
   bankName: 'Banco',
@@ -1687,6 +1713,13 @@ export const CITIES: KnownCity[] = [
 ]
 
 export const CUSTOM_CITY = '__custom__'
+
+/** Known cities (plus any extra ones in use) as select options, in alphabetical order of their label. */
+export function cityOptions(lang: Lang, extra: string[] = []) {
+  return [...new Set<string>([...CITIES, ...extra.filter((c) => c.trim())])]
+    .map((c) => ({ value: c, label: cityLabel(c, lang) }))
+    .sort((a, b) => a.label.localeCompare(b.label, lang === 'ko' ? 'ko' : 'es', { sensitivity: 'base' }))
+}
 
 export function isKnownCity(city: City): city is KnownCity {
   return (CITIES as string[]).includes(city)

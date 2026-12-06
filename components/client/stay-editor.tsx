@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CITIES, CUSTOM_CITY, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel } from '@/lib/i18n'
+import { CUSTOM_CITY, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel, cityOptions } from '@/lib/i18n'
+import { hotelComplete } from '@/lib/hotel-terms'
 import { addDays, nightsBetween } from '@/lib/format'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -65,7 +66,7 @@ export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: 
   }
 
   const cityItems = [
-    ...CITIES.map((c) => ({ value: c as string, label: cityLabel(c, lang) })),
+    ...cityOptions(lang),
     { value: CUSTOM_CITY, label: t.customCity },
   ]
 
@@ -84,7 +85,10 @@ export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: 
       <ol className="flex flex-col gap-2">
         {stays.map((stay, index) => {
           const nights = nightsBetween(stay.checkIn, stay.checkOut)
-          const matchingHotels = hotels.filter((h) => h.city === stay.city && String(h.stars) === stay.stars)
+          // Hotels with an incomplete record cannot take bookings (one already chosen stays visible).
+          const matchingHotels = hotels.filter(
+            (h) => h.city === stay.city && String(h.stars) === stay.stars && (hotelComplete(h) || h.id === stay.hotelId),
+          )
           const hotelItems = [
             { value: 'none', label: t.hotelNone },
             ...matchingHotels.map((h) => ({ value: h.id, label: h.nameEs })),

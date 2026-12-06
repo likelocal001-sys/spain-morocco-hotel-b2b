@@ -92,3 +92,19 @@ export const pastRelease = (hotel: Hotel | undefined, checkIn: string, today = n
   const left = daysToRelease(hotel, checkIn, today)
   return left != null && left < 0
 }
+
+/** What a hotel still lacks before bookings may be assigned to it. */
+export type HotelGap = 'address' | 'phone' | 'email' | 'bank' | 'iban'
+
+export function hotelGaps(h: Hotel): HotelGap[] {
+  const gaps: HotelGap[] = []
+  if (!h.address?.trim()) gaps.push('address')
+  if (!h.phone?.trim()) gaps.push('phone')
+  if (!h.contacts.some((c) => c.email.trim())) gaps.push('email')
+  const bank = h.bank
+  if (!bank?.bankName.trim() || !bank.holder.trim() || !bank.iban.trim()) gaps.push('bank')
+  else if (!ibanValid(bank.iban)) gaps.push('iban')
+  return gaps
+}
+
+export const hotelComplete = (h: Hotel) => hotelGaps(h).length === 0

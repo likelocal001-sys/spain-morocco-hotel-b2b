@@ -55,6 +55,7 @@ import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
+import { hotelComplete } from '@/lib/hotel-terms'
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -332,7 +333,11 @@ function StayCard({
   const cityHotels = hotels.filter((h) => h.city === stay.city)
   const hotelItems = [
     { value: 'none', label: t.hotelNone },
-    ...cityHotels.map((h) => ({ value: h.id, label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}` })),
+    ...cityHotels.map((h) => ({
+      value: h.id,
+      label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelComplete(h) ? '' : ` · ${t.hotelIncompleteOption}`}`,
+      disabled: !hotelComplete(h) && h.id !== stay.hotelId,
+    })),
   ]
   const done = negotiation.steps.length
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
@@ -424,12 +429,17 @@ function StayCard({
               </SelectTrigger>
               <SelectContent>
                 {hotelItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
+                  <SelectItem key={item.value} value={item.value} disabled={'disabled' in item && item.disabled}>
                     {item.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {hotel && !hotelComplete(hotel) && (
+              <p role="alert" className="rounded-md border border-destructive bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
+                {t.stayHotelIncomplete}
+              </p>
+            )}
             {hotel && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
                 {hasLocation(hotel) ? (

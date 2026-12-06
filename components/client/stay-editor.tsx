@@ -7,6 +7,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CUSTOM_CITY, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel, cityOptions } from '@/lib/i18n'
 import { hotelComplete } from '@/lib/hotel-terms'
+import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
+import { cityNeedsReview } from '@/lib/city-match'
 import { addDays, nightsBetween } from '@/lib/format'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -20,6 +22,8 @@ export interface StayDraft {
   stars: string
   hotelId: string
   customCity: boolean
+  /** The agency confirmed a hand-typed city is new although it looks like an existing one. */
+  newCityOk?: boolean
   requestTags: RequestTag[]
   requestNote: string
   noteOpen: boolean
@@ -29,6 +33,11 @@ const STAR_OPTIONS = ['3', '4', '5']
 
 export function shiftISO(iso: string, days: number) {
   return addDays(new Date(`${iso}T00:00:00`), days)
+}
+
+/** A hand-typed city that looks like an existing one and was not confirmed as new. */
+export function hasUnreviewedCity(stays: StayDraft[], citiesInUse: readonly string[]) {
+  return stays.some((s) => s.customCity && !s.newCityOk && cityNeedsReview(s.city, citiesInUse))
 }
 
 export function createStayDraft(checkIn: string, city: City = 'Madrid', stars = '4', customCity = false): StayDraft {
@@ -48,6 +57,7 @@ export function createStayDraft(checkIn: string, city: City = 'Madrid', stars = 
 
 export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: (stays: StayDraft[]) => void }) {
   const { t, lang, hotels } = useApp()
+  const citiesInUse = useCitiesInUse()
   const totalNights = stays.reduce((sum, s) => sum + nightsBetween(s.checkIn, s.checkOut), 0)
 
   function patch(index: number, changes: Partial<StayDraft>) {
@@ -66,7 +76,7 @@ export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: 
   }
 
   const cityItems = [
-    ...cityOptions(lang),
+    ...cityOptions(lang, citiesInUse),
     { value: CUSTOM_CITY, label: t.customCity },
   ]
 
@@ -201,14 +211,15 @@ export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: 
                   <Label htmlFor={`${fieldId}-custom`} className="text-xs">
                     {t.customCity}
                   </Label>
-                  <Input
+                  <CustomCityInput
                     id={`${fieldId}-custom`}
                     value={stay.city}
                     placeholder={t.customCityPlaceholder}
-                    onChange={(e) => patch(index, { city: e.target.value })}
-                    aria-invalid={!stay.city.trim() || undefined}
+                    onChange={(text) => patch(index, { city: text })}
+                    onPick={(city) => patch(index, { city, customCity: false, newCityOk: false, hotelId: 'none' })}
+                    confirmedNew={Boolean(stay.newCityOk)}
+                    onConfirmNew={(on) => patch(index, { newCityOk: on })}
                     className="bg-background"
-                    autoFocus
                   />
                 </div>
               )}

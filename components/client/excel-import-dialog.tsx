@@ -22,6 +22,8 @@ import {
 } from '@/lib/excel-order'
 import { addDays, formatShortDate } from '@/lib/format'
 import { CITIES, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel } from '@/lib/i18n'
+import { canonicalCity, resolveCity, suggestCities } from '@/lib/city-match'
+import { useCitiesInUse } from '@/components/city-input'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { RequestTag, RoomCounts } from '@/lib/types'
@@ -51,17 +53,17 @@ const ROOM_KEYS: { key: keyof RoomCounts; label: string }[] = [
   { key: 'triple', label: 'Tr' },
 ]
 
-function toForm(order: ParsedOrder): BookingFormState {
+function toForm(order: ParsedOrder, citiesInUse: readonly string[]): BookingFormState {
   return {
     groupName: order.groupName,
     stays: order.stays.map((s) => ({
       id: Math.random().toString(36).slice(2, 10),
-      city: s.city,
+      city: canonicalCity(s.city, citiesInUse),
       checkIn: s.checkIn,
       checkOut: s.checkOut,
       stars: String(s.stars),
       hotelId: 'none',
-      customCity: !(CITIES as string[]).includes(s.city),
+      customCity: !(CITIES as string[]).includes(canonicalCity(s.city, citiesInUse)),
       requestTags: [],
       requestNote: s.note ?? '',
       noteOpen: Boolean(s.note),
@@ -367,6 +369,7 @@ function RoomInputs({ rooms, onChange, idPrefix }: { rooms: RoomCounts; onChange
 /** Agency uploads its order Excel (one sheet per group), reviews and fixes each group, then places the orders. */
 export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t, lang, reservations, currentAgencyId, addReservation } = useApp()
+  const citiesInUse = useCitiesInUse()
   const [step, setStep] = useState<Step>('upload')
   const [items, setItems] = useState<ImportItem[]>([])
   const [fileName, setFileName] = useState('')
@@ -390,7 +393,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
   const included = items.filter((i) => i.include && !('id' in (i.result ?? {})))
   const problems = new Map(
     items.map((i) => {
-      const built = buildBookingInput(i.form, t)
+      const built = buildBookingInput(i.form, t, citiesInUse)
       return [i.key, 'error' in built ? built.error : null]
     }),
   )
@@ -436,13 +439,14 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
             key: `${o.sheet}-${Math.random().toString(36).slice(2, 6)}`,
             sheet: o.sheet,
             include: !duplicate,
-            form: toForm(o),
+            form: toForm(o, citiesInUse),
             hotelText: o.hotelText,
             excelNights: o.nights,
             area: o.area,
             evidence: o.evidence,
             stars: o.stays[0]?.stars ?? 4,
-            warnings: o.warnings,
+            // A city typed another way than one already in use is no longer unknown.
+            warnings: o.warnings.filter((w) => w.code !== 'unknownCity' || !resolveCity(w.value, citiesInUse)),
             duplicate,
           }
         }),
@@ -459,7 +463,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     setSubmitting(true)
     let ok = 0
     for (const item of included) {
-      const built = buildBookingInput(item.form, t)
+      const built = buildBookingInput(item.form, t, citiesInUse)
       if ('error' in built) continue
       const created = await addReservation(built.input)
       if (created) ok++
@@ -475,7 +479,12 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
       ? `${formatShortDate(form.stays[0].checkIn, lang)} – ${formatShortDate(form.stays[form.stays.length - 1].checkOut, lang)}`
       : ''
   const warningText = (w: OrderWarning) =>
-    w.code === 'unknownCity' ? `${t.importWarnCity}: ${w.value}` : w.code === 'gap' ? `${t.importWarnGap}: ${w.value}` : t.importWarnRef
+    w.code === 'unknownCity'
+      ? `${t.importWarnCity}: ${w.value}${(() => {
+          const maybe = suggestCities(w.value, citiesInUse)
+          return maybe.length ? ` · ${t.importCityMaybe} ${maybe.map((c) => cityLabel(c, lang)).join(', ')}?` : ''
+        })()}`
+      : w.code === 'gap' ? `${t.importWarnGap}: ${w.value}` : t.importWarnRef
 
   const editingItem = items.find((i) => i.key === editingKey)
 

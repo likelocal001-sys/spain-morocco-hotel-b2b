@@ -9,7 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { StayEditor } from '@/components/client/stay-editor'
+import { StayEditor, hasUnreviewedCity } from '@/components/client/stay-editor'
+import { useCitiesInUse } from '@/components/city-input'
 import { buildBookingInput, initialForm, type BookingFormState } from '@/components/client/booking-form'
 import { SpecialConditionsEditor } from '@/components/client/special-conditions-editor'
 import { describeCondition } from '@/lib/conditions'
@@ -96,6 +97,7 @@ export function NewBookingDialog({
   onDraftSave?: (form: BookingFormState) => void
 }) {
   const { t, lang, addReservation, editReservation } = useApp()
+  const citiesInUse = useCitiesInUse()
   const isEdit = Boolean(reservation)
   // On a booking already with the hotels, show what the agency has asked for (pending request, room change).
   const asRequest = Boolean(reservation && needsApproval(reservation))
@@ -133,7 +135,8 @@ export function NewBookingDialog({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (uploading) return
-    const built = buildBookingInput(form, t)
+    if (hasUnreviewedCity(form.stays, citiesInUse)) return setError(t.errCityReview)
+    const built = buildBookingInput(form, t, citiesInUse)
     if ('error' in built) return setError(built.error)
     const { input } = built
 

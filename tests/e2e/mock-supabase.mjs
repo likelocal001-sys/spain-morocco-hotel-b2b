@@ -1,0 +1,256 @@
+// A small stand-in for Supabase (auth, REST, RPC, storage) used by the browser tests, so they run without
+// touching the real database. It keeps the rules the app relies on: row versions, the agency's own rows only,
+// and the server-stamped agency check. Test-only control endpoints start with /__.
+import http from 'node:http'
+import { USERS, tokenFor } from './fixtures.mjs'
+
+const PORT = Number(process.env.MOCK_SUPABASE_PORT ?? 54329)
+
+const evidence = { name: 'hotel-confirmation.png', size: 68, path: 'evidence/e2e-hotel.png' }
+const hotel = {
+  id: 'h-e2e',
+  nameEs: 'Hotel Prueba',
+  city: 'Madrid',
+  stars: 4,
+  address: 'Calle Mayor 1',
+  phone: '+34 910 000 000',
+  contacts: [{ id: 'c1', name: 'Reservas', email: 'reservas@hotel.test', phone: '' }],
+  bank: { bankName: 'Banco', holder: 'Hotel Prueba SL', iban: 'ES91 2100 0418 4502 0005 1332', bic: '' },
+  feeRate: 3,
+  busParking: true,
+  notes: '',
+}
+
+function reservation(id, extra = {}) {
+  return {
+    id,
+    agencyId: 'ag-1',
+    groupName: `Group ${id}`,
+    checkIn: '2027-03-10',
+    checkOut: '2027-03-12',
+    city: 'Madrid',
+    stays: [{ id: `${id}-s1`, city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e' }],
+    rooms: { single: 1, twin: 10, triple: 0 },
+    breakfast: true,
+    requestTags: [],
+    requests: '',
+    status: 'in_progress',
+    paid: false,
+    createdAt: '2026-12-01T09:00:00.000Z',
+    ...extra,
+  }
+}
+
+function initialState() {
+  const shared = (id) => ({
+    [`${id}-s1`]: {
+      steps: ['quoteRequested', 'optionHeld'],
+      checks: { optionHeld: { at: '2026-12-02T10:00:00.000Z', byId: USERS.admin.id, byName: 'Ops Uno', evidence } },
+      clientProof: { shareOriginal: true, sharedAt: '2026-12-02T11:00:00.000Z', sharedBy: 'Ops Uno' },
+    },
+  })
+  const rows = [
+    reservation('E2E-1', { groupName: 'Proof Group', negotiation: shared('E2E-1') }),
+    reservation('E2E-2', { groupName: 'Claim Group', createdAt: '2026-12-01T08:00:00.000Z' }),
+    reservation('E2E-3', { groupName: 'Conflict Group', createdAt: '2026-12-01T07:00:00.000Z' }),
+  ]
+  return {
+    profiles: Object.values(USERS).map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
+    agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test' }],
+    hotels: [{ id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' }],
+    reservations: rows.map((data) => ({
+      id: data.id,
+      agency_id: data.agencyId,
+      status: data.status,
+      data,
+      version: 0,
+      created_at: data.createdAt,
+    })),
+    commission_settlements: [],
+    notifications: [
+      { id: 1, user_id: USERS.agency.id, reservation_id: 'E2E-1', kind: 'proof_shared', detail: { group: 'Proof Group', city: 'Madrid', stay: 'E2E-1-s1' }, created_at: new Date().toISOString(), read_at: null },
+      { id: 2, user_id: USERS.agency.id, reservation_id: 'E2E-1', kind: 'assigned', detail: { group: 'Proof Group' }, created_at: '2026-12-01T00:00:00Z', read_at: '2026-12-01T01:00:00Z' },
+      { id: 3, user_id: USERS.admin.id, reservation_id: 'E2E-2', kind: 'new_reservation', detail: { group: 'Claim Group' }, created_at: new Date().toISOString(), read_at: null },
+    ],
+    failNextPatch: null,
+    calls: [],
+  }
+}
+
+let state = initialState()
+
+// 1x1 PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+
+function userFromRequest(req) {
+  const auth = req.headers.authorization ?? ''
+  const token = auth.replace(/^Bearer /, '')
+  try {
+    const { sub } = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString())
+    return Object.values(USERS).find((u) => u.id === sub) ?? null
+  } catch {
+    return null
+  }
+}
+
+function cors(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin ?? '*')
+  res.setHeader('Access-Control-Allow-Credentials', 'true')
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] ?? '*')
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Disposition')
+}
+
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers })
+  res.end(body === undefined ? '' : JSON.stringify(body))
+}
+
+async function readBody(req) {
+  let raw = ''
+  for await (const chunk of req) raw += chunk
+  return raw ? JSON.parse(raw) : {}
+}
+
+/** Rows a user may see (row-level security). */
+function visible(table, user) {
+  const rows = state[table] ?? []
+  if (!user) return []
+  if (table === 'notifications') return rows.filter((n) => n.user_id === user.id)
+  if (user.role !== 'client') return rows
+  if (table === 'reservations') return rows.filter((r) => r.agency_id === user.agency_id)
+  if (table === 'profiles') return rows.filter((p) => p.id === user.id)
+  return rows
+}
+
+/** PostgREST filters: only `col=eq.value` is needed. */
+function filtersOf(url) {
+  const out = []
+  for (const [key, value] of url.searchParams) {
+    if (['select', 'order', 'limit', 'offset'].includes(key)) continue
+    if (value.startsWith('eq.')) out.push([key, value.slice(3)])
+  }
+  return out
+}
+const matches = (row, filters) => filters.every(([k, v]) => String(row[k]) === v)
+
+function rowWithData(row) {
+  return { ...row, data: { ...row.data, status: row.status } }
+}
+
+async function handle(req, res) {
+  cors(req, res)
+  if (req.method === 'OPTIONS') return send(res, 204)
+  const url = new URL(req.url, `http://localhost:${PORT}`)
+  const path = url.pathname
+  const user = userFromRequest(req)
+  state.calls.push(`${req.method} ${path}${url.search}`)
+
+  // --- test control ---
+  if (path === '/__reset') {
+    state = initialState()
+    return send(res, 200, { ok: true })
+  }
+  if (path === '/__state') return send(res, 200, state)
+  if (path === '/__failNextPatch') {
+    state.failNextPatch = (await readBody(req)).message
+    return send(res, 200, { ok: true })
+  }
+  if (path === '/__edit') {
+    // Somebody else saves a reservation: version goes up.
+    const { id, patch } = await readBody(req)
+    const row = state.reservations.find((r) => r.id === id)
+    row.data = { ...row.data, ...patch }
+    row.version += 1
+    return send(res, 200, { version: row.version })
+  }
+
+  // --- auth ---
+  if (path === '/auth/v1/user') return user ? send(res, 200, { id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-11-01T00:00:00Z' }) : send(res, 401, { message: 'invalid token' })
+  if (path.startsWith('/auth/v1/logout')) return send(res, 204)
+
+  // --- storage ---
+  const sign = path.match(/^\/storage\/v1\/object\/sign\/attachments\/(.+)$/)
+  if (sign && req.method === 'POST') return send(res, 200, { signedURL: `/object/sign/attachments/${sign[1]}?token=t` })
+  if (sign && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Disposition': 'attachment; filename="proof.png"' })
+    return res.end(PNG)
+  }
+
+  if (!user) return send(res, 401, { message: 'JWT required' })
+
+  // --- rpc ---
+  const rpc = path.match(/^\/rest\/v1\/rpc\/(\w+)$/)
+  if (rpc) {
+    const args = await readBody(req)
+    if (rpc[1] === 'mark_notifications_read') {
+      const now = new Date().toISOString()
+      for (const n of state.notifications)
+        if (n.user_id === user.id && !n.read_at && (!args.p_ids || args.p_ids.includes(n.id))) n.read_at = now
+      return send(res, 200, null)
+    }
+    if (rpc[1] === 'ack_hotel_proof') {
+      const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
+      if (!row || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const neg = row.data.negotiation?.[args.p_stay]
+      const path = neg?.clientProof?.file?.path ?? (neg?.clientProof?.shareOriginal ? neg?.checks?.optionHeld?.evidence?.path : undefined)
+      if (!path) return send(res, 400, { message: 'nothing shared for this stay', code: 'P0001' })
+      const ack = { status: args.p_status, note: args.p_note ?? undefined, path, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+      row.data = { ...row.data, proofAcks: { ...(row.data.proofAcks ?? {}), [args.p_stay]: ack } }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    return send(res, 404, { message: `rpc ${rpc[1]} not mocked` })
+  }
+
+  // --- tables ---
+  const table = path.match(/^\/rest\/v1\/(\w+)$/)?.[1]
+  if (!table || !(table in state)) return send(res, 404, { message: `table ${table} not mocked` })
+  const filters = filtersOf(url)
+  const single = (req.headers.accept ?? '').includes('vnd.pgrst.object')
+
+  if (req.method === 'GET') {
+    const rows = visible(table, user).filter((r) => matches(r, filters)).map((r) => (table === 'reservations' ? rowWithData(r) : r))
+    if (single) return rows.length === 1 ? send(res, 200, rows[0]) : send(res, 406, { message: 'not single' })
+    return send(res, 200, rows)
+  }
+
+  if (req.method === 'PATCH') {
+    const body = await readBody(req)
+    if (state.failNextPatch) {
+      const message = state.failNextPatch
+      state.failNextPatch = null
+      return send(res, 400, { message, code: 'P0001', details: null, hint: null })
+    }
+    const rows = visible(table, user).filter((r) => matches(r, filters))
+    for (const row of rows) {
+      Object.assign(row, body)
+      if (body.data) {
+        delete row.data.rowVersion
+        if (table === 'reservations' && user.role !== 'client') row.status = body.data.status ?? row.status
+      }
+      if ('version' in row) row.version += 1
+    }
+    const returning = (req.headers.prefer ?? '').includes('return=representation')
+    return returning ? send(res, 200, rows.map((r) => ({ version: r.version, id: r.id }))) : send(res, 204)
+  }
+
+  if (req.method === 'POST') {
+    const body = await readBody(req)
+    const items = Array.isArray(body) ? body : [body]
+    const added = items.map((item) => ({ version: 0, ...item }))
+    state[table].push(...added)
+    return send(res, 201, added)
+  }
+
+  return send(res, 405, { message: 'method not mocked' })
+}
+
+http
+  .createServer((req, res) => {
+    handle(req, res).catch((error) => {
+      console.error(error)
+      send(res, 500, { message: String(error) })
+    })
+  })
+  .listen(PORT, () => console.log(`mock supabase on http://localhost:${PORT}`))

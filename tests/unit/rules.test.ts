@@ -1,0 +1,129 @@
+// Business rules that also exist in the database (supabase/migrations). Run: pnpm test:unit
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
+import { proofState, proofSummary, sharedProof } from '@/lib/client-proof'
+import { hotelGaps, ibanValid } from '@/lib/hotel-terms'
+import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
+import { buildEmail } from '@/lib/notification-email'
+import { notificationTitle } from '@/lib/notifications'
+import type { Hotel, Reservation } from '@/lib/types'
+
+const completeHotel = {
+  id: 'h1',
+  nameEs: 'Hotel Uno',
+  city: 'Madrid',
+  stars: 4,
+  address: 'Calle 1',
+  phone: '+34 600 000 000',
+  contacts: [{ id: 'c', name: 'Ana', email: 'ana@hotel.es', phone: '' }],
+  bank: { bankName: 'Banco', holder: 'Hotel Uno SL', iban: 'ES91 2100 0418 4502 0005 1332', bic: '' },
+  feeRate: 3,
+  busParking: true,
+  notes: '',
+} as unknown as Hotel
+
+test('IBAN: country length and check digits', () => {
+  assert.equal(ibanValid('ES91 2100 0418 4502 0005 1332'), true)
+  assert.equal(ibanValid('es91-2100-0418-4502-0005-1332'), true)
+  assert.equal(ibanValid('ES76 2100 0418 4502 0005 1332'), false, 'wrong check digits')
+  assert.equal(ibanValid('ES91 2100 0418 4502 0005'), false, 'too short for Spain')
+  assert.equal(ibanValid('PT50000201231234567890154'), true)
+  assert.equal(ibanValid(''), false)
+})
+
+test('hotel completeness: address, phone, contact email, bank, valid IBAN', () => {
+  assert.deepEqual(hotelGaps(completeHotel), [])
+  assert.deepEqual(hotelGaps({ ...completeHotel, address: ' ', phone: '' }), ['address', 'phone'])
+  assert.deepEqual(hotelGaps({ ...completeHotel, contacts: [{ id: 'c', name: 'x', email: '', phone: '' }] }), ['email'])
+  assert.deepEqual(hotelGaps({ ...completeHotel, bank: { ...completeHotel.bank!, iban: 'ES00 1234' } }), ['iban'])
+  assert.deepEqual(hotelGaps({ ...completeHotel, bank: undefined } as unknown as Hotel), ['bank'])
+})
+
+const evidence = { name: 'hotel.png', size: 1, path: 'evidence/hotel.png' }
+const clientCopy = { name: 'copy.png', size: 1, path: 'evidence/copy.png' }
+
+function booking(extra: Partial<Reservation> = {}): Reservation {
+  return {
+    id: 'R1',
+    agencyId: 'a',
+    groupName: 'G',
+    checkIn: '2027-01-10',
+    checkOut: '2027-01-11',
+    city: 'Madrid',
+    stays: [{ id: 's1', city: 'Madrid', checkIn: '2027-01-10', checkOut: '2027-01-11', stars: 4, hotelId: 'h1' }],
+    rooms: { single: 0, twin: 10, triple: 0 },
+    breakfast: true,
+    requestTags: [],
+    requests: '',
+    status: 'in_progress',
+    paid: false,
+    createdAt: '2026-12-01',
+    ...extra,
+  } as Reservation
+}
+
+test('shared hotel confirmation: client copy wins unless older than the latest block confirmation', () => {
+  const held = { at: '2026-12-02T00:00:00Z', byId: 'u', byName: 'u', evidence }
+  assert.equal(sharedProof({ steps: ['optionHeld'], checks: { optionHeld: held } } as never), undefined, 'private by default')
+  assert.equal(
+    sharedProof({ steps: [], checks: { optionHeld: held }, clientProof: { shareOriginal: true } } as never)?.path,
+    evidence.path,
+  )
+  const fresh = { file: clientCopy, sharedAt: '2026-12-03T00:00:00Z' }
+  assert.equal(sharedProof({ steps: [], checks: { optionHeld: held }, clientProof: fresh } as never)?.path, clientCopy.path)
+  const stale = { file: clientCopy, sharedAt: '2026-12-01T00:00:00Z' }
+  assert.equal(sharedProof({ steps: [], checks: { optionHeld: held }, clientProof: stale } as never), undefined)
+})
+
+test('agency check: counts only for the file shared now', () => {
+  const negotiation = {
+    s1: { steps: ['optionHeld'], checks: { optionHeld: { at: '2026-12-02', byId: 'u', byName: 'u', evidence } }, clientProof: { shareOriginal: true } },
+  } as never
+  const ack = { status: 'ok' as const, path: evidence.path, at: '2026-12-03', byId: 'a', byName: 'a' }
+  assert.equal(proofState(booking({ negotiation }), 's1'), 'awaiting')
+  assert.equal(proofSummary(booking({ negotiation, proofAcks: { s1: ack } })).allOk, true)
+  assert.equal(proofState(booking({ negotiation, proofAcks: { s1: { ...ack, path: 'evidence/old.png' } } }), 's1'), 'awaiting')
+  assert.equal(proofState(booking({ negotiation, proofAcks: { s1: { ...ack, status: 'issue', note: 'x' } } }), 's1'), 'issue')
+  assert.equal(proofSummary(booking({ stays: [] })).allOk, false, 'nothing to check is not "all checked"')
+})
+
+test('cities: any spelling resolves to the same city; look-alikes need review', () => {
+  assert.equal(resolveCity('sevilla'), resolveCity('Séville'))
+  assert.equal(resolveCity('세비야'), resolveCity('Seville'))
+  assert.equal(canonicalCity('  ronda  '), resolveCity('Ronda') ?? 'Ronda')
+  assert.equal(canonicalCity('san sebastian de los reyes'), 'San Sebastian de los Reyes')
+  assert.ok(suggestCities('Granda').length > 0)
+  assert.equal(cityNeedsReview('Granda'), true)
+  assert.equal(cityNeedsReview('Granada'), false)
+})
+
+test('city lists: Spanish alphabetical, Korean 가나다', () => {
+  const es = cityOptions('es').map((o) => o.label)
+  assert.deepEqual(es, [...es].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })))
+  const ko = cityOptions('ko').map((o) => o.label)
+  assert.deepEqual(ko, [...ko].sort((a, b) => a.localeCompare(b, 'ko', { sensitivity: 'base' })))
+  assert.equal(cityLabel('Madrid', 'es'), 'Madrid', 'no brackets when the English spelling is the same')
+})
+
+test('notifications: every kind the database writes has a title in both languages', () => {
+  const kinds = [
+    'new_reservation', 'confirmed', 'cancelled', 'cancelled_by_agency', 'cancel_requested', 'cancel_rejected',
+    'room_change_requested', 'room_change_done', 'change_requested', 'agency_edited', 'change_approved',
+    'change_rejected', 'proof_shared', 'proof_ok', 'proof_issue', 'voucher_ready', 'assigned',
+  ]
+  for (const kind of kinds) {
+    for (const lang of ['ko', 'es'] as const) assert.notEqual(notificationTitle(kind, dictionaries[lang]), kind, `${lang}:${kind}`)
+  }
+})
+
+test('notification email: agency in Korean, operations bilingual, user text escaped', () => {
+  const row = { id: 1, email: 'x@y.z', full_name: null, reservation_id: 'R1', kind: 'proof_issue', detail: { group: 'A<b>', note: '<script>' } }
+  const agency = buildEmail({ ...row, role: 'client' }, 'https://app.example')
+  assert.match(agency.subject, /호텔 확정 메일에 문제/)
+  assert.doesNotMatch(agency.subject, /problema/)
+  const ops = buildEmail({ ...row, role: 'admin' }, 'https://app.example')
+  assert.match(ops.subject, /problema.*\/.*문제/)
+  assert.doesNotMatch(ops.html, /<script>|A<b>/)
+  assert.match(ops.html, /&lt;script&gt;/)
+})

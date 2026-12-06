@@ -16,3 +16,9 @@ node_modules
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
+
+# Test output
+/test-results/
+/playwright-report/
+# Written by the Next.js dev server
+AGENTS.md

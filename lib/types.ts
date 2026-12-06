@@ -258,6 +258,8 @@ export interface Reservation {
   /** Stay id → the agency's latest answer to the shared hotel confirmation (written by the server only). */
   proofAcks?: Record<string, ProofAck>
   proofAckLog?: (ProofAck & { stayId: string })[]
+  /** Row version from the database (concurrent-edit check); never stored inside the data. */
+  rowVersion?: number
 }
 
 export interface BookingSnapshot {
@@ -331,6 +333,8 @@ export interface HotelLocation {
 
 export interface Hotel {
   id: string
+  /** Row version from the database (concurrent-edit check); never stored inside the data. */
+  rowVersion?: number
   nameEs: string
   location?: HotelLocation
   /** Street address shown on the voucher. */

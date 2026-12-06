@@ -1,0 +1,34 @@
+import type { BrowserContext } from '@playwright/test'
+import { USERS, tokenFor } from './fixtures.mjs'
+
+export const MOCK = 'http://localhost:54329'
+type Who = keyof typeof USERS
+
+/** Signs the browser in as a test user (the Supabase session cookie the app reads). */
+export async function signIn(context: BrowserContext, who: Who) {
+  const user = USERS[who]
+  const session = {
+    access_token: tokenFor(user),
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: 4102444800,
+    refresh_token: 'e2e-refresh',
+    user: { id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} },
+  }
+  await context.addCookies([
+    {
+      name: 'sb-localhost-auth-token',
+      value: `base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`,
+      domain: 'localhost',
+      path: '/',
+    },
+  ])
+}
+
+export async function mock(path: string, body?: unknown) {
+  const res = await fetch(`${MOCK}${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
+  return res.json()
+}
+
+export const resetMock = () => mock('/__reset', {})
+export const ADMIN_ID: string = USERS.admin.id

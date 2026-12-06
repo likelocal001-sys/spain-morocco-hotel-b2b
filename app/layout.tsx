@@ -17,9 +17,9 @@ const notoSerifKr = Noto_Serif_KR({
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
 export const metadata: Metadata = {
-  title: 'SPAIN HOTEL DESK | 스페인 호텔 예약 대행 B2B 포털',
+  title: 'SPAIN HOTEL DESK | Portal B2B de reservas hoteleras en España',
   description:
-    '스페인 현지 호텔 그룹 예약 대행, 결제 기한(Payment Limit) 관리, 루밍리스트와 확정서 관리를 위한 B2B 포털.',
+    'Portal B2B para reservas de grupos en hoteles de España: plazos de pago, rooming lists y confirmaciones.',
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },
@@ -41,7 +41,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="ko" className={`${notoKr.variable} ${notoSerifKr.variable} ${geistMono.variable}`}>
+    <html lang="es" className={`${notoKr.variable} ${notoSerifKr.variable} ${geistMono.variable}`}>
       <body className="font-sans antialiased">
         {children}
         <Toaster position="top-center" richColors />

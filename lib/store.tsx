@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import useSWR from 'swr'
 import { getStays, nightsBetween, snapshotOf, totalRooms } from './format'
 import { dictionaries, type Dict } from './i18n'
+import { DEFAULT_LANG, readSavedLang, saveLang } from './lang'
 import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms } from './proposal'
 import { buildRoomUpdate } from './room-change'
 import type { AppNotification } from './notifications'
@@ -299,16 +300,12 @@ const EMPTY_MEMBERS: Profile[] = []
 const EMPTY_SETTLEMENTS: Record<string, CommissionSettlement> = {}
 
 export function AppProvider({ profile, children }: { profile: Profile; children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('ko')
+  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG)
   const t = dictionaries[lang]
   // Each person keeps the language they chose on this browser.
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('lang')
-      if (saved === 'ko' || saved === 'es') setLangState(saved)
-    } catch {
-      // Storage blocked: stay on the default.
-    }
+    const saved = readSavedLang()
+    if (saved) setLangState(saved)
   }, [])
   const setLang = useCallback((next: Lang) => {
     // Open pop-ups were written in the old language: close them. The urgent-request pop-up
@@ -317,11 +314,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       if (open.id !== URGENT_TOAST_ID) toast.dismiss(open.id)
     })
     setLangState(next)
-    try {
-      localStorage.setItem('lang', next)
-    } catch {
-      // Storage blocked: the choice lasts until reload.
-    }
+    saveLang(next)
   }, [])
   const role = profile.role
   const isAdmin = role === 'admin'

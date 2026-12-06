@@ -106,9 +106,22 @@ test.describe('operations', () => {
 })
 
 test.describe('language', () => {
+  test('a new visitor sees the login screen in Spanish and can switch to Korean', async ({ page }) => {
+    await page.goto('/auth/login')
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión' })).toBeVisible()
+    await expect(page.getByLabel('Contraseña')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await page.getByRole('radio', { name: '한국어' }).click()
+    await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '로그인' })).toBeVisible()
+  })
+
   test('the urgent pop-up follows the screen language, and the choice is kept', async ({ page, context }) => {
     await signIn(context, 'admin')
     await page.goto('/')
+    // The saved language (Korean) is applied once the page is live.
+    await expect(page.getByRole('radio', { name: '한국어' })).toBeChecked()
     await page.getByRole('radio', { name: 'Español' }).click()
     await expect(page.getByRole('tab', { name: /Usuarios/ })).toBeVisible()
 

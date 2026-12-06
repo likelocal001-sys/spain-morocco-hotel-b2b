@@ -7,7 +7,12 @@ import type { Lang } from '@/lib/types'
 import { BrandLogo } from '@/components/brand-logo'
 import { NotificationBell } from '@/components/notification-bell'
 
-function LangSwitch({
+export const LANG_OPTIONS: { value: Lang; label: string }[] = [
+  { value: 'es', label: 'Español' },
+  { value: 'ko', label: '한국어' },
+]
+
+export function LangSwitch({
   label,
   value,
   options,
@@ -68,10 +73,7 @@ export function AppHeader() {
             label={t.langSwitch}
             value={lang}
             onChange={setLang}
-            options={[
-              { value: 'ko', label: '한국어' },
-              { value: 'es', label: 'Español' },
-            ]}
+            options={LANG_OPTIONS}
           />
           <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
           <div className="flex items-center gap-3 text-xs">

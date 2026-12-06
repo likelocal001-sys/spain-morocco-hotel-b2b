@@ -5,7 +5,7 @@ import { BedDouble, BellRing, PencilLine, Siren } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { unseenRevisions } from '@/lib/format'
-import { useApp } from '@/lib/store'
+import { URGENT_TOAST_ID, useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
@@ -28,6 +28,16 @@ export function useUrgentItems() {
     const soon = reservations.filter((r) => urgentChangeDays(r) != null)
     return { cancel, revision, room, soon, total: cancel.length + revision.length + room.length }
   }, [reservations])
+}
+
+function urgentTitle(a: { cancel: number; room: number; revision: number }, t: ReturnType<typeof useApp>['t']) {
+  return [
+    a.cancel && `${t.cancelRequested} +${a.cancel}`,
+    a.room && `${t.roomChangeBadge} +${a.room}`,
+    a.revision && `${t.urgentRevision} +${a.revision}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function beep() {
@@ -54,13 +64,17 @@ function beep() {
  * dismissed, sends a desktop notification when allowed, and puts the count in the browser tab title.
  */
 export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
-  const { t } = useApp()
+  const { t, loading } = useApp()
   const { cancel, revision, room, total } = useUrgentItems()
   const seen = useRef<Set<string> | null>(null)
   const onOpenRef = useRef(onOpen)
   onOpenRef.current = onOpen
+  /** What the open pop-up announces, so it can be shown again when the language changes. */
+  const [alert, setAlert] = useState<{ cancel: number; room: number; revision: number } | null>(null)
 
   useEffect(() => {
+    // Wait for the first load, or everything already pending would look new.
+    if (loading) return
     const keys = [
       ...cancel.map((r) => `c:${r.id}:${r.cancelRequest?.requestedAt}`),
       ...revision.map((r) => `r:${r.id}:${unseenRevisions(r).at(-1)?.id}`),
@@ -76,28 +90,40 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
     if (!fresh.length) return
     const newCancel = fresh.filter((k) => k.startsWith('c:')).length
     const newRoom = fresh.filter((k) => k.startsWith('m:')).length
-    const newRevision = fresh.length - newCancel - newRoom
-    const focus: UrgentFocus = newCancel ? 'cancel' : newRoom ? 'room' : 'revision'
-    const title = newCancel
-      ? `${t.cancelRequested} +${newCancel}`
-      : newRoom
-        ? `${t.roomChangeBadge} +${newRoom}`
-        : `${t.urgentRevision} +${newRevision}`
+    const next = { cancel: newCancel, room: newRoom, revision: fresh.length - newCancel - newRoom }
     beep()
-    toast.error(title, {
-      duration: Infinity,
-      description: t.urgentToastDesc,
-      action: { label: t.urgentView, onClick: () => onOpenRef.current(focus) },
-    })
+    setAlert((prev) =>
+      prev ? { cancel: prev.cancel + next.cancel, room: prev.room + next.room, revision: prev.revision + next.revision } : next,
+    )
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      const n = new Notification(`SPAIN HOTEL DESK · ${title}`, { body: t.urgentToastDesc, requireInteraction: true })
+      const focus: UrgentFocus = next.cancel ? 'cancel' : next.room ? 'room' : 'revision'
+      const n = new Notification(`SPAIN HOTEL DESK · ${urgentTitle(next, t)}`, { body: t.urgentToastDesc, requireInteraction: true })
       n.onclick = () => {
         window.focus()
         onOpenRef.current(focus)
         n.close()
       }
     }
-  }, [cancel, revision, room, t])
+  }, [cancel, revision, room, loading, t])
+
+  // One pop-up for everything new, always in the current language.
+  useEffect(() => {
+    if (!alert) return
+    const focus: UrgentFocus = alert.cancel ? 'cancel' : alert.room ? 'room' : 'revision'
+    toast.error(urgentTitle(alert, t), {
+      id: URGENT_TOAST_ID,
+      duration: Infinity,
+      description: t.urgentToastDesc,
+      action: {
+        label: t.urgentView,
+        onClick: () => {
+          setAlert(null)
+          onOpenRef.current(focus)
+        },
+      },
+      onDismiss: () => setAlert(null),
+    })
+  }, [alert, t])
 
   useEffect(() => {
     const base = document.title.replace(/^🔴 \(\d+\) /, '')

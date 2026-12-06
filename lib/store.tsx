@@ -292,13 +292,37 @@ function withoutVersion<T extends { rowVersion?: number }>(record: T): Omit<T, '
 const EMPTY_NOTIFICATIONS: AppNotification[] = []
 const EMPTY_RESERVATIONS: Reservation[] = []
 const EMPTY_HOTELS: Hotel[] = []
+export const URGENT_TOAST_ID = 'urgent-requests'
+
 const EMPTY_AGENCIES: Agency[] = []
 const EMPTY_MEMBERS: Profile[] = []
 const EMPTY_SETTLEMENTS: Record<string, CommissionSettlement> = {}
 
 export function AppProvider({ profile, children }: { profile: Profile; children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>('ko')
+  const [lang, setLangState] = useState<Lang>('ko')
   const t = dictionaries[lang]
+  // Each person keeps the language they chose on this browser.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('lang')
+      if (saved === 'ko' || saved === 'es') setLangState(saved)
+    } catch {
+      // Storage blocked: stay on the default.
+    }
+  }, [])
+  const setLang = useCallback((next: Lang) => {
+    // Open pop-ups were written in the old language: close them. The urgent-request pop-up
+    // stays and is rewritten in the new language by its owner (same id).
+    toast.getToasts().forEach((open) => {
+      if (open.id !== URGENT_TOAST_ID) toast.dismiss(open.id)
+    })
+    setLangState(next)
+    try {
+      localStorage.setItem('lang', next)
+    } catch {
+      // Storage blocked: the choice lasts until reload.
+    }
+  }, [])
   const role = profile.role
   const isAdmin = role === 'admin'
 

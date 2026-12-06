@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { cityLabel, REQUEST_TAG_LABELS } from '@/lib/i18n'
+import { cityLabel, cityName, REQUEST_TAG_LABELS } from '@/lib/i18n'
 import { formatDate, getStays, nightsBetween, totalRooms } from '@/lib/format'
 import type { Hotel, Reservation, RoomCounts, Stay } from '@/lib/types'
 import { useApp } from '@/lib/store'
@@ -57,12 +57,12 @@ function buildSpanishEmail(r: Reservation, group: HotelGroup) {
   const stayLines =
     stays.length === 1
       ? [
-          `• Ciudad: ${cityLabel(first.city, 'es')}`,
+          `• Ciudad: ${cityName(first.city, 'es')}`,
           `• Fechas: ${stayDates(first)}`,
           ...(stayPeticiones(first) ? [`• Peticiones especiales: ${stayPeticiones(first)}`] : []),
         ]
       : [
-          `• Ciudad: ${cityLabel(first.city, 'es')}`,
+          `• Ciudad: ${cityName(first.city, 'es')}`,
           '• Estancias:',
           ...stays.flatMap((s, i) => [
             `   ${i + 1}) ${stayDates(s)}`,
@@ -111,7 +111,7 @@ export function buildCancellationEmail(r: Reservation, group: HotelGroup) {
     '',
     `• Referencia: ${r.id}`,
     `• Grupo: ${r.groupName}`,
-    `• Ciudad: ${cityLabel(first.city, 'es')}`,
+    `• Ciudad: ${cityName(first.city, 'es')}`,
     ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
     `• Habitaciones: ${totalRooms(r.rooms)}`,
     '',

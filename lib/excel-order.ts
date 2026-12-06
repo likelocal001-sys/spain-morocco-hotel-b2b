@@ -1,4 +1,5 @@
 import type { SpecialCondition } from './types'
+import { CITY_INFO } from './i18n'
 
 /**
  * Reads agency order sheets in the TON format ("ATTN / FROM / REF … HOTEL 날짜 | 지역 | 호텔").
@@ -235,9 +236,19 @@ const CITY_NAMES: Record<string, string> = {
 }
 
 /** Known city for a code or name, or undefined. */
+/** Any spelling we display (Korean, local, English), accents ignored. */
+function cityByAnyName(raw: string) {
+  const fold = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const v = fold(raw)
+  return (Object.keys(CITY_INFO) as (keyof typeof CITY_INFO)[]).find((k) => {
+    const c = CITY_INFO[k]
+    return [k, c.ko, c.local, c.en].some((n) => fold(n) === v)
+  })
+}
+
 export function cityFromCode(raw: string): string | undefined {
   const v = raw.trim()
-  return CITY_CODES[v.toUpperCase()] ?? CITY_NAMES[v.toLowerCase()]
+  return CITY_CODES[v.toUpperCase()] ?? CITY_NAMES[v.toLowerCase()] ?? cityByAnyName(v)
 }
 
 export function columnLetter(col: number) {

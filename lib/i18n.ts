@@ -1725,8 +1725,18 @@ export function isKnownCity(city: City): city is KnownCity {
   return (CITIES as string[]).includes(city)
 }
 
+/** Plain name: Korean in the Korean UI, the local spelling in the Spanish UI (used in emails to hotels). */
+export function cityName(city: City, lang: Lang) {
+  if (!isKnownCity(city)) return city
+  return lang === 'ko' ? CITY_INFO[city].ko : CITY_INFO[city].local
+}
+
+/** Name for screens: the plain name with the common English spelling in brackets when it differs. */
 export function cityLabel(city: City, lang: Lang) {
-  return isKnownCity(city) ? CITY_LABELS[city][lang] : city
+  if (!isKnownCity(city)) return city
+  const name = cityName(city, lang)
+  const en = CITY_INFO[city].en
+  return name.localeCompare(en, 'en', { sensitivity: 'base' }) === 0 ? name : `${name} (${en})`
 }
 
 export const NEGOTIATION_STEPS: NegotiationStep[] = [
@@ -1763,47 +1773,61 @@ export const GROUP_CHECK_LABELS: Record<GroupCheck, Record<Lang, string>> = {
   voucherSent: { ko: '바우처 발송', es: 'Bono enviado' },
 }
 
-export const CITY_LABELS: Record<KnownCity, Record<Lang, string>> = {
-  Madrid: { ko: '마드리드', es: 'Madrid' },
-  Barcelona: { ko: '바르셀로나', es: 'Barcelona' },
-  Sevilla: { ko: '세비야', es: 'Sevilla' },
-  Granada: { ko: '그라나다', es: 'Granada' },
-  Valencia: { ko: '발렌시아', es: 'Valencia' },
-  Toledo: { ko: '톨레도', es: 'Toledo' },
-  Malaga: { ko: '말라가', es: 'Málaga' },
-  Zaragoza: { ko: '사라고사', es: 'Zaragoza' },
-  Lisboa: { ko: '리스본', es: 'Lisboa' },
-  Fatima: { ko: '파티마', es: 'Fátima' },
-  Porto: { ko: '포르투', es: 'Oporto' },
-  Lleida: { ko: '레리다', es: 'Lleida' },
-  Cordoba: { ko: '코르도바', es: 'Córdoba' },
-  Ronda: { ko: '론다', es: 'Ronda' },
-  Segovia: { ko: '세고비아', es: 'Segovia' },
-  Salamanca: { ko: '살라망카', es: 'Salamanca' },
-  Bilbao: { ko: '빌바오', es: 'Bilbao' },
-  'San Sebastian': { ko: '산세바스티안', es: 'San Sebastián' },
-  'Santiago de Compostela': { ko: '산티아고 데 콤포스텔라', es: 'Santiago de Compostela' },
-  Andorra: { ko: '안도라', es: 'Andorra' },
-  Faro: { ko: '파루', es: 'Faro' },
-  Coimbra: { ko: '코임브라', es: 'Coímbra' },
-  Nice: { ko: '니스', es: 'Niza' },
-  Avignon: { ko: '아비뇽', es: 'Aviñón' },
-  Marseille: { ko: '마르세유', es: 'Marsella' },
-  Montpellier: { ko: '몽펠리에', es: 'Montpellier' },
-  Nimes: { ko: '님', es: 'Nimes' },
-  Arles: { ko: '아를', es: 'Arlés' },
-  Carcassonne: { ko: '카르카손', es: 'Carcasona' },
-  Toulouse: { ko: '툴루즈', es: 'Toulouse' },
-  Lourdes: { ko: '루르드', es: 'Lourdes' },
-  Paris: { ko: '파리', es: 'París' },
-  Tanger: { ko: '탕헤르', es: 'Tánger' },
-  Casablanca: { ko: '카사블랑카', es: 'Casablanca' },
-  Rabat: { ko: '라바트', es: 'Rabat' },
-  Fes: { ko: '페스', es: 'Fez' },
-  Marrakech: { ko: '마라케시', es: 'Marrakech' },
-  Chefchaouen: { ko: '셰프샤우엔', es: 'Chefchaouen' },
-  Meknes: { ko: '메크네스', es: 'Mequinez' },
-  Ouarzazate: { ko: '와르자자트', es: 'Uarzazate' },
+/**
+ * Every city is written in its own country's spelling (French cities in French, Moroccan cities in the
+ * romanisation used in Morocco, ...), with the usual English spelling shown next to it. Add new cities
+ * — in any country — the same way.
+ */
+export interface CityInfo {
+  country: 'ES' | 'PT' | 'FR' | 'MA' | 'AD' | (string & {})
+  ko: string
+  /** Name in the local language / local romanisation. */
+  local: string
+  /** Common English spelling. */
+  en: string
+}
+
+export const CITY_INFO: Record<KnownCity, CityInfo> = {
+  Madrid: { country: 'ES', ko: '마드리드', local: 'Madrid', en: 'Madrid' },
+  Barcelona: { country: 'ES', ko: '바르셀로나', local: 'Barcelona', en: 'Barcelona' },
+  Sevilla: { country: 'ES', ko: '세비야', local: 'Sevilla', en: 'Seville' },
+  Granada: { country: 'ES', ko: '그라나다', local: 'Granada', en: 'Granada' },
+  Valencia: { country: 'ES', ko: '발렌시아', local: 'Valencia', en: 'Valencia' },
+  Toledo: { country: 'ES', ko: '톨레도', local: 'Toledo', en: 'Toledo' },
+  Malaga: { country: 'ES', ko: '말라가', local: 'Málaga', en: 'Malaga' },
+  Zaragoza: { country: 'ES', ko: '사라고사', local: 'Zaragoza', en: 'Zaragoza' },
+  Lleida: { country: 'ES', ko: '레리다', local: 'Lleida', en: 'Lleida' },
+  Cordoba: { country: 'ES', ko: '코르도바', local: 'Córdoba', en: 'Cordoba' },
+  Ronda: { country: 'ES', ko: '론다', local: 'Ronda', en: 'Ronda' },
+  Segovia: { country: 'ES', ko: '세고비아', local: 'Segovia', en: 'Segovia' },
+  Salamanca: { country: 'ES', ko: '살라망카', local: 'Salamanca', en: 'Salamanca' },
+  Bilbao: { country: 'ES', ko: '빌바오', local: 'Bilbao', en: 'Bilbao' },
+  'San Sebastian': { country: 'ES', ko: '산세바스티안', local: 'San Sebastián', en: 'San Sebastian' },
+  'Santiago de Compostela': { country: 'ES', ko: '산티아고 데 콤포스텔라', local: 'Santiago de Compostela', en: 'Santiago de Compostela' },
+  Andorra: { country: 'AD', ko: '안도라', local: 'Andorra', en: 'Andorra' },
+  Lisboa: { country: 'PT', ko: '리스본', local: 'Lisboa', en: 'Lisbon' },
+  Fatima: { country: 'PT', ko: '파티마', local: 'Fátima', en: 'Fatima' },
+  Porto: { country: 'PT', ko: '포르투', local: 'Porto', en: 'Porto' },
+  Faro: { country: 'PT', ko: '파루', local: 'Faro', en: 'Faro' },
+  Coimbra: { country: 'PT', ko: '코임브라', local: 'Coimbra', en: 'Coimbra' },
+  Nice: { country: 'FR', ko: '니스', local: 'Nice', en: 'Nice' },
+  Avignon: { country: 'FR', ko: '아비뇽', local: 'Avignon', en: 'Avignon' },
+  Marseille: { country: 'FR', ko: '마르세유', local: 'Marseille', en: 'Marseille' },
+  Montpellier: { country: 'FR', ko: '몽펠리에', local: 'Montpellier', en: 'Montpellier' },
+  Nimes: { country: 'FR', ko: '님', local: 'Nîmes', en: 'Nimes' },
+  Arles: { country: 'FR', ko: '아를', local: 'Arles', en: 'Arles' },
+  Carcassonne: { country: 'FR', ko: '카르카손', local: 'Carcassonne', en: 'Carcassonne' },
+  Toulouse: { country: 'FR', ko: '툴루즈', local: 'Toulouse', en: 'Toulouse' },
+  Lourdes: { country: 'FR', ko: '루르드', local: 'Lourdes', en: 'Lourdes' },
+  Paris: { country: 'FR', ko: '파리', local: 'Paris', en: 'Paris' },
+  Tanger: { country: 'MA', ko: '탕헤르', local: 'Tanger', en: 'Tangier' },
+  Casablanca: { country: 'MA', ko: '카사블랑카', local: 'Casablanca', en: 'Casablanca' },
+  Rabat: { country: 'MA', ko: '라바트', local: 'Rabat', en: 'Rabat' },
+  Fes: { country: 'MA', ko: '페스', local: 'Fès', en: 'Fez' },
+  Marrakech: { country: 'MA', ko: '마라케시', local: 'Marrakech', en: 'Marrakesh' },
+  Chefchaouen: { country: 'MA', ko: '셰프샤우엔', local: 'Chefchaouen', en: 'Chefchaouen' },
+  Meknes: { country: 'MA', ko: '메크네스', local: 'Meknès', en: 'Meknes' },
+  Ouarzazate: { country: 'MA', ko: '와르자자트', local: 'Ouarzazate', en: 'Ouarzazate' },
 }
 
 export const REQUEST_TAGS: RequestTag[] = [

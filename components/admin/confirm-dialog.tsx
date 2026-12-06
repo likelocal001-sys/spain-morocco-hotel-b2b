@@ -29,6 +29,7 @@ import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 import { HandleGuard } from './assignee'
 import { hotelComplete, ibanValid } from '@/lib/hotel-terms'
+import { proofSummary } from '@/lib/client-proof'
 
 interface StayDraft {
   stay: Stay
@@ -266,6 +267,7 @@ function ReviewStep({
   const hotelChanged = drafts.map((d) => negotiatedHotelChanged(reservation, d.stay))
   const needsAck = checks.some((c) => c.kind !== 'match') || hotelChanged.some(Boolean)
   const estimatedTotal = round2(checks.reduce((sum, c) => sum + (c.kind === 'none' ? 0 : c.estimate), 0))
+  const proofs = proofSummary(reservation)
   const incomplete = [
     ...new Set(
       drafts
@@ -337,6 +339,15 @@ function ReviewStep({
           {t.voucherMissingWarn}
         </p>
       )}
+      {!proofs.allOk && (
+        <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {t.confirmBlockedProof} ({t.proofOk} {proofs.ok}/{proofs.total}
+            {proofs.issue > 0 && ` · ${t.proofIssue} ${proofs.issue}`})
+          </span>
+        </p>
+      )}
       {incomplete.length > 0 && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -349,7 +360,7 @@ function ReviewStep({
         <Button type="button" variant="outline" onClick={onBack}>
           {t.backToEdit}
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0}>
+        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0 || !proofs.allOk}>
           {t.confirmFinal}
         </Button>
       </div>

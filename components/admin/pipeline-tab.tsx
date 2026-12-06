@@ -39,6 +39,7 @@ import { canHandle, needsAssignee } from '@/lib/assignee'
 import { openRequestCount } from '@/lib/request-replies'
 import { AssigneeControl } from './assignee'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
+import { ProofStatusChip } from '@/components/client-proof'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
@@ -317,6 +318,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
+                  <ProofStatusChip reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   {r.cancelledBy === 'agency' && (
                     <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                       <XCircle className="size-3" aria-hidden="true" />

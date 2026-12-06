@@ -56,6 +56,7 @@ import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
 import { hotelComplete } from '@/lib/hotel-terms'
+import { ClientProofPanel } from '@/components/client-proof'
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -600,6 +601,10 @@ function StayCard({
               )
             })}
           </fieldset>
+
+          {hotel && (
+            <ClientProofPanel reservation={reservation} stayId={stay.id} negotiation={negotiation} onPatch={(c) => onPatch(c)} />
+          )}
 
           <div className="flex flex-col gap-1">
             <Label htmlFor={`${fieldId}-memo`} className="text-xs">

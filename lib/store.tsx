@@ -7,6 +7,7 @@ import { getStays, nightsBetween, snapshotOf, totalRooms } from './format'
 import { dictionaries, type Dict } from './i18n'
 import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms } from './proposal'
 import { buildRoomUpdate } from './room-change'
+import type { AppNotification } from './notifications'
 import { createClient } from './supabase/client'
 import type { Agency, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
 
@@ -72,6 +73,9 @@ interface AppContextValue {
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
   /** Agency: answer a shared hotel confirmation email ('issue' needs a note). */
   ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
+  notifications: AppNotification[]
+  /** Marks the given notifications read (all when omitted). */
+  markNotificationsRead: (ids?: number[]) => void
 }
 
 export interface DeletedRecord {
@@ -124,19 +128,28 @@ async function fetchAgencies(): Promise<Agency[]> {
 }
 
 async function fetchHotels(): Promise<Hotel[]> {
-  const { data, error } = await supabase().from('hotels').select('id, data').order('updated_at', { ascending: false })
+  const { data, error } = await supabase()
+    .from('hotels')
+    .select('id, data, version')
+    .order('updated_at', { ascending: false })
   if (error) throw error
-  return data.map((row) => ({ ...(row.data as Hotel), id: row.id }))
+  return data.map((row) => ({ ...(row.data as Hotel), id: row.id, rowVersion: row.version }))
 }
 
 async function fetchReservations(): Promise<Reservation[]> {
   const { data, error } = await supabase()
     .from('reservations')
-    .select('id, agency_id, status, data')
+    .select('id, agency_id, status, data, version')
     .order('created_at', { ascending: false })
   if (error) throw error
   return data
-    .map((row) => ({ ...(row.data as Reservation), id: row.id, agencyId: row.agency_id, status: row.status }))
+    .map((row) => ({
+      ...(row.data as Reservation),
+      id: row.id,
+      agencyId: row.agency_id,
+      status: row.status,
+      rowVersion: row.version,
+    }))
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id.localeCompare(a.id))
 }
 
@@ -176,6 +189,82 @@ async function fetchMembers(): Promise<Profile[]> {
   }))
 }
 
+async function fetchNotifications(): Promise<AppNotification[]> {
+  const { data, error } = await supabase()
+    .from('notifications')
+    .select('id, reservation_id, kind, detail, created_at, read_at')
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) throw error
+  return data.map((n) => ({
+    id: n.id,
+    reservationId: n.reservation_id,
+    kind: n.kind,
+    detail: n.detail ?? {},
+    createdAt: n.created_at,
+    readAt: n.read_at,
+  }))
+}
+
+/** Asks the app server to email out new notifications (it does nothing when email is not set up). */
+let emailTimer: ReturnType<typeof setTimeout> | undefined
+export function requestNotificationEmails() {
+  if (typeof window === 'undefined') return
+  clearTimeout(emailTimer)
+  emailTimer = setTimeout(() => {
+    fetch('/api/notifications/email', { method: 'POST' }).catch(() => {})
+  }, 1500)
+}
+
+/** Thrown inside a save when somebody else saved the same record first. */
+class EditConflict extends Error {}
+
+/**
+ * Saves one row only if it still has the version this screen loaded. Saves of the same row run one after
+ * another, each on top of the version the previous one produced; after a failed save the ones queued
+ * behind it are dropped (they were built on the change that did not go through).
+ * Resolves to the new version, or null when nothing was saved.
+ */
+function versionedSaver(table: 'reservations' | 'hotels') {
+  const chains = new Map<string, Promise<number | null>>()
+  return (id: string, baseVersion: number | undefined, data: object, extra: Record<string, unknown> = {}) => {
+    const previous = chains.get(id)
+    const run = (previous ?? Promise.resolve(baseVersion ?? null)).then(async (base) => {
+      if (base === null || base === undefined) {
+        // Nothing to compare against (first save after an older screen version) or the save before failed.
+        if (previous) return null
+        const { data: rows, error } = await supabase().from(table).update({ data, ...extra }).eq('id', id).select('version')
+        if (error) throw error
+        return rows?.[0]?.version ?? null
+      }
+      const { data: rows, error } = await supabase()
+        .from(table)
+        .update({ data, ...extra })
+        .eq('id', id)
+        .eq('version', base)
+        .select('version')
+      if (error) throw error
+      if (!rows?.length) throw new EditConflict()
+      return rows[0].version as number
+    })
+    const settled = run.catch(() => null)
+    chains.set(id, settled)
+    settled.then(() => {
+      if (chains.get(id) === settled) chains.delete(id)
+    })
+    return run
+  }
+}
+
+const saveReservationRow = versionedSaver('reservations')
+const saveHotelRow = versionedSaver('hotels')
+
+function withoutVersion<T extends { rowVersion?: number }>(record: T): Omit<T, 'rowVersion'> {
+  const { rowVersion: _, ...rest } = record
+  return rest
+}
+
+const EMPTY_NOTIFICATIONS: AppNotification[] = []
 const EMPTY_RESERVATIONS: Reservation[] = []
 const EMPTY_HOTELS: Hotel[] = []
 const EMPTY_AGENCIES: Agency[] = []
@@ -200,6 +289,11 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   })
   const { data: settlements = EMPTY_SETTLEMENTS, mutate: mutateSettlements } = useSWR('settlements', fetchSettlements)
   const { data: members = EMPTY_MEMBERS, mutate: mutateMembers } = useSWR(isAdmin ? 'members' : null, fetchMembers)
+  const { data: notifications = EMPTY_NOTIFICATIONS, mutate: mutateNotifications } = useSWR(
+    'notifications',
+    fetchNotifications,
+    { refreshInterval: 30_000 },
+  )
 
   const reservationsRef = useRef(reservations)
   reservationsRef.current = reservations
@@ -211,8 +305,12 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   }, [lang])
 
   const failed = useCallback((error: unknown) => {
-    console.error('[v0] Supabase write failed:', error)
     const t = tRef.current
+    if (error instanceof EditConflict) {
+      toast.error(t.editConflict, { description: t.editConflictDesc, duration: 12000 })
+      return
+    }
+    console.error('[v0] Supabase write failed:', error)
     const message = (error as { message?: string } | null)?.message ?? ''
     const blocked = message.match(/confirm_blocked:(.*)/)
     if (blocked) {
@@ -283,16 +381,20 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       const updated = reservationsRef.current.map((r) => (r.id === id ? next : r))
       reservationsRef.current = updated
       mutateReservations(updated, { revalidate: false })
-      supabase()
-        .from('reservations')
-        .update({ data: next })
-        .eq('id', id)
-        .then(({ error }) => {
-          if (error) {
-            failed(error)
-            mutateReservations()
-          }
-        })
+      saveReservationRow(id, current.rowVersion, withoutVersion(next)).then(
+        (version) => {
+          if (version === null) return
+          // Keep the new version on whatever this row looks like now (more edits may have been made meanwhile).
+          const synced = reservationsRef.current.map((r) => (r.id === id ? { ...r, rowVersion: version } : r))
+          reservationsRef.current = synced
+          mutateReservations(synced, { revalidate: false })
+          requestNotificationEmails()
+        },
+        (error) => {
+          failed(error)
+          mutateReservations()
+        },
+      )
       return true
     },
     [mutateReservations, failed],
@@ -305,10 +407,11 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
         failed(error)
         return null
       }
-      const created = data as Reservation
+      const created = { ...(data as Reservation), rowVersion: 0 }
       const updated = [created, ...reservationsRef.current]
       reservationsRef.current = updated
       mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
       return created
     },
     [mutateReservations, failed],
@@ -330,6 +433,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
       reservationsRef.current = updated
       mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
       return true
     },
     [mutateReservations, failed],
@@ -394,33 +498,76 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [persistReservation],
   )
 
+  const hotelsRef = useRef(hotels)
+  hotelsRef.current = hotels
+
   const saveHotel = useCallback(
     (hotel: Hotel) => {
-      mutateHotels(
-        (prev = []) =>
-          prev.some((h) => h.id === hotel.id) ? prev.map((h) => (h.id === hotel.id ? hotel : h)) : [hotel, ...prev],
-        { revalidate: false },
+      const existing = hotelsRef.current.find((h) => h.id === hotel.id)
+      const next = { ...hotel, rowVersion: existing?.rowVersion }
+      const updated = existing
+        ? hotelsRef.current.map((h) => (h.id === hotel.id ? next : h))
+        : [next, ...hotelsRef.current]
+      hotelsRef.current = updated
+      mutateHotels(updated, { revalidate: false })
+      const data = withoutVersion(hotel)
+      const saved = existing
+        ? saveHotelRow(hotel.id, existing.rowVersion, data, { updated_at: new Date().toISOString() })
+        : supabase()
+            .from('hotels')
+            .insert({ id: hotel.id, data, updated_at: new Date().toISOString() })
+            .select('version')
+            .then(({ data: rows, error }) => {
+              if (error) throw error
+              return (rows?.[0]?.version as number | undefined) ?? 0
+            })
+      saved.then(
+        (version) => {
+          if (version === null) return
+          const synced = hotelsRef.current.map((h) => (h.id === hotel.id ? { ...h, rowVersion: version } : h))
+          hotelsRef.current = synced
+          mutateHotels(synced, { revalidate: false })
+        },
+        (error) => {
+          failed(error)
+          mutateHotels()
+        },
       )
-      supabase()
-        .from('hotels')
-        .upsert({ id: hotel.id, data: hotel, updated_at: new Date().toISOString() })
-        .then(({ error }) => {
-          if (error) {
-            failed(error)
-            mutateHotels()
-          }
-        })
     },
     [mutateHotels, failed],
   )
 
   const setHotelFeeRate = useCallback(
     (hotelId: string, rate: number) => {
-      const hotel = hotels.find((h) => h.id === hotelId)
+      const hotel = hotelsRef.current.find((h) => h.id === hotelId)
       if (hotel) saveHotel({ ...hotel, feeRate: rate })
     },
-    [hotels, saveHotel],
+    [saveHotel],
   )
+
+  const markNotificationsRead = useCallback(
+    (ids?: number[]) => {
+      const now = new Date().toISOString()
+      mutateNotifications(
+        (prev = []) => prev.map((n) => (!n.readAt && (!ids || ids.includes(n.id)) ? { ...n, readAt: now } : n)),
+        { revalidate: false },
+      )
+      supabase()
+        .rpc('mark_notifications_read', { p_ids: ids ?? null })
+        .then(({ error }) => {
+          if (error) {
+            failed(error)
+            mutateNotifications()
+          }
+        })
+    },
+    [mutateNotifications, failed],
+  )
+
+  // New notifications for others may be waiting to be emailed (e.g. right after sign-in).
+  useEffect(() => {
+    requestNotificationEmails()
+  }, [])
 
   const commissionFor = useCallback(
     (agencyId: string, month: string) =>
@@ -580,6 +727,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      notifications,
+      markNotificationsRead,
     }),
     [
       lang,
@@ -614,6 +763,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      notifications,
+      markNotificationsRead,
     ],
   )
 

@@ -5,6 +5,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Lang } from '@/lib/types'
 import { BrandLogo } from '@/components/brand-logo'
+import { NotificationBell } from '@/components/notification-bell'
 
 function LangSwitch({
   label,
@@ -74,6 +75,7 @@ export function AppHeader() {
           />
           <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
           <div className="flex items-center gap-3 text-xs">
+            <NotificationBell />
             <div className="min-w-0 text-right leading-tight">
               <p className="font-medium">
                 {role === 'admin' ? t.roleAdminBadge : role === 'staff' ? t.roleStaffBadge : agencyName(currentAgencyId)}

@@ -28,7 +28,7 @@ import { hasOpenRoomChange } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 import { HandleGuard } from './assignee'
-import { ibanValid } from '@/lib/hotel-terms'
+import { hotelComplete, ibanValid } from '@/lib/hotel-terms'
 
 interface StayDraft {
   stay: Stay
@@ -266,6 +266,14 @@ function ReviewStep({
   const hotelChanged = drafts.map((d) => negotiatedHotelChanged(reservation, d.stay))
   const needsAck = checks.some((c) => c.kind !== 'match') || hotelChanged.some(Boolean)
   const estimatedTotal = round2(checks.reduce((sum, c) => sum + (c.kind === 'none' ? 0 : c.estimate), 0))
+  const incomplete = [
+    ...new Set(
+      drafts
+        .map((d) => hotelById(d.stay.hotelId))
+        .filter((h): h is Hotel => Boolean(h) && !hotelComplete(h!))
+        .map((h) => h.nameEs),
+    ),
+  ]
 
   return (
     <div className="flex flex-col gap-4">
@@ -329,11 +337,19 @@ function ReviewStep({
           {t.voucherMissingWarn}
         </p>
       )}
+      {incomplete.length > 0 && (
+        <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {t.confirmBlockedIncomplete} ({incomplete.join(', ')})
+          </span>
+        </p>
+      )}
       <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onBack}>
           {t.backToEdit}
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={needsAck && !acknowledged}>
+        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0}>
           {t.confirmFinal}
         </Button>
       </div>

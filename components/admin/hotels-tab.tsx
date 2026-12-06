@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatEUR, getStays } from '@/lib/format'
-import { CITIES, cityLabel } from '@/lib/i18n'
+import { cityLabel, cityOptions } from '@/lib/i18n'
+import { busAccessOf, hotelGaps, type HotelGap } from '@/lib/hotel-terms'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -33,19 +34,24 @@ export function HotelsTab() {
   const [onlyParador, setOnlyParador] = useState(false)
   const [editing, setEditing] = useState<Hotel | 'new' | null>(null)
 
-  const filterCities = [...new Set<string>([...CITIES, ...hotels.map((h) => h.city)])].sort((a, b) =>
-    a.localeCompare(b, 'es', { sensitivity: 'base' }),
-  )
-  const cityItems = [
-    { value: 'all', label: t.allCities },
-    ...filterCities.map((c) => ({ value: c, label: cityLabel(c, lang) })),
-  ]
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false)
+  const cityItems = [{ value: 'all', label: t.allCities }, ...cityOptions(lang, hotels.map((h) => h.city))]
+  const gapLabel: Record<HotelGap, string> = {
+    address: t.gapAddress,
+    phone: t.gapPhone,
+    email: t.gapEmail,
+    bank: t.gapBank,
+    iban: t.gapIban,
+  }
+  const busLabel = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
+  const incompleteCount = hotels.filter((h) => hotelGaps(h).length).length
 
   const rows = hotels.filter((h) => {
     const q = query.trim().toLowerCase()
     return (
       (city === 'all' || h.city === city) &&
       (!onlyParador || h.parador) &&
+      (!onlyIncomplete || hotelGaps(h).length > 0) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
   })
@@ -80,6 +86,13 @@ export function HotelsTab() {
           <Checkbox checked={onlyParador} onCheckedChange={(on) => setOnlyParador(Boolean(on))} />
           {t.onlyParador}
         </Label>
+        <Label className="flex w-fit items-center gap-2 text-xs font-normal">
+          <Checkbox checked={onlyIncomplete} onCheckedChange={(on) => setOnlyIncomplete(Boolean(on))} />
+          {t.onlyIncomplete}
+          {incompleteCount > 0 && (
+            <span className="rounded-sm bg-destructive px-1.5 py-px font-mono text-[10px] font-bold text-white">{incompleteCount}</span>
+          )}
+        </Label>
         <span className="text-xs text-muted-foreground sm:ml-auto">
           {rows.length}
           {t.hotelCount}
@@ -107,8 +120,11 @@ export function HotelsTab() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((h) => (
-            <TableRow key={h.id}>
+          {rows.map((h) => {
+            const gaps = hotelGaps(h)
+            const bus = busAccessOf(h)
+            return (
+            <TableRow key={h.id} className={cn(gaps.length > 0 && 'bg-destructive/[0.03]')}>
               <TableCell className="pl-4">
                 <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                   {h.nameEs}
@@ -117,7 +133,17 @@ export function HotelsTab() {
                       {t.paradorLabel}
                     </span>
                   )}
+                  {gaps.length > 0 && (
+                    <span className="rounded-sm bg-destructive px-1.5 py-px text-[10px] font-bold text-white">
+                      {t.hotelIncomplete}
+                    </span>
+                  )}
                 </p>
+                {gaps.length > 0 && (
+                  <p className="text-[11px] text-destructive">
+                    {t.hotelIncompleteMissing}: {gaps.map((g) => gapLabel[g]).join(', ')}
+                  </p>
+                )}
                 {hasLocation(h) ? (
                   <HotelMapButton hotel={h} />
                 ) : (
@@ -163,11 +189,15 @@ export function HotelsTab() {
                 <span
                   className={cn(
                     'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium',
-                    h.busParking ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive',
+                    bus === 'no'
+                      ? 'bg-destructive/10 text-destructive'
+                      : bus === 'yes'
+                        ? 'bg-success/10 text-success'
+                        : 'bg-warning/15 text-warning-foreground',
                   )}
                 >
                   <Bus className="size-3" aria-hidden="true" />
-                  {h.busParking ? t.available : t.unavailable}
+                  {busLabel[bus]}
                 </span>
               </TableCell>
               <TableCell className="max-w-[340px] text-xs whitespace-normal text-muted-foreground">{h.notes}</TableCell>
@@ -189,7 +219,8 @@ export function HotelsTab() {
                 </Button>
               </TableCell>
             </TableRow>
-          ))}
+            )
+          })}
         </TableBody>
       </Table>
 

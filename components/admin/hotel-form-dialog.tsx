@@ -12,8 +12,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_PAYMENT_DAYS, formatEUR } from '@/lib/format'
-import { CITIES, CUSTOM_CITY, cityLabel, isKnownCity } from '@/lib/i18n'
-import { bankChanged, busAccessOf, formatIban, ibanValid, normalizeIban } from '@/lib/hotel-terms'
+import { CUSTOM_CITY, cityOptions, isKnownCity } from '@/lib/i18n'
+import { bankChanged, busAccessOf, formatIban, hotelGaps, ibanValid, normalizeIban } from '@/lib/hotel-terms'
 import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
 import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
@@ -91,8 +91,6 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   const savedBank = hotel?.bank
   const ibanTyped = normalizeIban(bank.iban)
   const ibanOk = ibanTyped ? ibanValid(ibanTyped) : null
-  // An IBAN already stored as-is is only flagged; a new or edited one must be valid to save.
-  const ibanEdited = ibanTyped !== normalizeIban(savedBank?.iban ?? '')
   const bankIsChanging = bankChanged(savedBank, cleanBank(form.bank))
   const [customCity, setCustomCity] = useState(() => (hotel ? !isKnownCity(hotel.city) : false))
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((p) => ({ ...p, [key]: value }))
@@ -142,11 +140,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
     const contacts = form.contacts
       .map((c) => ({ ...c, name: c.name.trim(), email: c.email.trim(), phone: c.phone.trim() }))
       .filter((c) => c.name || c.email || c.phone)
-    if (!form.nameEs.trim() || !contacts.some((c) => c.email)) return setError(t.errHotelName)
+    if (!form.nameEs.trim()) return setError(t.errHotelName)
     if (!form.city.trim()) return setError(t.errCity)
     if (contacts.some((c) => c.email && !EMAIL_PATTERN.test(c.email))) return setError(t.errContactEmail)
     const nextBank = cleanBank(form.bank)
-    if (nextBank?.iban && ibanEdited && !ibanValid(nextBank.iban)) return setError(t.errIban)
     if (bankIsChanging && !phoneVerified) return setError(t.errBankPhone)
     const bankHistory = [...(hotel?.bankHistory ?? [])]
     if (nextBank?.iban && (bankIsChanging || !savedBank?.iban)) {
@@ -164,7 +161,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
     const every = positive(form.foc?.every)
     const free = positive(form.foc?.free)
     const busAccess = form.busAccess ?? 'yes'
-    saveHotel({
+    const saved: Hotel = {
       ...form,
       nameEs: form.nameEs.trim(),
       address: form.address?.trim() || undefined,
@@ -190,13 +187,15 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       checkOutTime: form.checkOutTime || undefined,
       paymentDaysBefore: Math.max(0, Math.round(form.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS)),
       id: hotel?.id ?? `h-${Date.now()}`,
-    })
-    toast.success(t.hotelSaved)
+    }
+    saveHotel(saved)
+    if (hotelGaps(saved).length) toast.warning(t.hotelSavedIncomplete)
+    else toast.success(t.hotelSaved)
     onClose()
   }
 
   const cityItems = [
-    ...CITIES.map((c) => ({ value: c as string, label: cityLabel(c, lang) })),
+    ...cityOptions(lang),
     { value: CUSTOM_CITY, label: t.customCity },
   ]
   const starItems = [3, 4, 5].map((s) => ({ value: String(s), label: `${s}${t.starsSuffix}` }))
@@ -218,6 +217,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
           <DialogTitle>{hotel ? t.editHotel : t.addHotel}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+          <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground text-pretty">{t.requiredForBookingHint}</p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label htmlFor="h-maps">{t.mapsLink}</Label>
@@ -298,7 +298,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               )}
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <Label htmlFor="h-address">{t.hotelAddress}</Label>
+              <Label htmlFor="h-address">{t.hotelAddress} *</Label>
               <Input
                 id="h-address"
                 value={form.address ?? ''}
@@ -308,7 +308,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               />
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <Label htmlFor="h-phone">{t.hotelPhone}</Label>
+              <Label htmlFor="h-phone">{t.hotelPhone} *</Label>
               <Input
                 id="h-phone"
                 type="tel"
@@ -725,7 +725,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
           </fieldset>
 
           <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">{t.paymentSettings}</legend>
+            <legend className="px-1 text-sm font-medium">{t.paymentSettings} *</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <Label htmlFor="h-bank-name" className="text-xs text-muted-foreground">

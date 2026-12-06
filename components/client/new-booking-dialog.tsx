@@ -15,6 +15,7 @@ import { SpecialConditionsEditor } from '@/components/client/special-conditions-
 import { describeCondition } from '@/lib/conditions'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { formatFileSize, nightsBetween } from '@/lib/format'
+import { editableView, needsApproval } from '@/lib/proposal'
 import { useApp } from '@/lib/store'
 import type { Reservation, RoomCounts } from '@/lib/types'
 
@@ -96,7 +97,11 @@ export function NewBookingDialog({
 }) {
   const { t, lang, addReservation, editReservation } = useApp()
   const isEdit = Boolean(reservation)
-  const [form, setForm] = useState<FormState>(() => draft ?? initialForm(reservation))
+  // On a booking already with the hotels, show what the agency has asked for (pending request, room change).
+  const asRequest = Boolean(reservation && needsApproval(reservation))
+  const [form, setForm] = useState<FormState>(
+    () => draft ?? initialForm(reservation && asRequest ? editableView(reservation) : reservation),
+  )
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -145,7 +150,8 @@ export function NewBookingDialog({
         onOpenChange(false)
         return
       }
-      toast.success(t.updated, { description: `${reservation.id} · ${t.updatedDesc}` })
+      if (asRequest) toast.success(t.editRequestedToast, { description: `${reservation.id} · ${t.editRequestedDesc}` })
+      else toast.success(t.updated, { description: `${reservation.id} · ${t.updatedDesc}` })
       setError(null)
       onOpenChange(false)
       return
@@ -169,7 +175,9 @@ export function NewBookingDialog({
               <span className="ml-2 font-mono text-sm font-normal text-muted-foreground">{reservation.id}</span>
             )}
           </DialogTitle>
-          <DialogDescription>{onDraftSave ? t.importEditDesc : isEdit ? t.editFormDesc : t.formDesc}</DialogDescription>
+          <DialogDescription>
+            {onDraftSave ? t.importEditDesc : asRequest ? t.editRequestDesc : isEdit ? t.editFormDesc : t.formDesc}
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>

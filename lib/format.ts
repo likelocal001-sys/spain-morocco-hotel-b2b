@@ -89,7 +89,7 @@ export function snapshotOf(r: Reservation): BookingSnapshot {
     rooms: { ...r.rooms },
     breakfast: r.breakfast,
     roomingList: r.roomingList ? { name: r.roomingList.name, size: r.roomingList.size } : undefined,
-    requests: r.requests,
+    requests: r.requests ?? '',
     ...(r.specialConditions?.length ? { specialConditions: r.specialConditions } : {}),
   }
 }

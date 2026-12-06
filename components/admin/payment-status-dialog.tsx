@@ -9,6 +9,7 @@ import { deadlineLevel, formatDate, formatEUR, paymentPatch, stayPayments } from
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { HandleGuard } from './assignee'
 
 export function PaymentStatusDialog({
   reservationId,
@@ -46,6 +47,7 @@ export function PaymentStatusDialog({
             </span>
           </DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={reservation}>
         <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           {isClient ? t.clientDepositHint : t.adminDepositHint}
         </p>
@@ -121,6 +123,7 @@ export function PaymentStatusDialog({
             )
           })}
         </ul>
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

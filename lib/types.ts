@@ -54,9 +54,23 @@ export interface CheckRecord {
   evidence?: AttachedFile
 }
 
+/** What a hotel answered to one request of a stay. */
+export interface RequestReply {
+  status: 'accepted' | 'declined' | 'alternative'
+  /** The hotel's answer; required when it declined or offered something else. */
+  note?: string
+  /** Fingerprint of the request and hotel when answered: a changed request or hotel needs a new answer. */
+  sig: string
+  at: string
+  byId: string
+  byName: string
+}
+
 export interface StayNegotiation {
   steps: NegotiationStep[]
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
+  /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
+  requestReplies?: Record<string, RequestReply>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
   note?: string
@@ -138,6 +152,8 @@ export interface RoomChange {
   tc?: number
   /** Hotel group key (hotel id) → when operations confirmed the hotel updated the rooms. */
   hotelUpdated?: Record<string, string>
+  /** Hotel group key → who confirmed it, with the hotel's email screenshot. */
+  hotelEvidence?: Record<string, CheckRecord>
 }
 
 export interface RoomVersion {
@@ -160,6 +176,20 @@ export interface CancelRequest {
   transferred?: Record<string, { reservationId: string; stayId: string; at: string }>
   rejectedAt?: string
   rejectReason?: string
+}
+
+/** An operations team member, as stored on a booking (staff cannot look up each other's profiles). */
+export interface StaffRef {
+  id: string
+  name: string
+}
+
+export interface AssigneeChange {
+  at: string
+  from?: StaffRef
+  to: StaffRef
+  by: StaffRef
+  reason?: string
 }
 
 export interface Reservation {
@@ -200,6 +230,9 @@ export interface Reservation {
   roomHistory?: RoomVersion[]
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>
+  /** The one team member responsible for completing this booking. */
+  assignee?: StaffRef
+  assigneeHistory?: AssigneeChange[]
 }
 
 export interface BookingSnapshot {
@@ -212,12 +245,40 @@ export interface BookingSnapshot {
   specialConditions?: SpecialCondition[]
 }
 
+/** Booking fields an agency can ask to change. */
+export type ProposedBooking = Pick<
+  Reservation,
+  | 'groupName'
+  | 'checkIn'
+  | 'checkOut'
+  | 'city'
+  | 'hotelId'
+  | 'preferredStars'
+  | 'stays'
+  | 'breakfast'
+  | 'roomingList'
+  | 'requestTags'
+  | 'requests'
+  | 'specialConditions'
+>
+
 export interface Revision {
   id: string
   at: string
   before: BookingSnapshot
   after: BookingSnapshot
   seen: boolean
+  /**
+   * Set on an agency edit of a booking already with the hotels: it is only applied once operations
+   * approve it. Absent means the edit was applied at once (a booking nobody had started on yet).
+   */
+  status?: 'pending' | 'approved' | 'rejected'
+  proposal?: ProposedBooking
+  /** Hotel group key (hotel id) → the hotel's confirmation of the change, with evidence. */
+  hotelConfirmed?: Record<string, CheckRecord>
+  decidedAt?: string
+  decidedBy?: string
+  rejectReason?: string
 }
 
 export interface HotelContact {

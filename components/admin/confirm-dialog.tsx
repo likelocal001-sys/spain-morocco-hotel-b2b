@@ -27,6 +27,7 @@ import { hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
+import { HandleGuard } from './assignee'
 
 interface StayDraft {
   stay: Stay
@@ -144,6 +145,7 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
             {t.roomNights}
           </DialogDescription>
         </DialogHeader>
+        <HandleGuard reservation={reservation}>
         {reviewing ? (
           <ReviewStep
             reservation={reservation}
@@ -236,6 +238,7 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
           </div>
         </form>
         )}
+      </HandleGuard>
       </DialogContent>
     </Dialog>
   )

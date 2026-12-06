@@ -141,7 +141,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
 
   return (
     <section ref={sectionRef} className="scroll-mt-28 rounded-md border bg-card">
-      <div className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:items-center">
+      <div className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label htmlFor="admin-search" className="sr-only">
           {t.searchPlaceholder}
         </label>
@@ -171,7 +171,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
           aria-pressed={onlyMine}
           onClick={() => setOnlyMine((v) => !v)}
           className={cn(
-            'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
             onlyMine ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
           )}
         >
@@ -185,7 +185,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             aria-pressed={onlyUnassigned}
             onClick={() => setOnlyUnassigned((v) => !v)}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-sm border-2 border-warning px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border-2 border-warning px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               onlyUnassigned ? 'bg-warning text-warning-foreground' : 'bg-warning/15 text-warning-foreground hover:bg-warning/25',
             )}
           >
@@ -200,7 +200,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             aria-pressed={onlyCancelReq}
             onClick={() => setOnlyCancelReq((v) => !v)}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               onlyCancelReq
                 ? 'border-destructive bg-destructive text-white'
                 : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
@@ -217,7 +217,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             aria-pressed={onlyRoom}
             onClick={() => setOnlyRoom((v) => !v)}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               onlyRoom
                 ? 'border-destructive bg-destructive text-white'
                 : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
@@ -234,7 +234,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             aria-pressed={onlyRevision}
             onClick={() => setOnlyRevision((v) => !v)}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border-2 px-3 text-xs font-bold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               onlyRevision
                 ? 'border-destructive bg-destructive text-white'
                 : 'animate-pulse border-destructive bg-destructive text-white motion-reduce:animate-none',
@@ -251,7 +251,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             aria-pressed={onlyOpenConds}
             onClick={() => setOnlyOpenConds((v) => !v)}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:ml-auto',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:ml-auto',
               onlyOpenConds
                 ? 'border-destructive bg-destructive text-white'
                 : 'border-destructive/50 text-destructive hover:bg-destructive/10',
@@ -261,7 +261,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             <span className="rounded bg-white/20 px-1 font-mono text-[10px] tabular-nums">{openCondCount}</span>
           </button>
         )}
-        <div className={cn('flex gap-2', !(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
+        <div className={cn('flex shrink-0 gap-2', !(openCondCount > 0 || onlyOpenConds) && 'lg:ml-auto')}>
           <Button size="sm" onClick={() => setPaxOpen(true)}>
             <Users aria-hidden="true" />
             {t.paxTitle}

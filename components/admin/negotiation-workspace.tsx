@@ -58,6 +58,9 @@ import { HotelTermsPanel } from './hotel-terms'
 import { hotelComplete } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 
+/** € per room per night below which a rate is flagged as a likely typo (e.g. the room count). */
+const MIN_PLAUSIBLE_RATE = 25
+
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
   { key: 'twin', label: 'Twin' },
@@ -349,6 +352,11 @@ function StayCard({
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
   const estimate = perNight > 0 ? perNight * nights : undefined
+  /** A per-room price this low is almost always the room count typed into the price box. */
+  const suspiciousRate = (type: RoomType) => {
+    const rate = rateFor(type)
+    return rate != null && rate > 0 && rate < MIN_PLAUSIBLE_RATE
+  }
   const fieldId = `neg-${stay.id}`
   const secured = negotiation.steps.includes('optionHeld')
   const [confirmingOverwrite, setConfirmingOverwrite] = useState(false)
@@ -517,14 +525,18 @@ function StayCard({
                   <div key={key} className={cn('flex flex-col gap-1', count === 0 && 'opacity-50')}>
                     <Label htmlFor={`${fieldId}-rate-${key}`} className="flex justify-between text-[11px] font-normal">
                       {label}
-                      <span className="font-mono text-muted-foreground">×{count}</span>
+                      <span className="font-mono text-muted-foreground">
+                        {count}
+                        {t.roomsSuffix}
+                      </span>
                     </Label>
                     <Input
                       id={`${fieldId}-rate-${key}`}
                       type="number"
                       inputMode="decimal"
                       min={0}
-                      placeholder="€"
+                      placeholder={t.ratePlaceholder}
+                      aria-invalid={suspiciousRate(key) || undefined}
                       value={rateFor(key) ?? ''}
                       onChange={(e) => {
                         const value = Number(e.target.value)
@@ -542,6 +554,18 @@ function StayCard({
                       >
                         {isDefault(key) ? t.rateDefault : `${t.rateEdited} · ${formatEUR(hotelRates[key]!, lang)}`}
                       </span>
+                    )}
+                    {suspiciousRate(key) ? (
+                      <span role="alert" className="text-[10px] font-semibold text-destructive">
+                        {t.rateTooLow}
+                      </span>
+                    ) : (
+                      count > 0 &&
+                      rateFor(key) != null && (
+                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                          = {formatEUR(rateFor(key)! * count, lang)}
+                        </span>
+                      )
                     )}
                   </div>
                 )

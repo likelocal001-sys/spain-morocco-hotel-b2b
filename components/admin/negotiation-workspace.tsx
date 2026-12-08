@@ -131,14 +131,23 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
     if (!r) return
     const next = stays.map((s) => (s.id === stayId ? { ...s, hotelId } : s))
     const current = r.negotiation?.[stayId] ?? { steps: [] }
-    // Prices that look like room counts (typed into the wrong box) do not stop the hotel's prices filling in.
-    const hasRates = [current.rate, ...Object.values(current.rates ?? {})].some((v) => v != null && v >= MIN_PLAUSIBLE_RATE)
+    const prevRates = hotelById(stays.find((s) => s.id === stayId)?.hotelId)?.rates ?? {}
+    const typed = ROOM_TYPES.map(({ key }) => current.rates?.[key] ?? current.rate).filter((v): v is number => v != null)
+    // Keep only prices someone actually negotiated. The previous hotel's own prices and prices that look like
+    // room counts (typed into the wrong box) are replaced by the new hotel's prices, or cleared without a hotel.
+    const negotiated =
+      typed.some((v) => v >= MIN_PLAUSIBLE_RATE) &&
+      ROOM_TYPES.some(({ key }) => {
+        const v = current.rates?.[key] ?? current.rate
+        return v != null && v !== prevRates[key]
+      })
     const hotelRates = hotelById(hotelId)?.rates
+    const freshRates = hotelRates && Object.keys(hotelRates).length ? { ...hotelRates } : undefined
     const negotiation =
-      !hasRates && hotelRates && Object.keys(hotelRates).length
-        ? { ...r.negotiation, [stayId]: { ...current, rates: { ...hotelRates }, rate: undefined } }
-        : r.negotiation
-    save({ stays: next, hotelId: next[0].hotelId, negotiation })
+      negotiated || (typed.length === 0 && !freshRates)
+        ? r.negotiation
+        : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
+    save({ stays: next, hotelId: next[0].hotelId, negotiation }, Boolean(hotelId))
   }
 
   return (

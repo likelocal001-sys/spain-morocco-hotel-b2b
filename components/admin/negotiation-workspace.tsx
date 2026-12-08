@@ -48,7 +48,7 @@ import type {
 } from '@/lib/types'
 import { RevisionPanel } from './revision-panel'
 import { hasPendingProposal } from '@/lib/proposal'
-import { openRequestCount } from '@/lib/request-replies'
+import { openRequestCount, unsentRequestCount } from '@/lib/request-replies'
 import { RequestReplies } from './request-replies'
 import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
@@ -103,6 +103,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   const progress = negotiationProgress(r)
   const blocks = blockProgress(r)
   const openRequests = openRequestCount(r)
+  const unsentRequests = unsentRequestCount(r)
   const openConds = openConditions(r, hotelById).length
 
   function toggleStay(stayId: string) {
@@ -221,7 +222,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                   checked={checked}
                   record={r.groupCheckLog?.[check]}
                   evidenceHint={EVIDENCE_GROUP_HINTS[check]?.[lang]}
-                  disabled={!allHotelsAssigned}
+                  disabled={!allHotelsAssigned || (check === 'requestsShared' && unsentRequests > 0)}
+                  disabledHint={allHotelsAssigned && check === 'requestsShared' ? t.requestsUnsentGroup : undefined}
                   onChange={(on, record) =>
                     save(
                       {

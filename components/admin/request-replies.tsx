@@ -1,8 +1,9 @@
 'use client'
 
 import { CheckCircle2, MessageSquareReply } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { isAnswered, replyFor, stayRequestItems } from '@/lib/request-replies'
+import { replyFor, requestDone, sentFor, stayRequestItems } from '@/lib/request-replies'
 import { useApp } from '@/lib/store'
 import type { RequestReply, Reservation, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -27,11 +28,22 @@ export function RequestReplies({
   const { t, lang, profile } = useApp()
   const items = stayRequestItems(r, stay, lang, { note: t.requestNoteItem, general: t.requestGeneralItem })
   if (items.length === 0) return null
-  const answered = items.filter((item) => isAnswered(replyFor(r, stay, item))).length
+  const answered = items.filter((item) => requestDone(r, stay, item)).length
   const label: Record<RequestReply['status'], string> = {
     accepted: t.replyAccepted,
     declined: t.replyDeclined,
     alternative: t.replyAlternative,
+  }
+
+  const stampedBy = () => ({ at: new Date().toISOString(), byId: profile.id, byName: profile.fullName || profile.email })
+  const stamp = (at: string) =>
+    new Date(at).toLocaleString(lang === 'ko' ? 'ko-KR' : 'es-ES', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+
+  function markSent(key: string, sig: string, on: boolean) {
+    const next = { ...negotiation.requestSent }
+    if (on) next[key] = { sig, ...stampedBy() }
+    else delete next[key]
+    onPatch({ requestSent: next }, true)
   }
 
   function save(key: string, reply: RequestReply | undefined) {
@@ -67,8 +79,10 @@ export function RequestReplies({
       <ul className="flex flex-col gap-2">
         {items.map((item) => {
           const reply = replyFor(r, stay, item)
-          const done = isAnswered(reply)
+          const sent = sentFor(r, stay, item)
+          const done = requestDone(r, stay, item)
           const id = `reply-${stay.id}-${item.key}`
+          const canSend = !disabled || Boolean(sent)
           return (
             <li key={item.key} className="flex flex-col gap-1.5 rounded-md border bg-card px-2.5 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -76,7 +90,24 @@ export function RequestReplies({
                   {done && <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />}
                   {item.label}
                 </span>
-                <div role="radiogroup" aria-label={item.label} className="flex shrink-0 gap-1">
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className={cn('flex items-center gap-1.5 text-[11px]', canSend ? 'cursor-pointer' : 'cursor-not-allowed opacity-60')}>
+                  <Checkbox
+                    checked={Boolean(sent)}
+                    disabled={!canSend}
+                    onCheckedChange={(on) => markSent(item.key, item.sig, Boolean(on))}
+                    aria-label={`${item.label} · ${t.requestSentLabel}`}
+                  />
+                  <span className="font-medium">① {t.requestSentLabel}</span>
+                  {sent && (
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {sent.byName} · {stamp(sent.at)}
+                    </span>
+                  )}
+                </label>
+                <div role="radiogroup" aria-label={item.label} className="flex shrink-0 items-center gap-1">
+                  <span aria-hidden="true" className="mr-0.5 text-[11px] font-medium text-muted-foreground">②</span>
                   {STATUSES.map((status) => {
                     const selected = reply?.status === status
                     return (
@@ -85,7 +116,8 @@ export function RequestReplies({
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        disabled={disabled && !selected}
+                        disabled={!selected && (disabled || !sent)}
+                        title={!sent && !selected ? t.requestSendFirst : undefined}
                         onClick={() =>
                           save(
                             item.key,

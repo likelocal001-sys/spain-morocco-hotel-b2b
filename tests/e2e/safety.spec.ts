@@ -295,7 +295,10 @@ test.describe('negotiation checklist', () => {
     await twin.fill('10')
     await expect(dialog.getByText('객실 수가 아니라 1실 1박 요금', { exact: false })).toBeVisible()
     await expect(twin).toHaveAttribute('aria-invalid', 'true')
+    // No misleading total while a price looks like a room count.
+    await expect(dialog.getByText('요금 확인 필요')).toBeVisible()
     await twin.fill('110')
     await expect(dialog.getByText('객실 수가 아니라 1실 1박 요금', { exact: false })).toHaveCount(0)
+    await expect(dialog.getByText('요금 확인 필요')).toHaveCount(0)
   })
 })

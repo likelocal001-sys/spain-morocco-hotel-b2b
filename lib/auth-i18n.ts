@@ -39,6 +39,23 @@ const ko = {
   pendingBody: '계정이 생성되었습니다. 운영팀이 소속 여행사를 지정하면 바로 이용할 수 있습니다.',
   reload: '새로고침',
   signOut: '로그아웃',
+  forgotLink: '비밀번호를 잊으셨나요?',
+  forgotTitle: '비밀번호 재설정',
+  forgotSubtitle: '가입한 이메일을 입력하면 비밀번호 재설정 링크를 보내드립니다.',
+  sendResetLink: '재설정 링크 보내기',
+  resetSentBody:
+    '가입된 이메일이라면 비밀번호 재설정 링크가 발송되었습니다. 메일의 링크를 눌러 새 비밀번호를 정하세요. 메일이 보이지 않으면 스팸함도 확인해주세요.',
+  errReset: '요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.',
+  updateTitle: '새 비밀번호 설정',
+  updateSubtitle: '앞으로 로그인할 때 사용할 새 비밀번호를 입력하세요.',
+  newPassword: '새 비밀번호',
+  saveNewPassword: '비밀번호 변경',
+  errSamePassword: '이전과 다른 비밀번호를 입력해주세요.',
+  errResetExpired: '재설정 링크가 만료되었거나 이미 사용되었습니다. 새 링크를 요청해주세요.',
+  requestNewLink: '새 링크 요청',
+  passwordUpdatedTitle: '비밀번호가 변경되었습니다',
+  passwordUpdatedBody: '다음부터 새 비밀번호로 로그인하세요.',
+  continueToApp: '계속하기',
 }
 
 const es: typeof ko = {
@@ -80,6 +97,23 @@ const es: typeof ko = {
   pendingBody: 'Tu cuenta está creada. Podrás usar el portal en cuanto el equipo te asigne a tu agencia.',
   reload: 'Actualizar',
   signOut: 'Cerrar sesión',
+  forgotLink: '¿Has olvidado tu contraseña?',
+  forgotTitle: 'Restablecer contraseña',
+  forgotSubtitle: 'Introduce el email de tu cuenta y te enviaremos un enlace para crear una nueva contraseña.',
+  sendResetLink: 'Enviar enlace',
+  resetSentBody:
+    'Si el email está registrado, te hemos enviado un enlace para restablecer la contraseña. Ábrelo y elige una nueva. Si no lo ves, revisa la carpeta de spam.',
+  errReset: 'No se pudo completar la solicitud. Inténtalo más tarde.',
+  updateTitle: 'Nueva contraseña',
+  updateSubtitle: 'Elige la contraseña que usarás a partir de ahora.',
+  newPassword: 'Nueva contraseña',
+  saveNewPassword: 'Cambiar contraseña',
+  errSamePassword: 'La nueva contraseña debe ser distinta de la anterior.',
+  errResetExpired: 'El enlace ha caducado o ya se ha usado. Solicita uno nuevo.',
+  requestNewLink: 'Solicitar un enlace nuevo',
+  passwordUpdatedTitle: 'Contraseña cambiada',
+  passwordUpdatedBody: 'A partir de ahora, inicia sesión con tu nueva contraseña.',
+  continueToApp: 'Continuar',
 }
 
 export type AuthDict = typeof ko

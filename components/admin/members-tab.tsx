@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, Trash2 } from 'lucide-react'
+import { KeyRound, Plus, Trash2 } from 'lucide-react'
 import { AgencyBillingReview } from '@/components/agency-billing'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -73,6 +73,8 @@ function MemberChangeLog() {
                   <span className="text-muted-foreground">
                     {row.new_role === 'deleted' ? (
                       <span className="font-medium text-destructive">{t.memberLogDeleted}</span>
+                    ) : row.new_role === 'password_reset' ? (
+                      <span className="font-medium">{t.memberLogPasswordReset}</span>
                     ) : (
                       <>
                     {row.old_agency_id !== row.new_agency_id &&
@@ -136,6 +138,7 @@ export function MembersTab() {
   const { t, members, agencies, agencyName, updateMember, deleteMember, profile } = useApp()
   const [deleting, setDeleting] = useState<{ id: string; email: string; name: string } | null>(null)
   const [deleteText, setDeleteText] = useState('')
+  const [resetting, setResetting] = useState<{ id: string; email: string; name: string } | null>(null)
   const adminCount = members.filter((m) => m.role === 'admin').length
   const sorted = [...members].sort(
     (a, b) => Number(Boolean(a.agencyId) || a.role === 'admin') - Number(Boolean(b.agencyId) || b.role === 'admin'),
@@ -185,7 +188,7 @@ export function MembersTab() {
               <TableHead>{t.membersEmail}</TableHead>
               <TableHead className="w-64">{t.membersAgency}</TableHead>
               <TableHead className="w-44">{t.membersRole}</TableHead>
-              <TableHead className="w-24">
+              <TableHead className="w-56">
                 <span className="sr-only">{t.memberDelete}</span>
               </TableHead>
             </TableRow>
@@ -252,7 +255,17 @@ export function MembersTab() {
                       </SelectContent>
                     </Select>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="whitespace-nowrap text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`${member.email} ${t.memberResetLink}`}
+                      onClick={() => setResetting({ id: member.id, email: member.email, name: member.fullName || member.email })}
+                    >
+                      <KeyRound aria-hidden="true" />
+                      {t.memberResetLink}
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -343,6 +356,34 @@ export function MembersTab() {
             />
           </div>
         </ConfirmAction>
+      )}
+
+      {resetting && (
+        <ConfirmAction
+          title={t.memberResetTitle}
+          description={
+            <>
+              <span className="block font-medium text-foreground">
+                {resetting.name} · {resetting.email}
+              </span>
+              <span className="mt-1 block">{t.memberResetDesc}</span>
+            </>
+          }
+          confirmLabel={t.memberResetConfirm}
+          onCancel={() => setResetting(null)}
+          onConfirm={async () => {
+            const { id, email } = resetting
+            setResetting(null)
+            const res = await fetch('/auth/reset-request', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ memberId: id }),
+            }).catch(() => null)
+            mutate(LOG_KEY)
+            if (res?.ok) toast.success(t.memberResetSent, { description: email })
+            else toast.error(t.memberResetFailed)
+          }}
+        />
       )}
 
       <AgencyBillingReview />

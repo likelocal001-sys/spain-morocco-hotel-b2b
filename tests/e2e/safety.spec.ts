@@ -245,3 +245,42 @@ test.describe('password reset', () => {
     expect(state.member_change_log[0]).toMatchObject({ member_email: 'agency@test.local', changed_by_email: 'ops@test.local', new_role: 'password_reset' })
   })
 })
+
+test.describe('negotiation checklist', () => {
+  test('nothing can be ticked before a hotel is chosen; with a hotel it can', async ({ page, context }) => {
+    const admin = { id: ADMIN_ID, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        assignee: admin,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4 }],
+        negotiation: { 'E2E-2-s1': { steps: [], rates: { twin: 15, single: 3 } } },
+      },
+    })
+    await mock('/__edit', { id: 'E2E-3', patch: { assignee: admin } })
+    await signIn(context, 'admin')
+    await page.goto('/')
+
+    await page.getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByText('먼저 호텔을 선택해야 체크할 수 있습니다').first()).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: /견적 요청 발송/ })).toBeDisabled()
+    await expect(dialog.getByRole('checkbox', { name: /바우처 발송/ })).toBeDisabled()
+    await expect(dialog.getByText('모든 일정에 호텔을 배정한 뒤 체크할 수 있습니다')).toBeVisible()
+    // No rates or estimate before the hotel: numbers typed earlier are not shown as a price.
+    await expect(dialog.getByText('호텔을 선택하면 객실 요금과 예상 금액이 표시됩니다')).toBeVisible()
+    await expect(dialog.getByText(/234/)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    // Same booking shape, but with its hotel: the steps can be ticked.
+    await page.getByRole('button', { name: 'Conflict Group' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '모두 펼치기' }).click()
+    const step = page.getByRole('dialog').getByRole('checkbox', { name: /견적 요청 발송/ })
+    await expect(step).toBeEnabled()
+    await step.click()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation?.['E2E-3-s1']?.steps)
+      .toContain('quoteRequested')
+  })
+})

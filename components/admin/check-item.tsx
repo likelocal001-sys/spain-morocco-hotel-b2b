@@ -31,6 +31,8 @@ export function CheckItem({
   checked,
   record,
   evidenceHint,
+  disabled = false,
+  disabledHint,
   onChange,
 }: {
   label: string
@@ -38,6 +40,9 @@ export function CheckItem({
   checked: boolean
   record?: CheckRecord
   evidenceHint?: string
+  /** Blocks ticking (unticking stays possible so a wrong tick can still be undone). */
+  disabled?: boolean
+  disabledHint?: string
   onChange: (on: boolean, record?: CheckRecord) => void
 }) {
   const { t, lang, profile } = useApp()
@@ -54,7 +59,10 @@ export function CheckItem({
     ...(evidence ? { evidence } : {}),
   })
 
+  const locked = disabled && !checked
+
   function handleToggle(on: boolean) {
+    if (on && disabled) return
     if (!on) {
       if (record?.evidence) setConfirmingUncheck(true)
       else onChange(false)
@@ -93,15 +101,17 @@ export function CheckItem({
     <div
       className={cn(
         'flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs transition-colors',
-        missingEvidence
+        locked
+          ? 'bg-muted/40 opacity-70'
+          : missingEvidence
           ? 'border-destructive/40 bg-destructive/5'
           : checked
             ? 'border-primary/30 bg-secondary'
             : 'hover:bg-muted/60',
       )}
     >
-      <Label className="cursor-pointer text-xs font-normal">
-        <Checkbox checked={checked} disabled={uploading} onCheckedChange={(on) => handleToggle(Boolean(on))} />
+      <Label className={cn('text-xs font-normal', locked ? 'cursor-not-allowed' : 'cursor-pointer')}>
+        <Checkbox checked={checked} disabled={uploading || locked} onCheckedChange={(on) => handleToggle(Boolean(on))} />
         {index != null && <span className="font-mono text-[11px] text-muted-foreground">{index}</span>}
         <span className={cn(checked && !missingEvidence && 'text-muted-foreground line-through')}>{label}</span>
         {needsEvidence && !checked && (
@@ -112,7 +122,9 @@ export function CheckItem({
         )}
       </Label>
 
-      {needsEvidence && !checked && (
+      {locked && disabledHint && <p className="pl-6 text-[11px] font-medium text-warning-foreground">{disabledHint}</p>}
+
+      {needsEvidence && !checked && !locked && (
         <p className="pl-6 text-[11px] text-muted-foreground">
           {uploading ? t.uploading : evidenceHint}
         </p>

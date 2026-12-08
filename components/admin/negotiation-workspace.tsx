@@ -96,6 +96,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   if (!r) return null
 
   const stays = getStays(r)
+  const allHotelsAssigned = stays.every((s) => Boolean(s.hotelId))
   const progress = negotiationProgress(r)
   const blocks = blockProgress(r)
   const openRequests = openRequestCount(r)
@@ -194,6 +195,9 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
 
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">{t.groupChecklist}</h3>
+          {!allHotelsAssigned && (
+            <p className="text-[11px] font-medium text-warning-foreground">{t.assignAllHotelsFirst}</p>
+          )}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {GROUP_CHECKS.map((check) => {
               const checked = r.groupChecks?.includes(check) ?? false
@@ -204,6 +208,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                   checked={checked}
                   record={r.groupCheckLog?.[check]}
                   evidenceHint={EVIDENCE_GROUP_HINTS[check]?.[lang]}
+                  disabled={!allHotelsAssigned}
                   onChange={(on, record) =>
                     save(
                       {
@@ -412,7 +417,7 @@ function StayCard({
       {open && (
       <div id={`${fieldId}-body`} className="flex flex-col gap-3 px-4 pb-4">
       <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
-      <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} />
+      <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} disabled={!hotel} />
 
       <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
         <div className="flex flex-col gap-3">
@@ -486,6 +491,7 @@ function StayCard({
 
           {hotel && <HotelTermsPanel hotel={hotel} stay={stay} rooms={rooms} breakfast={reservation.breakfast} />}
 
+          {hotel ? (
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">{t.ratesByType}</legend>
             <div className="flex items-center justify-between gap-2">
@@ -573,6 +579,9 @@ function StayCard({
               </span>
             </div>
           </fieldset>
+          ) : (
+            <p className="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">{t.ratesAfterHotel}</p>
+          )}
         </div>
 
         <div className="flex flex-col gap-3">
@@ -588,6 +597,8 @@ function StayCard({
                   checked={checked}
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
+                  disabled={!hotel}
+                  disabledHint={i === 0 ? t.selectHotelFirst : undefined}
                   onChange={(on, record) =>
                     onPatch(
                       {

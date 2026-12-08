@@ -15,11 +15,14 @@ export function RequestReplies({
   stay,
   negotiation,
   onPatch,
+  disabled = false,
 }: {
   reservation: Reservation
   stay: Stay
   negotiation: StayNegotiation
   onPatch: (changes: Partial<StayNegotiation>, startsWork?: boolean) => void
+  /** No hotel yet: nobody to have answered, so new replies are blocked (clearing one stays possible). */
+  disabled?: boolean
 }) {
   const { t, lang, profile } = useApp()
   const items = stayRequestItems(r, stay, lang, { note: t.requestNoteItem, general: t.requestGeneralItem })
@@ -60,6 +63,7 @@ export function RequestReplies({
         </span>
       </div>
       <p className="text-[11px] text-muted-foreground text-pretty">{t.requestRepliesHint}</p>
+      {disabled && <p className="text-[11px] font-medium text-warning-foreground">{t.selectHotelFirst}</p>}
       <ul className="flex flex-col gap-2">
         {items.map((item) => {
           const reply = replyFor(r, stay, item)
@@ -81,6 +85,7 @@ export function RequestReplies({
                         type="button"
                         role="radio"
                         aria-checked={selected}
+                        disabled={disabled && !selected}
                         onClick={() =>
                           save(
                             item.key,
@@ -102,7 +107,7 @@ export function RequestReplies({
                             ? status === 'accepted'
                               ? 'border-success bg-success text-white'
                               : 'border-destructive bg-destructive text-white'
-                            : 'hover:bg-muted',
+                            : 'hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent',
                         )}
                       >
                         {label[status]}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { USERS, tokenFor } from './fixtures.mjs'
 import { ADMIN_ID, mock, resetMock, signIn } from './helpers'
 
 test.beforeEach(async () => {
@@ -190,5 +191,57 @@ test.describe('agency company details', () => {
 
     await agencyContext.close()
     await opsContext.close()
+  })
+})
+
+test.describe('password reset', () => {
+  test('a member who forgot the password asks for a link from the login screen', async ({ page }) => {
+    await page.goto('/auth/login')
+    await page.waitForLoadState('networkidle')
+    await page.getByRole('link', { name: '¿Has olvidado tu contraseña?' }).click()
+    await expect(page.getByRole('heading', { name: 'Restablecer contraseña' })).toBeVisible()
+    await page.getByLabel('Email').fill('agency@test.local')
+    await page.getByRole('button', { name: 'Enviar enlace' }).click()
+    await expect(page.getByText(/te hemos enviado un enlace para restablecer/)).toBeVisible()
+    const state = await mock('/__state')
+    expect(state.recoveries).toHaveLength(1)
+    expect(state.recoveries[0].email).toBe('agency@test.local')
+    expect(state.recoveries[0].redirectTo).toMatch(/\/auth\/update-password$/)
+  })
+
+  test('the emailed link lets the member choose a new password; an old link is refused', async ({ page }) => {
+    const token = tokenFor(USERS.agency)
+    await page.goto(`/auth/update-password#access_token=${token}&refresh_token=e2e-refresh&expires_in=3600&token_type=bearer&type=recovery`)
+    // The form appears once the link's session is in place; the tokens are then gone from the address bar.
+    await expect(page.getByLabel('Nueva contraseña')).toBeVisible()
+    expect(page.url()).not.toContain('access_token')
+    await page.getByLabel('Nueva contraseña').fill('secret-123')
+    await page.getByLabel('Repetir contraseña').fill('secret-124')
+    await page.getByRole('button', { name: 'Cambiar contraseña' }).click()
+    await expect(page.getByText('Las contraseñas no coinciden.')).toBeVisible()
+    await page.getByLabel('Repetir contraseña').fill('secret-123')
+    await page.getByRole('button', { name: 'Cambiar contraseña' }).click()
+    await expect(page.getByRole('heading', { name: 'Contraseña cambiada' })).toBeVisible()
+    const state = await mock('/__state')
+    expect(state.passwordChanges).toEqual([{ id: USERS.agency.id, password: 'secret-123' }])
+
+    await page.goto('about:blank')
+    await page.goto('/auth/update-password#error=access_denied&error_code=otp_expired')
+    await expect(page.getByText('El enlace ha caducado o ya se ha usado. Solicita uno nuevo.')).toBeVisible()
+  })
+
+  test('an admin sends a reset link from the members tab, and it is logged', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: /회원 관리/ }).click()
+    await page.getByRole('button', { name: 'agency@test.local 비밀번호 재설정' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('관리자는 비밀번호를 보거나 정할 수 없으며')
+    await dialog.getByRole('button', { name: '링크 보내기' }).click()
+    await expect(page.getByText('재설정 링크를 보냈습니다')).toBeVisible()
+    await expect(page.getByText('비밀번호 재설정 링크 발송')).toBeVisible()
+    const state = await mock('/__state')
+    expect(state.recoveries.map((r: { email: string }) => r.email)).toEqual(['agency@test.local'])
+    expect(state.member_change_log[0]).toMatchObject({ member_email: 'agency@test.local', changed_by_email: 'ops@test.local', new_role: 'password_reset' })
   })
 })

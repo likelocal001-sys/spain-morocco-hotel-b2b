@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AuthCard } from '@/components/auth/auth-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,6 +19,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+
+  // A reset link that fell back to the site root lands here (the proxy keeps the #fragment): finish it.
+  useEffect(() => {
+    if (/[#&]type=recovery/.test(window.location.hash)) router.replace(`/auth/update-password${window.location.hash}`)
+  }, [router])
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -57,7 +62,15 @@ export default function LoginPage() {
           />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="password">{t.password}</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="password">{t.password}</Label>
+            <Link
+              href="/auth/forgot-password"
+              className="text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {t.forgotLink}
+            </Link>
+          </div>
           <Input
             id="password"
             type="password"

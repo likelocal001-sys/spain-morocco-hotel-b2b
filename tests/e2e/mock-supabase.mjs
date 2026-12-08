@@ -72,6 +72,9 @@ function initialState() {
       { id: 2, user_id: USERS.agency.id, reservation_id: 'E2E-1', kind: 'assigned', detail: { group: 'Proof Group' }, created_at: '2026-12-01T00:00:00Z', read_at: '2026-12-01T01:00:00Z' },
       { id: 3, user_id: USERS.admin.id, reservation_id: 'E2E-2', kind: 'new_reservation', detail: { group: 'Claim Group' }, created_at: new Date().toISOString(), read_at: null },
     ],
+    member_change_log: [],
+    recoveries: [],
+    passwordChanges: [],
     failNextPatch: null,
     calls: [],
   }
@@ -166,8 +169,20 @@ async function handle(req, res) {
   }
 
   // --- auth ---
-  if (path === '/auth/v1/user') return user ? send(res, 200, { id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-11-01T00:00:00Z' }) : send(res, 401, { message: 'invalid token' })
+  if (path === '/auth/v1/user' && req.method === 'GET') return user ? send(res, 200, { id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-11-01T00:00:00Z' }) : send(res, 401, { message: 'invalid token' })
   if (path.startsWith('/auth/v1/logout')) return send(res, 204)
+  if (path === '/auth/v1/recover' && req.method === 'POST') {
+    const { email } = await readBody(req)
+    state.recoveries.push({ email, redirectTo: url.searchParams.get('redirect_to') })
+    return send(res, 200, {})
+  }
+  if (path === '/auth/v1/user' && req.method === 'PUT') {
+    if (!user) return send(res, 401, { message: 'invalid token' })
+    const { password } = await readBody(req)
+    if (!password || password.length < 6) return send(res, 422, { code: 'weak_password', message: 'weak password' })
+    state.passwordChanges.push({ id: user.id, password })
+    return send(res, 200, { id: user.id, email: user.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {} })
+  }
 
   // --- storage ---
   const sign = path.match(/^\/storage\/v1\/object\/sign\/attachments\/(.+)$/)
@@ -199,6 +214,21 @@ async function handle(req, res) {
       row.data = { ...row.data, proofAcks: { ...(row.data.proofAcks ?? {}), [args.p_stay]: ack } }
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    if (rpc[1] === 'log_password_reset') {
+      const target = state.profiles.find((p) => p.id === args.p_id)
+      if (user.role !== 'admin' || !target) return send(res, 400, { message: 'manager only', code: 'P0001' })
+      state.member_change_log.unshift({
+        id: state.member_change_log.length + 1,
+        member_email: target.email,
+        changed_by_email: user.email,
+        old_agency_id: target.agency_id,
+        new_agency_id: target.agency_id,
+        old_role: target.role,
+        new_role: 'password_reset',
+        changed_at: new Date().toISOString(),
+      })
+      return send(res, 200, target.email)
     }
     if (rpc[1] === 'submit_agency_billing') {
       const agency = state.agencies.find((x) => x.id === user.agency_id)

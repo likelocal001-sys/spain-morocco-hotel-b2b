@@ -131,7 +131,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
     if (!r) return
     const next = stays.map((s) => (s.id === stayId ? { ...s, hotelId } : s))
     const current = r.negotiation?.[stayId] ?? { steps: [] }
-    const hasRates = current.rate != null || Object.values(current.rates ?? {}).some((v) => v != null)
+    // Prices that look like room counts (typed into the wrong box) do not stop the hotel's prices filling in.
+    const hasRates = [current.rate, ...Object.values(current.rates ?? {})].some((v) => v != null && v >= MIN_PLAUSIBLE_RATE)
     const hotelRates = hotelById(hotelId)?.rates
     const negotiation =
       !hasRates && hotelRates && Object.keys(hotelRates).length
@@ -357,6 +358,7 @@ function StayCard({
     const rate = rateFor(type)
     return rate != null && rate > 0 && rate < MIN_PLAUSIBLE_RATE
   }
+  const anySuspicious = ROOM_TYPES.some(({ key }) => rooms[key] > 0 && suspiciousRate(key))
   const fieldId = `neg-${stay.id}`
   const secured = negotiation.steps.includes('optionHeld')
   const [confirmingOverwrite, setConfirmingOverwrite] = useState(false)
@@ -589,7 +591,9 @@ function StayCard({
             <div className="flex items-center justify-between rounded-md bg-muted/50 px-2.5 py-1.5 text-xs">
               <span className="font-medium">{t.estimate}</span>
               <span className="font-mono tabular-nums">
-                {estimate ? (
+                {anySuspicious ? (
+                  <span className="font-sans font-semibold text-destructive">{t.estimateNeedsRates}</span>
+                ) : estimate ? (
                   <>
                     <span className="text-muted-foreground">
                       {formatEUR(perNight, lang)} × {nights}

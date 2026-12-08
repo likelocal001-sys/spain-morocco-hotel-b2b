@@ -327,4 +327,36 @@ test.describe('negotiation checklist', () => {
     await page.getByRole('option', { name: /Hotel Prueba/ }).click()
     await expect.poll(async () => (await ratesOf()).twin).toBe(100)
   })
+
+  test('each special request is ticked as asked of the hotel before its answer; group check waits for all', async ({ page, context }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        assignee: { id: ADMIN_ID, name: 'Ops Uno' },
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', requestTags: ['lateCheckout'] }],
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Conflict Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+
+    const accept = dialog.getByRole('radio', { name: '수락' })
+    await expect(accept).toBeDisabled()
+    await expect(dialog.getByRole('checkbox', { name: /특별 요청 호텔 전달/ })).toBeDisabled()
+    await expect(dialog.getByText('호텔에 요청하지 않은 특별 요청이 있습니다')).toBeVisible()
+
+    await dialog.getByRole('checkbox', { name: '레이트 체크아웃 · 호텔에 요청함' }).click()
+    await expect(accept).toBeEnabled()
+    await expect(dialog.getByRole('checkbox', { name: /특별 요청 호텔 전달/ })).toBeEnabled()
+    await accept.click()
+    await expect
+      .poll(async () => {
+        const n = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation['E2E-3-s1']
+        return [n.requestSent?.lateCheckout?.sig, n.requestReplies?.lateCheckout?.status]
+      })
+      .toEqual(['h-e2e|lateCheckout', 'accepted'])
+  })
 })
+

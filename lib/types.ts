@@ -93,6 +93,8 @@ export interface StayNegotiation {
   clientProof?: ClientProof
   /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
   requestReplies?: Record<string, RequestReply>
+  /** Request key → staff ticked that this request was asked of the hotel (sig: request + hotel at the time). */
+  requestSent?: Record<string, CheckRecord & { sig: string }>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
   note?: string

@@ -366,6 +366,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
         pending_change: t.cbPendingChange,
         open_room_change: t.cbOpenRoomChange,
         open_cancel_request: t.cbOpenCancel,
+        open_request: t.cbOpenRequest,
       }
       const reasons = [
         ...new Set(

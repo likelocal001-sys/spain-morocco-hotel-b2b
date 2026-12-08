@@ -25,6 +25,7 @@ import {
 import { openConditions } from '@/lib/conditions'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
+import { openRequestCount } from '@/lib/request-replies'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 import { HandleGuard } from './assignee'
@@ -268,6 +269,7 @@ function ReviewStep({
   const needsAck = checks.some((c) => c.kind !== 'match') || hotelChanged.some(Boolean)
   const estimatedTotal = round2(checks.reduce((sum, c) => sum + (c.kind === 'none' ? 0 : c.estimate), 0))
   const proofs = proofSummary(reservation)
+  const openRequests = openRequestCount(reservation)
   const incomplete = [
     ...new Set(
       drafts
@@ -348,6 +350,14 @@ function ReviewStep({
           </span>
         </p>
       )}
+      {openRequests > 0 && (
+        <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span>
+            {t.requestsOpenHint} ({t.requestsOpen} {openRequests})
+          </span>
+        </p>
+      )}
       {incomplete.length > 0 && (
         <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -360,7 +370,7 @@ function ReviewStep({
         <Button type="button" variant="outline" onClick={onBack}>
           {t.backToEdit}
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0 || !proofs.allOk}>
+        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0 || !proofs.allOk || openRequests > 0}>
           {t.confirmFinal}
         </Button>
       </div>

@@ -30,6 +30,17 @@ export function replyFor(r: Reservation, stay: Stay, item: RequestItem): Request
   return reply && reply.sig === item.sig ? reply : undefined
 }
 
+/** Staff ticked that this request, as it now stands, was asked of this stay's hotel. */
+export function sentFor(r: Reservation, stay: Stay, item: RequestItem) {
+  const sent = r.negotiation?.[stay.id]?.requestSent?.[item.key]
+  return sent && sent.sig === item.sig ? sent : undefined
+}
+
+/** Asked of the hotel and answered by it. */
+export function requestDone(r: Reservation, stay: Stay, item: RequestItem) {
+  return Boolean(sentFor(r, stay, item)) && isAnswered(replyFor(r, stay, item))
+}
+
 /** Accepted, or declined / offered otherwise with the hotel's answer written down. */
 export function isAnswered(reply?: RequestReply) {
   return Boolean(reply && (reply.status === 'accepted' || reply.note?.trim()))
@@ -37,10 +48,18 @@ export function isAnswered(reply?: RequestReply) {
 
 const NO_LABELS = { note: '', general: '' }
 
-/** Requests across the booking still waiting for the hotel's answer. */
+/** Requests across the booking not yet asked of the hotel or not yet answered. */
 export function openRequestCount(r: Reservation) {
   return getStays(r).reduce(
-    (sum, stay) => sum + stayRequestItems(r, stay, 'ko', NO_LABELS).filter((item) => !isAnswered(replyFor(r, stay, item))).length,
+    (sum, stay) => sum + stayRequestItems(r, stay, 'ko', NO_LABELS).filter((item) => !requestDone(r, stay, item)).length,
+    0,
+  )
+}
+
+/** Requests across the booking that nobody has marked as asked of the hotel yet. */
+export function unsentRequestCount(r: Reservation) {
+  return getStays(r).reduce(
+    (sum, stay) => sum + stayRequestItems(r, stay, 'ko', NO_LABELS).filter((item) => !sentFor(r, stay, item)).length,
     0,
   )
 }

@@ -74,6 +74,14 @@ interface AppContextValue {
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
   /** Agency: answer a shared hotel confirmation email ('issue' needs a note). */
   ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
+  answerRequest: (
+    reservationId: string,
+    stayId: string,
+    key: string,
+    forSig: string,
+    status: 'ok' | 'retry',
+    note?: string,
+  ) => Promise<boolean>
   /** Agency: send its billing details for operations to check. */
   submitAgencyBilling: (fields: AgencyBillingFields) => Promise<boolean>
   /** Operations: accept the agency's details or send them back with a reason. */
@@ -482,6 +490,30 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [mutateReservations, failed],
   )
 
+  const answerRequest = useCallback(
+    async (reservationId: string, stayId: string, key: string, forSig: string, status: 'ok' | 'retry', note?: string) => {
+      const { data, error } = await supabase().rpc('answer_request', {
+        p_reservation: reservationId,
+        p_stay: stayId,
+        p_key: key,
+        p_for_sig: forSig,
+        p_status: status,
+        p_note: note ?? null,
+      })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      const saved = data as Reservation
+      const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
+      return true
+    },
+    [mutateReservations, failed],
+  )
+
   const updateReservation = useCallback(
     (id: string, patch: Partial<Reservation>) => {
       persistReservation(id, (current) => ({ ...current, ...patch }))
@@ -810,6 +842,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
       notifications,
@@ -848,6 +881,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
       notifications,

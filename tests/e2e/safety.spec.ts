@@ -360,3 +360,49 @@ test.describe('negotiation checklist', () => {
   })
 })
 
+test.describe('special request refused by the hotel', () => {
+  test('the agency asks for another alternative; operations get a new round to ask the hotel', async ({ browser }) => {
+    const answered = { at: '2026-12-08T10:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        assignee: { id: ADMIN_ID, name: 'Ops Uno' },
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', requestTags: ['lateCheckout'] }],
+        negotiation: {
+          'E2E-2-s1': {
+            steps: [],
+            requestSent: { lateCheckout: { sig: 'h-e2e|lateCheckout', ...answered } },
+            requestReplies: { lateCheckout: { sig: 'h-e2e|lateCheckout', status: 'declined', note: 'Hotel lleno ese día', ...answered } },
+          },
+        },
+      },
+    })
+
+    const agencyContext = await browser.newContext()
+    await signIn(agencyContext, 'agency')
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    await expect(agency.getByText('Hotel lleno ese día', { exact: false })).toBeVisible()
+    await agency.getByRole('button', { name: '다른 대안 요청' }).click()
+    await agency.getByPlaceholder('호텔에 대신 요청할 내용').fill('14시까지 짐 보관')
+    await agency.getByRole('button', { name: '보내기' }).click()
+    await expect(agency.getByText('다른 대안 요청함 · 호텔 답변 대기')).toBeVisible()
+    const state = await mock('/__state')
+    const followUps = state.reservations.find((r: { id: string }) => r.id === 'E2E-2').data.requestFollowUps['E2E-2-s1'].lateCheckout
+    expect(followUps).toHaveLength(1)
+    expect(followUps[0]).toMatchObject({ status: 'retry', note: '14시까지 짐 보관', forSig: 'h-e2e|lateCheckout' })
+    await agencyContext.close()
+
+    // Operations: the request is on a new round, so ① has to be ticked again and the agency's ask is shown.
+    const opsContext = await browser.newContext()
+    await signIn(opsContext, 'admin')
+    const ops = await opsContext.newPage()
+    await ops.goto('/')
+    await ops.getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = ops.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByText('여행사 추가 요청: 14시까지 짐 보관')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: '레이트 체크아웃 · 호텔에 요청함' })).not.toBeChecked()
+    await opsContext.close()
+  })
+})

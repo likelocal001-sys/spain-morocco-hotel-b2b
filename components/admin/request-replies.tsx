@@ -3,7 +3,7 @@
 import { CheckCircle2, MessageSquareReply } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { replyFor, requestDone, sentFor, stayRequestItems } from '@/lib/request-replies'
+import { agencyOkFor, needsAgency, replyFor, requestDone, sentFor, stayRequestItems } from '@/lib/request-replies'
 import { useApp } from '@/lib/store'
 import type { RequestReply, Reservation, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -90,7 +90,22 @@ export function RequestReplies({
                   {done && <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />}
                   {item.label}
                 </span>
+                {needsAgency(r, stay, item) && (
+                  <span className="rounded-sm bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning-foreground">
+                    ③ {t.reqWaitingAgency}
+                  </span>
+                )}
+                {agencyOkFor(r, stay, item) && (
+                  <span className="rounded-sm bg-success/15 px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                    ③ {t.reqAgencyOkStaff}
+                  </span>
+                )}
               </div>
+              {item.retryNote && (
+                <p className="rounded-sm bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary break-words">
+                  {t.reqRetryLabel}: {item.retryNote}
+                </p>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className={cn('flex items-center gap-1.5 text-[11px]', canSend ? 'cursor-pointer' : 'cursor-not-allowed opacity-60')}>
                   <Checkbox

@@ -66,6 +66,21 @@ export interface RequestReply {
   byName: string
 }
 
+/**
+ * The agency's answer to a request the hotel declined or met with an alternative, stamped by the server
+ * (answer_request): go ahead as the hotel answered, or ask the hotel for something else.
+ */
+export interface RequestFollowUp {
+  status: 'ok' | 'retry'
+  /** What to ask the hotel instead (required for 'retry'). */
+  note?: string
+  /** The request's fingerprint the hotel answered; a 'retry' turns it into a new request. */
+  forSig: string
+  at: string
+  byId: string
+  byName: string
+}
+
 /** The hotel's confirmation email as operations show it to the agency. */
 export interface ClientProof {
   /** Share the internal block-confirmation capture as it is. */
@@ -260,6 +275,8 @@ export interface Reservation {
   /** Stay id → the agency's latest answer to the shared hotel confirmation (written by the server only). */
   proofAcks?: Record<string, ProofAck>
   proofAckLog?: (ProofAck & { stayId: string })[]
+  /** Stay id → request key → the agency's answers, oldest first (server-stamped). */
+  requestFollowUps?: Record<string, Record<string, RequestFollowUp[]>>
   /** Row version from the database (concurrent-edit check); never stored inside the data. */
   rowVersion?: number
 }

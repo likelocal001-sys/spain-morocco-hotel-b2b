@@ -227,6 +227,27 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'answer_request') {
+      // Same rules as public.answer_request: the agency answers the hotel's refusal of the current round.
+      const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
+      if (!row || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const stay = (row.data.stays ?? []).find((s) => s.id === args.p_stay)
+      const list = row.data.requestFollowUps?.[args.p_stay]?.[args.p_key] ?? []
+      const base =
+        args.p_key === 'note' ? stay?.requestNote?.trim() : args.p_key === 'general' ? row.data.requests?.trim() : stay?.requestTags?.includes(args.p_key) ? args.p_key : undefined
+      let sig = base ? `${stay.hotelId ?? ''}|${base}` : undefined
+      for (const f of list) if (f.forSig === sig && f.status === 'retry') sig = `${sig}|retry:${f.at}`
+      const reply = row.data.negotiation?.[args.p_stay]?.requestReplies?.[args.p_key]
+      if (!sig || sig !== args.p_for_sig || reply?.sig !== sig || reply.status === 'accepted' || list.some((f) => f.forSig === sig))
+        return send(res, 400, { message: 'nothing to answer for this request', code: 'P0001' })
+      if (args.p_status === 'retry' && !args.p_note?.trim()) return send(res, 400, { message: 'note required', code: 'P0001' })
+      const entry = { status: args.p_status, note: args.p_note ?? undefined, forSig: sig, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+      const followUps = { ...(row.data.requestFollowUps ?? {}) }
+      followUps[args.p_stay] = { ...(followUps[args.p_stay] ?? {}), [args.p_key]: [...list, entry] }
+      row.data = { ...row.data, requestFollowUps: followUps }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
     if (rpc[1] === 'log_password_reset') {
       const target = state.profiles.find((p) => p.id === args.p_id)
       if (user.role !== 'admin' || !target) return send(res, 400, { message: 'manager only', code: 'P0001' })

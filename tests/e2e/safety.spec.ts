@@ -301,4 +301,30 @@ test.describe('negotiation checklist', () => {
     await expect(dialog.getByText('객실 수가 아니라 1실 1박 요금', { exact: false })).toHaveCount(0)
     await expect(dialog.getByText('요금 확인 필요')).toHaveCount(0)
   })
+
+  test('changing the hotel brings that hotel\'s prices; negotiated prices are kept', async ({ page, context }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: { assignee: { id: ADMIN_ID, name: 'Ops Uno' }, negotiation: { 'E2E-3-s1': { steps: [], rates: { twin: 15, single: 3 } } } },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Conflict Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    const ratesOf = async () =>
+      (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation['E2E-3-s1'].rates
+
+    await dialog.getByLabel('협상 호텔').click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await expect.poll(ratesOf).toEqual({ single: 90, twin: 110, triple: 130 })
+    await expect(dialog.getByLabel(/Twin/)).toHaveValue('110')
+
+    // A negotiated price stays when the hotel changes.
+    await dialog.getByLabel(/Twin/).fill('100')
+    await expect.poll(async () => (await ratesOf()).twin).toBe(100)
+    await dialog.getByLabel('협상 호텔').click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await expect.poll(async () => (await ratesOf()).twin).toBe(100)
+  })
 })

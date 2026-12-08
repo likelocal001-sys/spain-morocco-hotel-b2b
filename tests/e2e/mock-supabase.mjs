@@ -21,6 +21,15 @@ const hotel = {
   notes: '',
 }
 
+// A second complete Madrid hotel with its own prices, to switch to.
+const hotel2 = {
+  ...hotel,
+  id: 'h-e2e-2',
+  nameEs: 'Hotel Segundo',
+  stars: 5,
+  rates: { single: 90, twin: 110, triple: 130 },
+}
+
 function reservation(id, extra = {}) {
   return {
     id,
@@ -57,7 +66,10 @@ function initialState() {
   return {
     profiles: Object.values(USERS).map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
     agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test', billing: null, billing_pending: null, billing_log: [] }],
-    hotels: [{ id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' }],
+    hotels: [
+      { id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' },
+      { id: hotel2.id, data: hotel2, version: 0, updated_at: '2026-11-01T00:00:00Z' },
+    ],
     reservations: rows.map((data) => ({
       id: data.id,
       agency_id: data.agencyId,

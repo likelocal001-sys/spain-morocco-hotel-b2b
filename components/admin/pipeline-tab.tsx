@@ -41,6 +41,7 @@ import { AssigneeControl } from './assignee'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { ProofStatusChip } from '@/components/client-proof'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
+import { MonthFilter, departureMonth } from '@/components/month-filter'
 import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
@@ -68,6 +69,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const [onlyRevision, setOnlyRevision] = useState(false)
   const [onlyRoom, setOnlyRoom] = useState(false)
   const [onlyMine, setOnlyMine] = useState(false)
+  const [month, setMonth] = useState('all')
   const [onlyUnassigned, setOnlyUnassigned] = useState(false)
   const [roomChangeId, setRoomChangeId] = useState<string | null>(null)
   const [paxOpen, setPaxOpen] = useState(false)
@@ -77,6 +79,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   useEffect(() => {
     if (!focus) return
     setStatus('all')
+    setMonth('all')
     setQuery('')
     setOnlyOpenConds(false)
     setOnlyCancelReq(focus.kind === 'cancel')
@@ -105,6 +108,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const unassignedCount = byAgency.filter(needsAssignee).length
 
   const rows = byAgency
+    .filter((r) => month === 'all' || departureMonth(r) === month)
     .filter((r) => status === 'all' || r.status === status)
     .filter((r) => !onlyOpenConds || hasOpenConds(r))
     .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
@@ -167,6 +171,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             ))}
           </SelectContent>
         </Select>
+        <MonthFilter reservations={byAgency} value={month} onChange={setMonth} />
         <StatusFilter value={status} onChange={setStatus} counts={counts} />
         <button
           type="button"

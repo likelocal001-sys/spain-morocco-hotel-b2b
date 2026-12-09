@@ -19,6 +19,7 @@ import { NewBookingDialog } from './new-booking-dialog'
 import { ExcelImportDialog } from './excel-import-dialog'
 import { ClientCancelDialog } from './client-cancel-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
+import { MonthFilter, departureMonth } from '@/components/month-filter'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
@@ -33,11 +34,13 @@ export function ClientPortal() {
   const [doc, setDoc] = useState<{ reservation: Reservation; kind: DocumentKind } | null>(null)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<ReservationStatus | 'all'>('all')
+  const [month, setMonth] = useState('all')
 
   const mine = useMemo(() => reservations.filter((r) => r.agencyId === currentAgencyId), [reservations, currentAgencyId])
   const urgent = mine.filter((r) => ['warn', 'critical', 'expired'].includes(getDeadline(r).level))
 
   const filtered = mine
+    .filter((r) => month === 'all' || departureMonth(r) === month)
     .filter((r) => status === 'all' || r.status === status)
     .filter((r) => {
       const q = query.trim().toLowerCase()
@@ -148,6 +151,7 @@ export function ClientPortal() {
             onChange={(e) => setQuery(e.target.value)}
             className="sm:max-w-xs"
           />
+          <MonthFilter reservations={mine} value={month} onChange={setMonth} />
           <StatusFilter value={status} onChange={setStatus} />
         </div>
         <ClientReservationsTable

@@ -20,6 +20,7 @@ import { hasLocation, mapsLinkFor } from '@/lib/maps'
 import { conditionStatus, describeCondition, openConditions } from '@/lib/conditions'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
+import { hotelMealLines } from '@/lib/hotel-terms'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/brand-logo'
 import type { Dict } from '@/lib/i18n'
@@ -177,8 +178,7 @@ function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById:
     )
     if (hotel?.address) lines.push(`   ${t.addressShort}: ${hotel.address}`)
     if (hotel?.phone) lines.push(`   ${t.phoneShort}: ${hotel.phone}`)
-    if (hotel?.checkInTime || hotel?.checkOutTime)
-      lines.push(`   ${t.checkInTime} ${hotel.checkInTime ?? '—'} / ${t.checkOutTime} ${hotel.checkOutTime ?? '—'}`)
+    if (hotel) for (const meal of hotelMealLines(hotel, t, lang)) lines.push(`   ${meal}`)
     if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
     const rooms = stayRoomSummary(reservation, stay, t, lang)
     if (rooms.lines.length) lines.push(`   ${t.roomRates}: ${rooms.lines.join(', ')}`)
@@ -267,7 +267,7 @@ export function DocumentDialog({
                           {nightsBetween(stay.checkIn, stay.checkOut)}
                           {t.nightsUnit})
                         </span>
-                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone || hotel.checkInTime || hotel.checkOutTime) && (
+                        {kind === 'voucher' && hotel && (hotel.address || hotel.phone || hotelMealLines(hotel, t, lang).length > 0) && (
                           <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
                             {hotel.address && (
                               <span className="block">
@@ -294,11 +294,11 @@ export function DocumentDialog({
                                 </a>
                               </span>
                             )}
-                            {(hotel.checkInTime || hotel.checkOutTime) && (
-                              <span className="block font-mono text-foreground">
-                                {t.checkInTime} {hotel.checkInTime ?? '—'} / {t.checkOutTime} {hotel.checkOutTime ?? '—'}
+                            {hotelMealLines(hotel, t, lang).map((meal) => (
+                              <span key={meal} className="block text-foreground">
+                                {meal}
                               </span>
-                            )}
+                            ))}
                           </span>
                         )}
                         {kind === 'voucher' &&

@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { HotelInfoDialog } from '@/components/hotel-info-dialog'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
@@ -15,7 +17,7 @@ import {
 } from '@/lib/format'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { Reservation, ReservationStatus } from '@/lib/types'
+import type { Hotel, Reservation, ReservationStatus } from '@/lib/types'
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
   pending: 'border-border text-muted-foreground',
@@ -126,8 +128,10 @@ export function HotelCell({
 }) {
   const { t, lang, hotelById } = useApp()
   const stays = getStays(reservation)
+  const [info, setInfo] = useState<Hotel | null>(null)
   return (
     <ul className="flex min-w-0 flex-col gap-0.5">
+      {info && <HotelInfoDialog hotel={info} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
       {stays.map((stay, index) => {
         const hotel = hotelById(stay.hotelId)
         const nextHotel = hotelById(stays[index + 1]?.hotelId)
@@ -139,9 +143,18 @@ export function HotelCell({
                 {nightsBetween(stay.checkIn, stay.checkOut)}
                 {t.nightsUnit}
               </span>
-              <span className="max-w-[160px] truncate text-[11px] text-muted-foreground">
-                {hotel ? hotel.nameEs : `${t.unassigned} · ${stay.stars}★`}
-              </span>
+              {hotel ? (
+                <button
+                  type="button"
+                  onClick={() => setInfo(hotel)}
+                  title={t.hotelInfoOpen}
+                  className="max-w-[160px] truncate text-left text-[11px] text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
+                >
+                  {hotel.nameEs}
+                </button>
+              ) : (
+                <span className="max-w-[160px] truncate text-[11px] text-muted-foreground">{`${t.unassigned} · ${stay.stars}★`}</span>
+              )}
               <HotelMapButton hotel={hotel} compact className="self-center" />
             </div>
             {showRequests && <RequestTagChips tags={stay.requestTags ?? []} note={stay.requestNote} compact />}

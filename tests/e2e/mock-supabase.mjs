@@ -70,6 +70,10 @@ function initialState() {
       { id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' },
       { id: hotel2.id, data: hotel2, version: 0, updated_at: '2026-11-01T00:00:00Z' },
     ],
+    // Another agency's thread on the test hotel: the test agency must never see it.
+    hotel_comments: [
+      { id: 1, hotel_id: 'h-e2e', agency_id: 'ag-2', author_id: 'x', author_name: 'Other', from_ops: false, body: 'OTHER AGENCY SECRET', created_at: '2026-12-01T00:00:00Z' },
+    ],
     reservations: rows.map((data) => ({
       id: data.id,
       agency_id: data.agencyId,
@@ -135,6 +139,7 @@ function visible(table, user) {
   if (user.role !== 'client') return rows
   if (table === 'reservations') return rows.filter((r) => r.agency_id === user.agency_id)
   if (table === 'profiles') return rows.filter((p) => p.id === user.id)
+  if (table === 'hotel_comments') return rows.filter((c) => c.agency_id === user.agency_id)
   return rows
 }
 
@@ -331,9 +336,27 @@ async function handle(req, res) {
   if (req.method === 'POST') {
     const body = await readBody(req)
     const items = Array.isArray(body) ? body : [body]
-    const added = items.map((item) => ({ version: 0, ...item }))
+    const added =
+      table === 'hotel_comments'
+        ? items.map((item) => ({
+            ...item,
+            // Stamped by the server, like the database trigger.
+            id: Date.now() + Math.random(),
+            author_id: user.id,
+            author_name: user.full_name,
+            from_ops: user.role !== 'client',
+            agency_id: user.role === 'client' ? user.agency_id : item.agency_id,
+            created_at: new Date().toISOString(),
+          }))
+        : items.map((item) => ({ version: 0, ...item }))
     state[table].push(...added)
     return send(res, 201, added)
+  }
+
+  if (req.method === 'DELETE') {
+    const gone = new Set(visible(table, user).filter((r) => matches(r, filters)))
+    state[table] = state[table].filter((r) => !gone.has(r))
+    return send(res, 204)
   }
 
   return send(res, 405, { message: 'method not mocked' })

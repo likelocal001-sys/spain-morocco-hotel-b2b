@@ -1,5 +1,23 @@
 import { daysUntil, nightsBetween, totalRooms } from './format'
-import type { BusAccess, Hotel, HotelBank, RoomCounts } from './types'
+import type { Dict } from './i18n'
+import { formatEUR } from './format'
+import type { BusAccess, Hotel, HotelBank, Lang, RoomCounts } from './types'
+
+const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
+
+/** "조식 07:00–10:00", "석식 19:30–22:00 · 뷔페 · 1인 €25": one line per meal with any information. */
+export function hotelMealLines(hotel: Hotel, t: Dict, lang: Lang) {
+  const lines: string[] = []
+  const breakfast = span(hotel.breakfastFrom, hotel.breakfastTo)
+  if (breakfast) lines.push(`${t.mealBreakfast} ${breakfast}`)
+  const dinner = [
+    span(hotel.dinnerFrom, hotel.dinnerTo),
+    hotel.dinnerMenu ? t[`dinnerMenu_${hotel.dinnerMenu}`] : '',
+    hotel.dinnerPrice ? `${t.perPersonShort} ${formatEUR(hotel.dinnerPrice, lang)}` : '',
+  ].filter(Boolean)
+  if (dinner.length) lines.push(`${t.mealDinner} ${dinner.join(' · ')}`)
+  return lines
+}
 
 /** IBAN length per country for the countries this business pays into (others only get the mod-97 check). */
 const IBAN_LENGTH: Record<string, number> = { ES: 24, PT: 25, FR: 27, IT: 27, DE: 22, MA: 28, GB: 22, AD: 24, NL: 18, BE: 16 }

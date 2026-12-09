@@ -5,6 +5,7 @@ import { agencyCancelMode } from './client-cancel-dialog'
 import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
 import { RequestOutcomeList } from '@/components/request-outcomes'
+import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { ProofChip, ProofReviewDialog } from '@/components/client-proof'
 import { useState } from 'react'
 import type { DocumentKind } from '@/components/document-dialog'
@@ -71,6 +72,7 @@ export function ClientReservationsTable({
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
               <TableCell className="max-w-[240px] text-sm font-medium whitespace-normal">
                 {r.groupName}
+                <SpecialRequestsSummary reservation={r} />
                 {hasOpenRoomChange(r) && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/25 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
                     {t.roomChangePendingAgency} {formatRooms(r.roomChange!.from)} → {formatRooms(r.roomChange!.to)}

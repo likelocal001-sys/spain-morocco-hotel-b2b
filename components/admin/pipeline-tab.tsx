@@ -45,6 +45,7 @@ import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
+import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
@@ -313,6 +314,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     >
                     {r.groupName}
                   </button>
+                  <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
                   <UrgentChangeChip reservation={r} className="mt-1" />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />

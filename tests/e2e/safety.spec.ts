@@ -406,3 +406,30 @@ test.describe('special request refused by the hotel', () => {
     await opsContext.close()
   })
 })
+
+test.describe('special requests on the lists', () => {
+  test('agency and operations see the special requests in red on the booking row', async ({ browser }) => {
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        specialConditions: [{ id: 'c1', kind: 'fiveStar', nights: 1, cities: [] }],
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, requestTags: ['lateCheckout'] }],
+        requests: 'http://ybt.gl/vru04a8l',
+      },
+    })
+    for (const who of ['agency', 'admin'] as const) {
+      const context = await browser.newContext({ deviceScaleFactor: 1 })
+      await signIn(context, who)
+      const page = await context.newPage()
+      await page.goto('/')
+      const box = page.getByRole('note', { name: '특별 요청 · 꼭 확인' })
+      await expect(box).toBeVisible()
+      await expect(box).toContainText('특별 요청 · 꼭 확인 3')
+      await expect(box).toContainText('5성 호텔')
+      await expect(box).toContainText('레이트 체크아웃')
+      await expect(box).toContainText('http://ybt.gl/vru04a8l')
+      if (process.env.SHOT) await box.locator('xpath=ancestor::tr').screenshot({ path: `${process.env.SHOT}/${who}.png` })
+      await context.close()
+    }
+  })
+})

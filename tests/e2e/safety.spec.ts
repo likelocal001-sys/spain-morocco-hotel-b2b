@@ -701,6 +701,39 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
   })
 })
 
+test.describe('KCT groups (date only in the name)', () => {
+  test('a red-circled KCT line reaches its booking by date and route', async ({ browser }) => {
+    // E2E-2 departs 2027-03-10.
+    await mock('/__edit', { id: 'E2E-2', patch: { groupName: 'KCT 0310 LM', rooms: { single: 3, twin: 15, triple: 0 } } })
+    const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
+    const dialog = page.getByRole('dialog')
+    const cells = [3, '2027-03-10', '0310', '41', '스포 9일 KE', 'LIS-MAD', 'KE', 9, 1, '', 'MD', 'EURASIA']
+    const html = `<style>.xl66 {color:#FF0000;}</style><table><tr>${cells.map((v) => `<td>${v}</td>`).join('')}<td class=xl66>●</td><td>S</td><td></td></tr></table>`
+    const text = [...cells, '●', 'S', ''].join('\t')
+    await dialog.getByLabel('또는 엑셀에서 복사해 붙여넣기').evaluate((el, v) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', v.text)
+      data.setData('text/html', v.html)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, { text, html })
+    const row = dialog.getByRole('row').filter({ hasText: 'KCT 0310 LM' })
+    await expect(row).toContainText('출발일·구간으로 연결 (현황표 031041)')
+    await expect(row).toContainText('출확')
+    // 9 guests: 5 + 2 spare = 7 twins, reduced even far out because the departure is confirmed.
+    await expect(row).toContainText('T -8')
+    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await expect(dialog).toBeHidden()
+    await expect
+      .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange?.to)
+      .toEqual({ single: 3, twin: 7, triple: 0 })
+    await context.close()
+  })
+})
+
 test.describe('order file and the block rule from the first day', () => {
   test('operations open the 수배서 from the booking; an order not yet in progress keeps its 15 twins', async ({ browser }) => {
     await mock('/__edit', {

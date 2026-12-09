@@ -20,6 +20,7 @@ import { ExcelImportDialog } from './excel-import-dialog'
 import { ClientCancelDialog } from './client-cancel-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { MonthFilter, departureMonth } from '@/components/month-filter'
+import { AgencyDepartureCheckBanner } from '@/components/departure-check'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
@@ -66,6 +67,8 @@ export function ClientPortal() {
       </div>
 
       <AgencyBillingNotice />
+
+      <AgencyDepartureCheckBanner reservations={mine} onCancel={setCancelling} />
 
       <div className="grid gap-3 md:grid-cols-[2fr_1fr_1fr]">
       <button

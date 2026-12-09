@@ -252,6 +252,8 @@ export interface Reservation {
    * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 30 days out.
    */
   departureConfirmed?: DepartureConfirmed
+  /** Operations asked the agency whether the departure is confirmed (D-30 check). Written by operations only. */
+  departureCheck?: { askedAt?: string }
   requestTags: RequestTag[]
   requests: string
   status: ReservationStatus

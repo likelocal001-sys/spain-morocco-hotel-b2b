@@ -467,6 +467,19 @@ export function daysToDeparture(checkIn: string, now = new Date()) {
   return Math.round((Date.parse(`${checkIn}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
 }
 
+/** From this many days before departure, a group without 출확 must be checked with the agency. */
+export const DEPARTURE_CHECK_DAYS = 30
+
+/**
+ * 출확 check due: not cancelled, departure not confirmed, departure within 30 days (and not past).
+ * The agency then says whether the group goes; if not, the hotels are cancelled.
+ */
+export function needsDepartureCheck(r: Reservation, now = new Date()) {
+  if (r.status === 'cancelled' || r.departureConfirmed) return false
+  const days = daysToDeparture(r.checkIn, now)
+  return days >= 0 && days <= DEPARTURE_CHECK_DAYS
+}
+
 /** Twins needed for a head count: one per two guests (rounded up) plus the spare. */
 export function twinsNeeded(pax: number) {
   return Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS

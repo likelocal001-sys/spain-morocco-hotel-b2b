@@ -38,6 +38,9 @@ const TITLES: Record<string, TitleKey> = {
   agency_billing_submitted: 'nBillingSubmitted',
   agency_billing_approved: 'nBillingApproved',
   agency_billing_rejected: 'nBillingRejected',
+  departure_check_due: 'nDepartureCheckDue',
+  departure_check_asked: 'nDepartureCheckAsked',
+  departure_confirmed: 'nDepartureConfirmed',
 }
 
 /** Kinds that ask the reader to act (shown highlighted). */
@@ -53,6 +56,8 @@ export const ACTION_KINDS = new Set([
   'assigned',
   'agency_billing_submitted',
   'agency_billing_rejected',
+  'departure_check_due',
+  'departure_check_asked',
 ])
 
 export function notificationTitle(kind: string, t: Dict) {

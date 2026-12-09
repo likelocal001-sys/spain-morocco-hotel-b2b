@@ -686,9 +686,15 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   )
 
   // New notifications for others may be waiting to be emailed (e.g. right after sign-in).
+  // The D-30 출확 alarms are created here too: whoever opens the app first each day makes them (once per group).
   useEffect(() => {
-    requestNotificationEmails()
-  }, [])
+    supabase()
+      .rpc('notify_departure_checks')
+      .then(({ data }) => {
+        if (typeof data === 'number' && data > 0) mutateNotifications()
+        requestNotificationEmails()
+      })
+  }, [mutateNotifications])
 
   const commissionFor = useCallback(
     (agencyId: string, month: string) =>

@@ -197,7 +197,7 @@ export function NewBookingDialog({
 
           <SpecialRequestsBox
             lines={specialRequestLines(form, t, lang)}
-            className="mt-0 max-w-none text-sm"
+            className="mt-0 max-w-none min-w-0 text-sm"
           />
 
           <StayEditor stays={form.stays} onChange={(stays) => update('stays', stays)} />

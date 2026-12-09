@@ -70,7 +70,7 @@ export function ClientReservationsTable({
               )}
             >
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
-              <TableCell className="max-w-[240px] text-sm font-medium whitespace-normal">
+              <TableCell className="min-w-[236px] max-w-[280px] text-sm font-medium whitespace-normal">
                 {r.groupName}
                 <SpecialRequestsSummary reservation={r} />
                 {hasOpenRoomChange(r) && (

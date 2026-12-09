@@ -460,6 +460,15 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                             {t.blocksStatus} {blockProgress(r).secured}/{blockProgress(r).total}
                           </span>
                         ))}
+                      {r.status === 'confirmed' && hasOpenCancelRequest(r) && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelReqId(r.id)}
+                          className="rounded-md bg-destructive px-2 py-1 text-[11px] font-semibold text-white hover:bg-destructive/90"
+                        >
+                          {t.cancelHandle}
+                        </button>
+                      )}
                       {r.status === 'confirmed' && !r.paid && (
                         <Button
                           size="xs"

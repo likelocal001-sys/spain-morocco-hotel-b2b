@@ -549,7 +549,7 @@ test.describe('weekly status sheet and rooming lists', () => {
       await expect(line(name).getByRole('checkbox')).toBeDisabled()
       await expect(line(name).getByRole('spinbutton')).toHaveCount(0)
     }
-    await dialog.getByRole('button', { name: '2건 반영 · 객실 변경 2건' }).click()
+    await dialog.getByRole('button', { name: '인원 3건 반영 · 객실 변경 2건' }).click()
     await expect(dialog).toBeHidden()
 
     const state = await (await fetch(`${MOCK}/__state`)).json()
@@ -623,7 +623,7 @@ test.describe('status sheet pasted from Excel', () => {
     }, text)
     await expect(dialog).toContainText('붙여넣은 모객현황표')
     await expect(dialog.getByRole('row').filter({ hasText: 'TON 100258 More' })).toContainText('T +4')
-    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await dialog.getByRole('button', { name: '인원 1건 반영 · 객실 변경 1건' }).click()
     await expect(dialog).toBeHidden()
     const state = await (await fetch(`${MOCK}/__state`)).json()
     expect(state.reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange.to).toEqual({ single: 3, twin: 19, triple: 0 })
@@ -635,7 +635,7 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
   test('a circled group is reduced by the rule even far out, and both sides see that a deposit is fine', async ({ browser }) => {
     // E2E-2 departs 2027-03-10, far more than 30 days away.
     await mock('/__edit', { id: 'E2E-2', patch: { groupName: 'TON 0119 96 OZR', rooms: { single: 3, twin: 15, triple: 0 } } })
-    await mock('/__edit', { id: 'E2E-1', patch: { groupName: 'TON 0117 25 OZR', rooms: { single: 3, twin: 15, triple: 0 } } })
+    await mock('/__edit', { id: 'E2E-1', patch: { groupName: 'TON 0117 25 OZR', rooms: { single: 3, twin: 15, triple: 0 }, pax: 12 } })
     const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
     await signIn(context, 'agency')
     const page = await context.newPage()
@@ -676,7 +676,7 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     // Not circled: more than 30 days out, the block stays.
     await expect(dialog.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('30일 이상 남아 블록 유지')
     if (process.env.SHOT) await dialog.screenshot({ path: `${process.env.SHOT}/confirmed-dialog.png` })
-    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await dialog.getByRole('button', { name: '인원 2건 반영 · 객실 변경 1건' }).click()
     await expect(dialog).toBeHidden()
 
     const state = await (await fetch(`${MOCK}/__state`)).json()
@@ -684,6 +684,12 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     expect(saved.roomChange.to).toEqual({ single: 3, twin: 6, triple: 0 })
     expect(saved.departureConfirmed.by).toBe('agency')
     expect(state.reservations.find((r: { id: string }) => r.id === 'E2E-1').data.departureConfirmed).toBeUndefined()
+    // Every group on the sheet gets its head count, even when its rooms stay as they are.
+    expect(state.reservations.find((r: { id: string }) => r.id === 'E2E-1').data.pax).toBe(10)
+    const held = page.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })
+    await expect(held).toContainText('현재 인원10명')
+    await expect(held).toContainText('▼ -2')
+    await expect(held).toContainText('직전 12명')
 
     await expect(page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })).toContainText('출발 확정 · 디파짓 가능')
     await expect(page.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).not.toContainText('디파짓')
@@ -696,6 +702,8 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await ops.goto('/')
     const opsRow = ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
     await expect(opsRow).toContainText('출발 확정 · 디파짓 가능')
+    await expect(opsRow).toContainText('현재 인원7명')
+    await expect(ops.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('▼ -2')
     if (process.env.SHOT) await opsRow.screenshot({ path: `${process.env.SHOT}/confirmed-ops.png` })
     await opsContext.close()
   })
@@ -725,7 +733,7 @@ test.describe('KCT groups (date only in the name)', () => {
     await expect(row).toContainText('출확')
     // 9 guests: 5 + 2 spare = 7 twins, reduced even far out because the departure is confirmed.
     await expect(row).toContainText('T -8')
-    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await dialog.getByRole('button', { name: '인원 1건 반영 · 객실 변경 1건' }).click()
     await expect(dialog).toBeHidden()
     await expect
       .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange?.to)

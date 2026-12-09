@@ -212,3 +212,14 @@ test('weekly status sheet: twins = guests / 2 + 2 spare; reduce only within 30 d
   assert.equal(statusSheetProposal(block, 0, 10).action, 'zero')
   assert.equal(statusSheetProposal(block, 0, 10).apply, false)
 })
+
+test('a status-sheet range pasted from Excel: with or without the header row', async () => {
+  const { parsePastedStatus } = await import('@/lib/pax-files')
+  const header = 'NO\t출발일\tTOUR REF NO.\t\tTOUR NAME\tIN-OUT\t항공\tPAX\t"보유\n좌석"\tCLIENT\tLOCAL\t출확여부\t지역\tREMARK'
+  const rows = '36\t2026-10-02\t1002\t57\t스포 9일 TW\tBCN-BCN\tTW\t22\t0\tMD\tEURASIA\tO\tS\t하드\r\n36\t2026-10-03\t1003\t58\t스포 9일 TW\tBCN-BCN\tTW\t18\t0\tMD\tEURASIA\t\tS\t\r\n'
+  const withHeader = parsePastedStatus(`${header}\r\n${rows}`)!
+  assert.deepEqual(withHeader.map((r) => [r.ref, r.pax, r.confirmed]), [['100257', 22, true], ['100358', 18, false]])
+  const bare = parsePastedStatus(rows)!
+  assert.deepEqual(bare.map((r) => [r.ref, r.pax]), [['100257', 22], ['100358', 18]])
+  assert.equal(parsePastedStatus('hello'), null)
+})

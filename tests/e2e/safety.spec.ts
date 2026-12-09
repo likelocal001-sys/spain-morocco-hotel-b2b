@@ -595,3 +595,36 @@ test.describe('weekly status sheet and rooming lists', () => {
     await context.close()
   })
 })
+
+test.describe('status sheet pasted from Excel', () => {
+  test('a copied range works like the file; the row buttons stay inside the table', async ({ browser }) => {
+    await mock('/__edit', { id: 'E2E-2', patch: { groupName: 'TON 100258 More', rooms: { single: 3, twin: 15, triple: 0 } } })
+    const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+
+    // Every action button of a row fits in the visible table.
+    const row = page.getByRole('row').filter({ hasText: 'TON 100258 More' })
+    const table = await page.getByRole('table').first().boundingBox()
+    const rooming = await row.getByRole('button', { name: '루밍리스트' }).boundingBox()
+    expect(rooming!.x + rooming!.width).toBeLessThanOrEqual(table!.x + table!.width)
+    if (process.env.SHOT) await row.screenshot({ path: `${process.env.SHOT}/row.png` })
+
+    await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
+    const dialog = page.getByRole('dialog')
+    const text = 'NO\t출발일\tTOUR REF NO.\t\tTOUR NAME\tIN-OUT\t항공\tPAX\tT/C\r\n31\t2026-10-02\t1002\t58\t스포 9일 TW\tBCN-BCN\tTW\t33\t1\r\n'
+    await dialog.getByLabel('또는 엑셀에서 복사해 붙여넣기').evaluate((el, value) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', value)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, text)
+    await expect(dialog).toContainText('붙여넣은 모객현황표')
+    await expect(dialog.getByRole('row').filter({ hasText: 'TON 100258 More' })).toContainText('T +4')
+    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await expect(dialog).toBeHidden()
+    const state = await (await fetch(`${MOCK}/__state`)).json()
+    expect(state.reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange.to).toEqual({ single: 3, twin: 19, triple: 0 })
+    await context.close()
+  })
+})

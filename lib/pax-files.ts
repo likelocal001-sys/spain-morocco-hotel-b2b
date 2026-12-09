@@ -97,6 +97,54 @@ export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
   return rows
 }
 
+/** Columns of the agency's 모객현황표, in order, used when a pasted range has no header row. */
+export const STATUS_SHEET_HEADER = ['NO', '출발일', 'TOUR REF NO.', '', 'TOUR NAME', 'IN-OUT', '항공', 'PAX', 'T/C', 'CLIENT', 'LOCAL', '출확여부', '지역', 'REMARK']
+
+/** Excel copies a range as tab-separated text; cells with line breaks or tabs come in double quotes. */
+export function parsePastedGrid(text: string): Grid {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (c === '"') quoted = false
+      else cell += c
+    } else if (c === '"' && cell === '') quoted = true
+    else if (c === '\t') {
+      row.push(cell)
+      cell = ''
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else cell += c
+  }
+  if (cell !== '' || row.length) {
+    row.push(cell)
+    rows.push(row)
+  }
+  return rows.filter((r) => r.some((v) => v.trim())).map((r) => r.map((v) => (v.trim() === '' ? null : v.trim())))
+}
+
+/**
+ * Status-sheet rows from a pasted range. With the header row copied too, columns are found by name;
+ * without it, the range must start at the NO column and follow the usual 모객현황표 layout.
+ */
+export function parsePastedStatus(text: string): StatusRow[] | null {
+  const grid = parsePastedGrid(text)
+  if (!grid.length) return null
+  if (isStatusSheet(grid)) return parseStatusSheet(grid, '붙여넣기')
+  const rows = parseStatusSheet([STATUS_SHEET_HEADER, ...grid], '붙여넣기')
+  return rows.length ? rows : null
+}
+
 /* ------------------------------------------------------------------ rooming list */
 
 export interface RoomingCount {

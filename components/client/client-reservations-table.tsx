@@ -1,6 +1,6 @@
 'use client'
 
-import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Wallet, XCircle } from 'lucide-react'
+import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Upload, Wallet, XCircle } from 'lucide-react'
 import { agencyCancelMode } from './client-cancel-dialog'
 import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
@@ -24,6 +24,7 @@ export function ClientReservationsTable({
   onEdit,
   onCancel,
   onWithdrawCancel,
+  onRooming,
   onOpenPayments,
 }: {
   reservations: Reservation[]
@@ -31,6 +32,7 @@ export function ClientReservationsTable({
   onEdit: (reservation: Reservation) => void
   onCancel: (reservation: Reservation) => void
   onWithdrawCancel: (reservation: Reservation) => void
+  onRooming: (reservation: Reservation) => void
   onOpenPayments: (reservation: Reservation) => void
 }) {
   const { t } = useApp()
@@ -186,6 +188,12 @@ export function ClientReservationsTable({
                     <Button variant="ghost" size="xs" onClick={() => onWithdrawCancel(r)}>
                       <Undo2 aria-hidden="true" />
                       {t.clientCancelWithdraw}
+                    </Button>
+                  )}
+                  {r.status !== 'cancelled' && (
+                    <Button variant="outline" size="xs" onClick={() => onRooming(r)}>
+                      <Upload aria-hidden="true" />
+                      {t.roomingUploadBtn}
                     </Button>
                   )}
                   {r.roomingList && (

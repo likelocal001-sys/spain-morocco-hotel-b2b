@@ -26,6 +26,7 @@ export function ClientPortal() {
   const [importOpen, setImportOpen] = useState(false)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
   const [paxOpen, setPaxOpen] = useState(false)
+  const [roomingFor, setRoomingFor] = useState<Reservation | null>(null)
   const [editing, setEditing] = useState<Reservation | null>(null)
   const [invoiceOpen, setInvoiceOpen] = useState(false)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -102,7 +103,7 @@ export function ClientPortal() {
           <Users className="size-6" aria-hidden="true" />
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="text-base font-bold">{t.paxTitle}</span>
+          <span className="text-base font-bold">{t.paxTileTitle}</span>
           <span className="text-sm text-muted-foreground">{t.paxTileHint}</span>
         </span>
       </button>
@@ -153,6 +154,7 @@ export function ClientPortal() {
           reservations={filtered}
           onOpenDocument={(reservation, kind) => setDoc({ reservation, kind })}
           onEdit={setEditing}
+          onRooming={setRoomingFor}
           onCancel={setCancelling}
           onWithdrawCancel={(r) => {
             updateReservation(r.id, { cancelRequest: undefined })
@@ -165,6 +167,9 @@ export function ClientPortal() {
       <NewBookingDialog open={bookingOpen} onOpenChange={setBookingOpen} />
       <ExcelImportDialog open={importOpen} onOpenChange={setImportOpen} />
       <PaxUpdateDialog open={paxOpen} onOpenChange={setPaxOpen} />
+      {roomingFor && (
+        <PaxUpdateDialog open reservation={roomingFor} onOpenChange={(o) => !o && setRoomingFor(null)} />
+      )}
       {cancelling && <ClientCancelDialog reservation={cancelling} onClose={() => setCancelling(null)} />}
       {editing && (
         <NewBookingDialog

@@ -213,12 +213,32 @@ export function parseRoomingList(grid: Grid): RoomingCount {
 
 /* ------------------------------------------------------------------ helpers */
 
-/** Rooms for a head count before the rooming list exists: two per twin, an odd one and each T/C in a single. */
-export function roomsForPax(pax: number, tc: number): RoomCounts {
-  return { twin: Math.floor(pax / 2), single: (pax % 2) + tc, triple: 0 }
-}
-
 export const DEFAULT_BLOCK: RoomCounts = { single: 3, twin: 15, triple: 0 }
+
+/** Twins always kept on top of one twin per two guests, in case of last-minute changes. */
+export const SPARE_TWINS = 2
+/** From this many days before departure rooms are also reduced; before that they are only increased. */
+export const REDUCE_FROM_DAYS = 30
+
+export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
+
+/**
+ * What a weekly status sheet line means for a group's block (twins only; singles and triples follow
+ * the rooming list): twins needed = guests / 2 rounded up, plus two spare.
+ *  - more needed than held → increase, whenever it is
+ *  - fewer needed, departure within 30 days → reduce to the need (spare kept)
+ *  - fewer needed, departure further away → keep the block
+ */
+export function statusSheetProposal(current: RoomCounts, pax: number, daysToDeparture: number) {
+  const needed: RoomCounts = { ...current, twin: Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS }
+  let action: StatusAction
+  if (pax <= 0) action = 'zero'
+  else if (needed.twin > current.twin) action = 'increase'
+  else if (needed.twin === current.twin) action = 'none'
+  else action = daysToDeparture <= REDUCE_FROM_DAYS ? 'decrease' : 'hold'
+  const rooms = action === 'increase' || action === 'decrease' ? needed : current
+  return { action, needed, rooms, apply: action === 'increase' || action === 'decrease' }
+}
 
 export function sameRooms(a: RoomCounts, b: RoomCounts) {
   return a.single === b.single && a.twin === b.twin && a.triple === b.triple

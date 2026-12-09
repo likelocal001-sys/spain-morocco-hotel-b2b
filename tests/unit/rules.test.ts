@@ -196,3 +196,19 @@ test('hotel emails: on behalf of the agency, its own rates, paid by the agency, 
   assert.equal(requestSignature({ ...r, rooms: { ...r.rooms } }, group), sig)
   assert.notEqual(requestSignature({ ...r, rooms: { ...r.rooms, twin: 11 } }, group), sig)
 })
+
+test('weekly status sheet: twins = guests / 2 + 2 spare; reduce only within 30 days of departure', async () => {
+  const { statusSheetProposal } = await import('@/lib/pax-files')
+  const block = { single: 3, twin: 15, triple: 0 }
+  // 22 guests → 11 + 2 = 13 twins: far away the block is kept, within 30 days it is reduced.
+  assert.deepEqual(statusSheetProposal(block, 22, 60), { action: 'hold', needed: { single: 3, twin: 13, triple: 0 }, rooms: block, apply: false })
+  assert.equal(statusSheetProposal(block, 22, 30).action, 'decrease')
+  assert.deepEqual(statusSheetProposal(block, 22, 30).rooms, { single: 3, twin: 13, triple: 0 })
+  // 33 guests → 17 + 2 = 19 twins: increase whenever it is.
+  assert.equal(statusSheetProposal(block, 33, 120).action, 'increase')
+  assert.equal(statusSheetProposal(block, 33, 120).rooms.twin, 19)
+  // 26 guests → 13 + 2 = 15: nothing to do.
+  assert.equal(statusSheetProposal(block, 26, 10).action, 'none')
+  assert.equal(statusSheetProposal(block, 0, 10).action, 'zero')
+  assert.equal(statusSheetProposal(block, 0, 10).apply, false)
+})

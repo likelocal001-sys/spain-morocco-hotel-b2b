@@ -1,5 +1,6 @@
 import { createStayDraft, type StayDraft } from '@/components/client/stay-editor'
 import { NOTE_REQUIRED } from '@/lib/conditions'
+import { DEFAULT_BLOCK } from '@/lib/pax-files'
 import { addDays, getStays, nightsBetween } from '@/lib/format'
 import { CITIES, type Dict } from '@/lib/i18n'
 import { canonicalCity } from '@/lib/city-match'
@@ -32,7 +33,8 @@ export function initialForm(reservation?: Reservation) {
   return {
     groupName: '',
     stays: [createStayDraft(addDays(new Date(), 30))] as StayDraft[],
-    rooms: { single: 0, twin: 10, triple: 0 } as RoomCounts,
+    // Every new group starts with the standard block asked of the hotels.
+    rooms: { ...DEFAULT_BLOCK } as RoomCounts,
     breakfast: true,
     requests: '',
     roomingList: undefined as AttachedFile | undefined,

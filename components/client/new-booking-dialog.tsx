@@ -149,8 +149,9 @@ export function NewBookingDialog({
       return
     }
 
-    if (reservation && asRequest) {
-      // Core rule: twins held at the hotels are never reduced more than 30 days before departure.
+    if (reservation && reservation.status !== 'cancelled') {
+      // Core rule, from the moment the order exists (the 3S·15TW block is asked for right away):
+      // twins are never reduced more than 30 days before departure.
       const days = daysToDeparture(input.checkIn)
       if (twinReductionTooEarly(twinsCommitted(reservation), input.rooms.twin, days)) {
         return setError(t.ruleReduceTooEarly.replace('{days}', String(days)))

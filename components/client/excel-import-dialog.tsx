@@ -26,7 +26,8 @@ import { canonicalCity, resolveCity, suggestCities } from '@/lib/city-match'
 import { useCitiesInUse } from '@/components/city-input'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { RequestTag, RoomCounts } from '@/lib/types'
+import type { AttachedFile, RequestTag, RoomCounts } from '@/lib/types'
+import { uploadAttachment } from '@/lib/attachments'
 import type { StayDraft } from '@/components/client/stay-editor'
 
 interface ImportItem {
@@ -373,6 +374,8 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
   const [step, setStep] = useState<Step>('upload')
   const [items, setItems] = useState<ImportItem[]>([])
   const [fileName, setFileName] = useState('')
+  /** The uploaded order Excel, kept so each booking can link to it (operations open it from the pipeline). */
+  const [orderFile, setOrderFile] = useState<File | null>(null)
   const [failedSheets, setFailedSheets] = useState<string[]>([])
   const [parsing, setParsing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -403,6 +406,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     setStep('upload')
     setItems([])
     setFileName('')
+    setOrderFile(null)
     setFailedSheets([])
     setError(null)
     setBulkRooms({ single: 0, twin: 0, triple: 0 })
@@ -431,6 +435,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
       }
 
       setFileName(file.name)
+      setOrderFile(file)
       setFailedSheets(failed.map((f) => f.sheet))
       setItems(
         orders.map((o) => {
@@ -461,11 +466,20 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
 
   async function placeOrders() {
     setSubmitting(true)
+    let attached: AttachedFile | undefined
+    if (orderFile) {
+      try {
+        attached = await uploadAttachment(orderFile, 'order')
+      } catch {
+        // The orders still go in; only the link to the original file is missing.
+        toast.error(t.uploadFailed)
+      }
+    }
     let ok = 0
     for (const item of included) {
       const built = buildBookingInput(item.form, t, citiesInUse)
       if ('error' in built) continue
-      const created = await addReservation(built.input)
+      const created = await addReservation(attached ? { ...built.input, orderFile: attached, orderSheet: item.sheet } : built.input)
       if (created) ok++
       patch(item.key, { result: created ? { id: created.id } : { failed: true } })
     }

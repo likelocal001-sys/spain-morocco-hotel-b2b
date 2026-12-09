@@ -628,3 +628,38 @@ test.describe('status sheet pasted from Excel', () => {
     await context.close()
   })
 })
+
+test.describe('order file and the block rule from the first day', () => {
+  test('operations open the 수배서 from the booking; an order not yet in progress keeps its 15 twins', async ({ browser }) => {
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        groupName: 'TON 0119 96 OZR',
+        rooms: { single: 3, twin: 15, triple: 0 },
+        orderFile: { name: 'N.BKG_1월.xlsx', size: 2048, path: 'order/abc.xlsx' },
+        orderSheet: '0119',
+      },
+    })
+    const opsContext = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(opsContext, 'admin')
+    const ops = await opsContext.newPage()
+    await ops.goto('/')
+    await expect(ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' }).getByRole('button', { name: /수배서 · 시트 0119/ })).toBeVisible()
+    await opsContext.close()
+
+    const context = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    const row = page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
+    await expect(row.getByRole('button', { name: '수배서' })).toBeVisible()
+    await row.getByRole('button', { name: '수정' }).click()
+    const form = page.getByRole('dialog')
+    await form.getByRole('spinbutton').nth(1).fill('7')
+    await form.getByRole('button', { name: '수정 저장' }).click()
+    await expect(form.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
+    await context.close()
+  })
+})
+

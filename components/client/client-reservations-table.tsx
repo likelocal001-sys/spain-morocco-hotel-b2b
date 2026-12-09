@@ -197,6 +197,17 @@ export function ClientReservationsTable({
                       {t.roomingUploadBtn}
                     </Button>
                   )}
+                  {r.orderFile && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      title={r.orderFile.name}
+                      onClick={() => r.orderFile && download(r.orderFile)}
+                    >
+                      <FileSpreadsheet aria-hidden="true" />
+                      {t.orderFileBtn}
+                    </Button>
+                  )}
                   {r.roomingList && (
                     <Button
                       variant="ghost"

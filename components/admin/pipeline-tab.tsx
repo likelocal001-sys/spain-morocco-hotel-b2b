@@ -354,6 +354,18 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         </span>
                       </div>
                     )}
+                    {r.orderFile && (
+                      <button
+                        type="button"
+                        onClick={() => r.orderFile && download(r.orderFile)}
+                        title={r.orderFile.name}
+                        className="mt-1 inline-flex w-fit items-center gap-1 rounded-sm border border-brand/40 bg-brand/5 px-1.5 py-0.5 text-left text-[11px] font-semibold text-brand hover:bg-brand/10"
+                      >
+                        <FileSpreadsheet className="size-3 shrink-0" aria-hidden="true" />
+                        {t.orderFileBtn}
+                        {r.orderSheet && <span className="font-mono font-normal">· {t.importSheet} {r.orderSheet}</span>}
+                      </button>
+                    )}
                     {r.roomingList && (
                       <button
                         type="button"

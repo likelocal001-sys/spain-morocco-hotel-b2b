@@ -221,14 +221,50 @@ test('weekly status sheet: twins = guests / 2 + 2 spare; reduce only within 30 d
 test('a status-sheet range pasted from Excel: with or without the header row', async () => {
   const { parsePastedStatus } = await import('@/lib/pax-files')
   const header = 'NO\t출발일\tTOUR REF NO.\t\tTOUR NAME\tIN-OUT\t항공\tPAX\t\t"보유\n좌석"\tCLIENT\tLOCAL\t출확여부\t지역\tREMARK'
-  const rows = '36\t2026-10-02\t1002\t57\t스포 9일 TW\tBCN-BCN\tTW\t22\t0\t\tMD\tEURASIA\tO\tS\t하드\r\n36\t2026-10-03\t1003\t58\t스포 9일 TW\tBCN-BCN\tTW\t18\t0\t\tMD\tEURASIA\t\tS\t\r\n'
+  const rows = '36\t2026-10-02\t1002\t57\t스포 9일 TW\tBCN-BCN\tTW\t22\t0\t\tMD\tEURASIA\t●\tS\t하드\r\n36\t2026-10-03\t1003\t58\t스포 9일 TW\tBCN-BCN\tTW\t18\t0\t\tMD\tEURASIA\t\tS\t\r\n'
   const withHeader = parsePastedStatus(`${header}\r\n${rows}`)!
-  assert.deepEqual(withHeader.map((r) => [r.ref, r.pax, r.confirmed]), [['100257', 22, true], ['100358', 18, false]])
+  assert.deepEqual(withHeader.rows.map((r) => [r.ref, r.pax]), [['100257', 22], ['100358', 18]])
   const bare = parsePastedStatus(rows)!
-  assert.deepEqual(bare.map((r) => [r.ref, r.pax]), [['100257', 22], ['100358', 18]])
-  assert.deepEqual(bare.map((r) => r.confirmed), [true, false])
-  // The red circle of the 출확 column comes through as a symbol; any circle on the line counts.
-  const circles = parsePastedStatus('5\t2027-01-19\t0119\t96\t스포 9일 OZ\tMAD-BCN\tOZ\t7\t1\t\tMD\tEURASIA\t●\tS\t\r\n6\t2027-01-16\t0115\t93\t스포남프 12일 EK\tMAD-LIS\tEK\t20\t1\t\tMD\tEURASIA\t\tS\t⭕\r\n7\t2027-01-17\t0117\t25\tX\tX\tOZ\t10\t1\t\tMD\tEURASIA\t\tS\t\r\n')!
-  assert.deepEqual(circles.map((r) => [r.ref, r.pax, r.confirmed]), [['011996', 7, true], ['011593', 20, true], ['011725', 10, false]])
+  assert.deepEqual(bare.rows.map((r) => [r.ref, r.pax]), [['100257', 22], ['100358', 18]])
+  // Plain text has no colours: a ● may be black, so it is not taken as 출확, and the screen says why.
+  assert.deepEqual(bare.rows.map((r) => r.confirmed), [false, false])
+  assert.equal(bare.colorUnknown, true)
   assert.equal(parsePastedStatus('hello'), null)
+})
+
+test('출확 is a RED circle only: colours from the clipboard HTML of Excel and Google Sheets', async () => {
+  const { parsePastedStatus, isRedColor } = await import('@/lib/pax-files')
+  assert.ok(isRedColor('red') && isRedColor('#FF0000') && isRedColor('FFFF0000') && isRedColor('#C00000') && isRedColor('rgb(230, 0, 18)'))
+  assert.ok(!isRedColor('black') && !isRedColor('#000000') && !isRedColor('windowtext') && !isRedColor('#FF9900') && !isRedColor(undefined))
+
+  const line = (no: number, mmdd: string, seq: string, pax: number, mark: string) =>
+    `<tr><td>${no}</td><td>2027-01-19</td><td>${mmdd}</td><td>${seq}</td><td>스포 9일 OZ</td><td>MAD-BCN</td><td>OZ</td><td>${pax}</td><td>1</td><td></td><td>MD</td><td>EURASIA</td>${mark}<td>S</td><td></td></tr>`
+  // Excel: colours come from classes in a <style> block, from <font color> or from the cell's style.
+  const html = `<html><head><style><!--
+td {color:windowtext;}
+.xl66 {color:red; font-weight:700;}
+.xl67 {color:black;}
+.xl68 {color:#FF0000;}
+--></style></head><body><table>
+${line(5, '0119', '96', 7, '<td class=xl66>●</td>')}
+${line(6, '0115', '93', 20, '<td class="xl67">●</td>')}
+${line(7, '0117', '25', 10, '<td><font color="#FF0000">○</font></td>')}
+${line(8, '0118', '94', 15, '<td style="color:#000000">●</td>')}
+${line(9, '0113', '95', 15, '<td>🔴</td>')}
+${line(10, '0120', '11', 12, '<td class=xl68>O</td>')}
+${line(11, '0121', '12', 12, '<td>O</td>')}
+</table></body></html>`
+  const text = html.replace(/<[^>]+>/g, '\t')
+  const pasted = parsePastedStatus(text, html)!
+  assert.equal(pasted.colorUnknown, false)
+  assert.deepEqual(
+    pasted.rows.map((r) => [r.ref, r.pax, r.confirmed]),
+    [['011996', 7, true], ['011593', 20, false], ['011725', 10, true], ['011894', 15, false], ['011395', 15, true], ['012011', 12, true], ['012112', 12, false]],
+  )
+
+  // Google Sheets: inline styles, and a header row copied too (merged cells come as colspan).
+  const gs = `<table><tr><td>NO</td><td>출발일</td><td colspan="2">TOUR REF NO.</td><td>TOUR NAME</td><td>IN-OUT</td><td>항공</td><td>PAX</td><td></td><td>보유<br>좌석</td><td>CLIENT</td><td>LOCAL</td><td>출확여부</td><td>지역</td><td>REMARK</td></tr>
+${line(5, '0119', '96', 7, '<td style="color:#ff0000;font-size:10pt">●</td>')}
+${line(6, '0115', '93', 20, '<td style="color:#000000;">●</td>')}</table>`
+  assert.deepEqual(parsePastedStatus('', gs)!.rows.map((r) => [r.ref, r.confirmed]), [['011996', true], ['011593', false]])
 })

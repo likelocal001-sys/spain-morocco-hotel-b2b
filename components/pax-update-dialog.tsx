@@ -13,6 +13,7 @@ import { uploadAttachment } from '@/lib/attachments'
 import { worksheetGrid } from '@/lib/excel-order'
 import { formatShortDate } from '@/lib/format'
 import {
+  isRedColor,
   isRoomingList,
   isStatusSheet,
   matchesRef,
@@ -24,6 +25,7 @@ import {
   sameRooms,
   statusSheetProposal,
   twinReductionTooEarly,
+  type RedAt,
   type RoomingCount,
   type StatusRow,
 } from '@/lib/pax-files'
@@ -31,6 +33,18 @@ import { ROOM_ORDER, ROOM_SHORT, buildRoomUpdate, formatRooms, roomDiff, twinsCo
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { AttachedFile, Reservation, RoomCounts } from '@/lib/types'
+
+/** Red font in an uploaded workbook: the cell's own font, or a red run of rich text. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function excelRedAt(ws: any): RedAt {
+  return (r, c) => {
+    const cell = ws.getCell(r + 1, c + 1)
+    const master = cell.isMerged ? cell.master : cell
+    if (isRedColor(master.font?.color?.argb)) return true
+    const runs = master.value?.richText as { text: string; font?: { color?: { argb?: string } } }[] | undefined
+    return Boolean(runs?.some((run) => run.text.trim() && isRedColor(run.font?.color?.argb)))
+  }
+}
 
 interface Line {
   key: string
@@ -95,10 +109,13 @@ export function PaxUpdateDialog({
   const [showUnmatched, setShowUnmatched] = useState(false)
   /** The status sheet came from a pasted range rather than a file. */
   const [pasted, setPasted] = useState(false)
+  /** Circles were pasted without their colours: red (출확) cannot be told from black. */
+  const [colorUnknown, setColorUnknown] = useState(false)
 
   function reset() {
     setFile(null)
     setPasted(false)
+    setColorUnknown(false)
     setMode(null)
     setLines([])
     setError(null)
@@ -162,13 +179,14 @@ export function PaxUpdateDialog({
   }
 
   /** A range copied from the 모객현황표 in Excel and pasted here (Ctrl+V). */
-  function handlePaste(text: string) {
-    const rows = parsePastedStatus(text)
-    if (!rows) return setError(t.paxPasteUnknown)
+  function handlePaste(text: string, html: string) {
+    const parsed = parsePastedStatus(text, html || undefined)
+    if (!parsed) return setError(t.paxPasteUnknown)
     setError(null)
     setFile(null)
     setPasted(true)
-    loadStatus(rows)
+    setColorUnknown(parsed.colorUnknown)
+    loadStatus(parsed.rows)
   }
 
   async function handleFile(f: File | undefined) {
@@ -182,7 +200,7 @@ export function PaxUpdateDialog({
       await wb.xlsx.load(await f.arrayBuffer())
       const grids = wb.worksheets
         .filter((ws) => !ws.state || ws.state === 'visible')
-        .map((ws) => ({ name: ws.name, grid: worksheetGrid(ws).grid }))
+        .map((ws) => ({ name: ws.name, grid: worksheetGrid(ws).grid, redAt: excelRedAt(ws) }))
 
       const statusGrids = reservation ? [] : grids.filter((g) => isStatusSheet(g.grid))
       const roomingGrid = grids.find((g) => isRoomingList(g.grid))
@@ -191,7 +209,8 @@ export function PaxUpdateDialog({
         return
       }
       if (statusGrids.length) {
-        loadStatus(statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name)))
+        setColorUnknown(false)
+        loadStatus(statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name, g.redAt)))
       } else if (roomingGrid) {
         const count = parseRoomingList(roomingGrid.grid)
         const matched = reservation ? [reservation] : active.filter((r) => matchesRef(r, count.ref))
@@ -324,7 +343,7 @@ export function PaxUpdateDialog({
                   onChange={() => {}}
                   onPaste={(e) => {
                     e.preventDefault()
-                    handlePaste(e.clipboardData.getData('text/plain'))
+                    handlePaste(e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html'))
                   }}
                 />
                 <p className="text-xs text-muted-foreground">{t.paxPasteHint}</p>
@@ -480,6 +499,13 @@ export function PaxUpdateDialog({
                   </tbody>
                 </table>
               </div>
+            )}
+
+            {mode.kind === 'status' && colorUnknown && (
+              <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {t.paxColorUnknown}
+              </p>
             )}
 
             {mode.kind === 'status' && (

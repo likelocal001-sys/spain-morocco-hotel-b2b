@@ -642,15 +642,32 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await page.goto('/')
     await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
     const dialog = page.getByRole('dialog')
-    // Copied without the header row; the red circle comes through as ●.
-    const text =
-      '5\t2027-03-10\t0119\t96\t스포 9일 OZ\tMAD-BCN\tOZ\t7\t1\t\tMD\tEURASIA\t●\tS\t\r\n' +
-      '6\t2027-03-10\t0117\t25\t스포 9일 OZ\tMAD-BCN\tOZ\t10\t1\t\tMD\tEURASIA\t\tS\t\r\n'
-    await dialog.getByLabel('또는 엑셀에서 복사해 붙여넣기').evaluate((el, value) => {
-      const data = new DataTransfer()
-      data.setData('text/plain', value)
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
-    }, text)
+    const paste = (value: { text: string; html?: string }) =>
+      dialog.getByLabel('또는 엑셀에서 복사해 붙여넣기').evaluate((el, v) => {
+        const data = new DataTransfer()
+        data.setData('text/plain', v.text)
+        if (v.html) data.setData('text/html', v.html)
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+      }, value)
+    // Copied without the header row: 0119 has a RED circle, 0117 a black one (not 출확).
+    const cells = (mmdd: string, seq: string, pax: number) => [5, '2027-03-10', mmdd, seq, '스포 9일 OZ', 'MAD-BCN', 'OZ', pax, 1, '', 'MD', 'EURASIA']
+    const td = (v: string | number) => `<td>${v}</td>`
+    const html = `<html><head><style><!--
+.xl66 {color:red;}
+.xl67 {color:windowtext;}
+--></style></head><body><table>
+<tr>${cells('0119', '96', 7).map(td).join('')}<td class=xl66>●</td><td>S</td><td></td></tr>
+<tr>${cells('0117', '25', 10).map(td).join('')}<td class=xl67>●</td><td>S</td><td></td></tr>
+</table></body></html>`
+    const text = [[...cells('0119', '96', 7), '●', 'S', ''], [...cells('0117', '25', 10), '●', 'S', '']].map((r) => r.join('\t')).join('\r\n')
+
+    // Without colours a ● could be black: nothing is taken as 출확 and the screen says so.
+    await paste({ text })
+    await expect(dialog.getByRole('alert')).toContainText('빨간 동그라미(출확)를 구분하지 못했습니다')
+    await expect(dialog.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })).toContainText('30일 이상 남아 블록 유지')
+    await dialog.getByRole('button', { name: '다른 파일' }).click()
+
+    await paste({ text, html })
     const confirmed = dialog.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
     await expect(confirmed).toContainText('출확')
     await expect(confirmed).toContainText('T -9')

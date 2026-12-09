@@ -61,17 +61,51 @@ export interface StatusRow {
  * 출확 (departure confirmed): the agency marks the group with a circle, typed as O, ●, ○, ◎, ⭕ or 🔴
  * (copied from Excel the red colour is lost, the character stays), or writes 확정 / Y / V.
  */
-const CIRCLE = /^(●|○|◯|◎|⭕|🔴)$/
+/**
+ * 출확 (departure confirmed): the agency marks the group with a RED circle. A black circle means something
+ * else and is ignored, so the mark counts only when its colour is known to be red: 🔴 / ⭕ are red by
+ * themselves; ●, ○, ◯, ◎, ⬤ and the letter O count only in a red font (read from the file, or from the
+ * HTML Excel puts on the clipboard next to the plain text).
+ */
+const CIRCLE = /^(●|○|◯|◎|⬤|o)$/i
+const RED_SYMBOL = /^(🔴|⭕)$/
 
-export function isConfirmedMark(v: GridValue) {
-  return /^(o|●|○|◯|◎|⭕|🔴|⚫|•|v|✓|✔|y|yes|확정|출확|출발확정)$/i.test(text(v).replace(/\s+/g, ''))
+/** Whether the cell at (row, column) of the grid is written in red. */
+export type RedAt = (row: number, col: number) => boolean
+
+export function isCircleText(v: GridValue) {
+  const s = text(v).replace(/\s+/g, '')
+  return CIRCLE.test(s) || RED_SYMBOL.test(s)
+}
+
+export function isRedCircle(v: GridValue, red: boolean) {
+  const s = text(v).replace(/\s+/g, '')
+  return RED_SYMBOL.test(s) || (red && CIRCLE.test(s))
+}
+
+/** A CSS or Excel colour (#F00, #FF0000, FFFF0000, rgb(255,0,0), red) that reads as red. */
+export function isRedColor(raw: string | undefined | null) {
+  if (!raw) return false
+  const c = raw.trim().toLowerCase().replace(/['"]/g, '')
+  if (/^(red|darkred|crimson|firebrick|orangered)$/.test(c)) return true
+  let r: number, g: number, b: number
+  const rgb = c.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
+  if (rgb) [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]
+  else {
+    let hex = c.replace(/^#/, '')
+    if (/^[0-9a-f]{3}$/.test(hex)) hex = hex.split('').map((x) => x + x).join('')
+    if (/^[0-9a-f]{8}$/.test(hex)) hex = hex.slice(2) // Excel ARGB
+    if (!/^[0-9a-f]{6}$/.test(hex)) return false
+    ;[r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  }
+  return r >= 0xb0 && g <= 0x70 && b <= 0x70
 }
 
 export function isStatusSheet(grid: Grid) {
   return grid.some((row) => row.some((v) => /^TOUR\s*REF/i.test(text(v))))
 }
 
-export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
+export function parseStatusSheet(grid: Grid, sheet: string, redAt?: RedAt): StatusRow[] {
   let header = -1
   for (let r = 0; r < grid.length && header < 0; r++) if (grid[r].some((v) => /^TOUR\s*REF/i.test(text(v)))) header = r
   if (header < 0) return []
@@ -82,7 +116,6 @@ export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
   const nameCol = col(/TOUR\s*NAME|상품/i)
   const inOutCol = col(/IN-?OUT/i)
   const paxCol = col(/^PAX/i)
-  const confCol = col(/출확/)
   const remarkCol = col(/REMARK|비고/i)
 
   const rows: StatusRow[] = []
@@ -100,8 +133,8 @@ export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
       pax: (paxCol >= 0 ? num(row[paxCol] ?? null) : 0) ?? 0,
       // The column right after PAX holds the number of tour conductors.
       tc: (paxCol >= 0 ? num(row[paxCol + 1] ?? null) : 0) ?? 0,
-      // A circle symbol anywhere on the line counts too, in case the copied range is shifted.
-      confirmed: (confCol >= 0 && isConfirmedMark(row[confCol] ?? null)) || row.some((v) => CIRCLE.test(text(v))),
+      // A red circle anywhere on the line (normally the 출확여부 column; a copied range may be shifted).
+      confirmed: row.some((v, c) => isRedCircle(v, redAt?.(r, c) ?? false)),
       remark: remarkCol >= 0 ? text(row[remarkCol] ?? null) : '',
     })
   }
@@ -144,16 +177,83 @@ export function parsePastedGrid(text: string): Grid {
   return rows.filter((r) => r.some((v) => v.trim())).map((r) => r.map((v) => (v.trim() === '' ? null : v.trim())))
 }
 
+const decodeEntities = (s: string) =>
+  s
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, '&')
+
+const cssColor = (style: string | undefined) => style?.match(/(?:^|[;\s{])color\s*:\s*([^;}]+)/i)?.[1]
+const attr = (attrs: string, name: string) =>
+  attrs.match(new RegExp(`${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(1).find((x) => x != null)
+
+/**
+ * The HTML table Excel (or Google Sheets) puts on the clipboard: cell text plus whether it is written in
+ * red, from the cell's class (the <style> block), its own style, or a <font color> / <span style> inside.
+ */
+export function parseClipboardHtml(html: string): { grid: Grid; red: boolean[][] } | null {
+  const classColor = new Map<string, string>()
+  for (const m of html.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) {
+    const c = cssColor(m[2])
+    if (c) classColor.set(m[1].toLowerCase(), c)
+  }
+  const grid: Grid = []
+  const red: boolean[][] = []
+  for (const tr of html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const row: GridValue[] = []
+    const reds: boolean[] = []
+    for (const td of tr[1].matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/gi)) {
+      const attrs = td[1]
+      const inner = td[2]
+      const value = decodeEntities(inner.replace(/<br[^>]*>/gi, '\n').replace(/<[^>]+>/g, '')).trim()
+      const classes = (attr(attrs, 'class') ?? '').toLowerCase().split(/\s+/)
+      const colors = [
+        ...classes.map((c) => classColor.get(c)),
+        cssColor(attr(attrs, 'style')),
+        ...[...inner.matchAll(/<font\b[^>]*color\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]),
+        ...[...inner.matchAll(/style\s*=\s*["']([^"']*)["']/gi)].map((m) => cssColor(m[1])),
+      ]
+      const span = Math.max(1, Math.min(50, Number(attr(attrs, 'colspan')) || 1))
+      row.push(value === '' ? null : value)
+      reds.push(colors.some(isRedColor))
+      for (let i = 1; i < span; i++) {
+        row.push(null)
+        reds.push(false)
+      }
+    }
+    if (row.some((v) => v != null)) {
+      grid.push(row)
+      red.push(reds)
+    }
+  }
+  return grid.length ? { grid, red } : null
+}
+
+export interface PastedStatus {
+  rows: StatusRow[]
+  /** The range has circles but no colour information came with it, so 출확 could not be read. */
+  colorUnknown: boolean
+}
+
 /**
  * Status-sheet rows from a pasted range. With the header row copied too, columns are found by name;
  * without it, the range must start at the NO column and follow the usual 모객현황표 layout.
+ * The HTML copy (when the browser hands it over) supplies the colours, so only red circles count as 출확.
  */
-export function parsePastedStatus(text: string): StatusRow[] | null {
-  const grid = parsePastedGrid(text)
+export function parsePastedStatus(text: string, html?: string): PastedStatus | null {
+  const fromHtml = html ? parseClipboardHtml(html) : null
+  const grid = fromHtml?.grid ?? parsePastedGrid(text)
   if (!grid.length) return null
-  if (isStatusSheet(grid)) return parseStatusSheet(grid, '붙여넣기')
-  const rows = parseStatusSheet([STATUS_SHEET_HEADER, ...grid], '붙여넣기')
-  return rows.length ? rows : null
+  const redAt: RedAt | undefined = fromHtml ? (r, c) => fromHtml.red[r]?.[c] ?? false : undefined
+  const colorUnknown = !fromHtml && grid.some((row) => row.some(isCircleText))
+  if (isStatusSheet(grid)) return { rows: parseStatusSheet(grid, '붙여넣기', redAt), colorUnknown }
+  // No header row: the usual one goes on top, so the colour rows move down by one.
+  const rows = parseStatusSheet([STATUS_SHEET_HEADER, ...grid], '붙여넣기', redAt && ((r, c) => redAt(r - 1, c)))
+  return rows.length ? { rows, colorUnknown } : null
 }
 
 /* ------------------------------------------------------------------ rooming list */

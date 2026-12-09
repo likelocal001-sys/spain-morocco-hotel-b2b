@@ -8,6 +8,7 @@ import {
   cityTaxTotal,
   daysToRelease,
   focRooms,
+  hotelMealLines,
   ibanValid,
   outsideRateSeason,
   pastRelease,
@@ -89,11 +90,9 @@ export function HotelTermsPanel({
           </span>
           {hotel.busNote && ` · ${hotel.busNote}`}
         </Row>
-        {(hotel.checkInTime || hotel.checkOutTime) && (
-          <Row icon={Clock} label={t.hotelTimes}>
-            <span className="font-mono">
-              {hotel.checkInTime ?? '—'} / {hotel.checkOutTime ?? '—'}
-            </span>
+        {hotelMealLines(hotel, t, lang).length > 0 && (
+          <Row icon={Clock} label={t.hotelMeals}>
+            {hotelMealLines(hotel, t, lang).join(' · ')}
           </Row>
         )}
         {hotel.ratesIncludeBreakfast != null && (

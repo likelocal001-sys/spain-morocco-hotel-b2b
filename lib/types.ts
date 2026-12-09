@@ -390,9 +390,17 @@ export interface Hotel {
   foc?: FocRule
   busAccess?: BusAccess
   busNote?: string
-  checkInTime?: string
-  checkOutTime?: string
+  /** Meal service hours ("07:00"). */
+  breakfastFrom?: string
+  breakfastTo?: string
+  dinnerFrom?: string
+  dinnerTo?: string
+  /** Dinner supplement, € per person. */
+  dinnerPrice?: number
+  dinnerMenu?: DinnerMenu
 }
+
+export type DinnerMenu = 'buffet' | 'course'
 
 export type BusAccess = 'yes' | 'paid' | 'reserve' | 'no'
 

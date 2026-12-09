@@ -18,6 +18,7 @@ import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
 import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { HotelComments } from '@/components/hotel-info-dialog'
 import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
 import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
 
@@ -189,8 +190,12 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       busAccess,
       busParking: busAccess !== 'no',
       busNote: form.busNote?.trim() || undefined,
-      checkInTime: form.checkInTime || undefined,
-      checkOutTime: form.checkOutTime || undefined,
+      breakfastFrom: form.breakfastFrom || undefined,
+      breakfastTo: form.breakfastTo || undefined,
+      dinnerFrom: form.dinnerFrom || undefined,
+      dinnerTo: form.dinnerTo || undefined,
+      dinnerPrice: positive(form.dinnerPrice),
+      dinnerMenu: form.dinnerMenu || undefined,
       paymentDaysBefore: Math.max(0, Math.round(form.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS)),
       id: hotel?.id ?? `h-${Date.now()}`,
     }
@@ -439,29 +444,69 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 onChange={(e) => set('busNote', e.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <span className="text-sm font-medium">{t.hotelTimes}</span>
-              <div className="flex flex-wrap gap-3">
-                <Label className="flex items-center gap-2 text-xs font-normal">
-                  {t.checkInTime}
+            <fieldset className="flex flex-col gap-2.5 rounded-lg border p-3 sm:col-span-2">
+              <legend className="px-1 text-sm font-medium">{t.hotelMeals}</legend>
+              {(['breakfast', 'dinner'] as const).map((meal) => (
+                <div key={meal} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="w-20 font-medium">{meal === 'breakfast' ? t.breakfastTime : t.dinnerTime}</span>
                   <Input
                     type="time"
-                    value={form.checkInTime ?? ''}
-                    onChange={(e) => set('checkInTime', e.target.value)}
+                    aria-label={`${meal === 'breakfast' ? t.breakfastTime : t.dinnerTime} ①`}
+                    value={form[`${meal}From`] ?? ''}
+                    onChange={(e) => set(`${meal}From`, e.target.value)}
                     className="w-32 font-mono"
                   />
-                </Label>
-                <Label className="flex items-center gap-2 text-xs font-normal">
-                  {t.checkOutTime}
+                  <span aria-hidden="true">–</span>
                   <Input
                     type="time"
-                    value={form.checkOutTime ?? ''}
-                    onChange={(e) => set('checkOutTime', e.target.value)}
+                    aria-label={`${meal === 'breakfast' ? t.breakfastTime : t.dinnerTime} ②`}
+                    value={form[`${meal}To`] ?? ''}
+                    onChange={(e) => set(`${meal}To`, e.target.value)}
                     className="w-32 font-mono"
                   />
-                </Label>
+                </div>
+              ))}
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="h-dinner-price" className="text-xs">
+                    {t.dinnerPrice}
+                  </Label>
+                  <Input
+                    id="h-dinner-price"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.5"
+                    value={form.dinnerPrice ?? ''}
+                    placeholder="€"
+                    onChange={(e) => set('dinnerPrice', e.target.value === '' ? undefined : Number(e.target.value))}
+                    className="font-mono"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span id="h-dinner-menu" className="text-xs font-medium">
+                    {t.dinnerMenu}
+                  </span>
+                  <div role="radiogroup" aria-labelledby="h-dinner-menu" className="flex gap-1">
+                    {(['buffet', 'course'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.dinnerMenu === m}
+                        onClick={() => set('dinnerMenu', form.dinnerMenu === m ? undefined : m)}
+                        className={cn(
+                          'h-9 flex-1 rounded-md border px-3 text-sm transition-colors',
+                          form.dinnerMenu === m ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
+                        )}
+                      >
+                        {t[`dinnerMenu_${m}`]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
+            </fieldset>
             <Label className="flex items-center gap-2 rounded-md border border-brand/40 bg-brand/5 px-3 py-2 font-medium sm:col-span-2">
               <Checkbox checked={Boolean(form.parador)} onCheckedChange={(checked) => set('parador', Boolean(checked))} />
               {t.paradorCheck}
@@ -881,6 +926,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
             <Label htmlFor="h-notes">{t.priceNotes}</Label>
             <Textarea id="h-notes" rows={4} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
           </div>
+          {hotel && <HotelComments hotel={hotel} />}
           {error && (
             <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}

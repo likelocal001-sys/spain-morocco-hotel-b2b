@@ -176,6 +176,7 @@ async function handle(req, res) {
     const { id, patch } = await readBody(req)
     const row = state.reservations.find((r) => r.id === id)
     row.data = { ...row.data, ...patch }
+    if (patch.status) row.status = patch.status
     row.version += 1
     return send(res, 200, { version: row.version })
   }

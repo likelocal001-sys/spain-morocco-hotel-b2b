@@ -461,3 +461,34 @@ test.describe('special requests on the lists', () => {
     }
   })
 })
+
+test.describe('cancelling a confirmed booking', () => {
+  test('the agency asks to cancel a confirmed, unpaid booking; operations get the cancel request', async ({ browser }) => {
+    await mock('/__edit', { id: 'E2E-2', patch: { status: 'confirmed' } })
+    const agencyContext = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(agencyContext, 'agency')
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    const row = agency.getByRole('row').filter({ hasText: 'Claim Group' })
+    await row.getByRole('button', { name: '취소 요청' }).click()
+    const dialog = agency.getByRole('dialog')
+    await expect(dialog).toContainText('확정된 예약입니다')
+    await dialog.getByRole('textbox').fill('모객 미달로 출발 취소')
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: '취소 요청 보내기' }).click()
+    await expect(row.getByRole('button', { name: '취소 요청' })).toHaveCount(0)
+    await agencyContext.close()
+
+    const opsContext = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(opsContext, 'admin')
+    const ops = await opsContext.newPage()
+    await ops.goto('/')
+    const opsRow = ops.getByRole('row').filter({ hasText: 'Claim Group' })
+    // The action button stays locked for anyone but the assignee; the flashing badge opens it for all.
+    await expect(opsRow.getByRole('button', { name: '취소 요청 처리' })).toBeVisible()
+    await opsRow.getByRole('button', { name: /^취소 요청 ·/ }).click()
+    await expect(ops.getByRole('dialog')).toContainText('고객사 취소 요청')
+    await expect(ops.getByRole('dialog')).toContainText('모객 미달로 출발 취소')
+    await opsContext.close()
+  })
+})

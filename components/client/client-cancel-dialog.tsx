@@ -15,12 +15,14 @@ import type { Reservation } from '@/lib/types'
 
 /**
  * 'direct': still pending, no hotel contacted → the agency cancels itself.
- * 'request': hotels are being contacted → the agency asks operations to cancel.
+ * 'request': hotels are being contacted, or the booking is confirmed (blocks held months ahead) → the
+ *   agency asks operations to cancel, so the blocks can be passed on or released before the deadline.
+ * Paid bookings go through operations directly.
  */
 export function agencyCancelMode(r: Reservation): 'direct' | 'request' | null {
   if (r.paid || stayPayments(r).some((p) => p.paid)) return null
   if (r.status === 'pending') return 'direct'
-  if (r.status === 'in_progress' && r.cancelRequest?.status !== 'open') return 'request'
+  if ((r.status === 'in_progress' || r.status === 'confirmed') && r.cancelRequest?.status !== 'open') return 'request'
   return null
 }
 
@@ -57,7 +59,7 @@ export function ClientCancelDialog({ reservation: r, onClose }: { reservation: R
             <>
               <li className="flex gap-2">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                {t.clientCancelRequestWarn}
+                {r.status === 'confirmed' ? t.clientCancelConfirmedWarn : t.clientCancelRequestWarn}
               </li>
               <li className="flex gap-2">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

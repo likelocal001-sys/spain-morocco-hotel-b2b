@@ -305,7 +305,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                 >
                   <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
                   <TableCell className="text-xs">{agencyName(r.agencyId)}</TableCell>
-                  <TableCell className="max-w-[220px] whitespace-normal">
+                  <TableCell className="min-w-[236px] max-w-[280px] whitespace-normal">
                     <button
                       type="button"
                       onClick={() => setWorkspaceId(r.id)}

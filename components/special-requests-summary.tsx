@@ -40,7 +40,7 @@ export function SpecialRequestsBox({ lines, className }: { lines: string[]; clas
       role="note"
       aria-label={t.specialRequestsTitle}
       className={cn(
-        'mt-1 flex w-full max-w-xs flex-col gap-0.5 rounded-md border-2 border-destructive bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive',
+        'mt-1 flex w-full min-w-[220px] max-w-[260px] flex-col gap-0.5 rounded-md border-2 border-destructive bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive',
         className,
       )}
     >

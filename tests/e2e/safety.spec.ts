@@ -444,5 +444,20 @@ test.describe('special requests on the lists', () => {
       }
       await context.close()
     }
+    // Spanish labels are longer: the box stays wide enough not to turn into a tall narrow column.
+    for (const who of ['agency', 'admin'] as const) {
+      const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+      await context.addInitScript(() => localStorage.setItem('lang', 'es'))
+      await signIn(context, who)
+      const page = await context.newPage()
+      await page.goto('/')
+      const box = page.getByRole('note', { name: 'Peticiones especiales · revisar' })
+      await expect(box).toBeVisible()
+      const size = (await box.boundingBox())!
+      expect(size.width).toBeGreaterThanOrEqual(220)
+      expect(size.height).toBeLessThan(150)
+      if (process.env.SHOT) await box.locator('xpath=ancestor::tr').screenshot({ path: `${process.env.SHOT}/${who}-es.png` })
+      await context.close()
+    }
   })
 })

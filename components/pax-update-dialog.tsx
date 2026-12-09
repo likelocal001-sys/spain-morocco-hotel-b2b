@@ -17,6 +17,7 @@ import {
   isRoomingList,
   isStatusSheet,
   matchesRef,
+  matchStatusRows,
   parseRoomingList,
   parsePastedStatus,
   parseStatusSheet,
@@ -61,7 +62,7 @@ interface Line {
   warnings: string[]
 }
 
-type Mode = { kind: 'status'; rows: StatusRow[]; unmatched: StatusRow[] } | { kind: 'rooming'; count: RoomingCount }
+type Mode = { kind: 'status'; rows: StatusRow[]; unmatched: StatusRow[]; ambiguous: StatusRow[] } | { kind: 'rooming'; count: RoomingCount }
 
 function RoomEdit({ rooms, onChange, id }: { rooms: RoomCounts; onChange: (r: RoomCounts) => void; id: string }) {
   return (
@@ -140,41 +141,36 @@ export function PaxUpdateDialog({
   /** Compare status-sheet rows with the bookings and show what the room rule does for each group. */
   function loadStatus(rows: StatusRow[]) {
     const next: Line[] = []
-    const unmatched: StatusRow[] = []
-    for (const row of rows) {
-      const matched = active.filter((r) => matchesRef(r, row.ref))
-      if (!matched.length) {
-        unmatched.push(row)
-        continue
+    // By the full REF first; groups named with the departure date only (KCT 0111 LM) by date and route.
+    const { pairs, unmatched, ambiguous } = matchStatusRows(rows, active)
+    for (const { row, reservation: r, byDate } of pairs) {
+      const days = daysToDeparture(r.checkIn)
+      const confirmed = row.confirmed || Boolean(r.departureConfirmed)
+      const p = statusSheetProposal(currentTarget(r), row.pax, days, confirmed)
+      const warnings: string[] = []
+      if (byDate) warnings.push(t.paxMatchedByDate.replace('{ref}', row.ref))
+      if (p.action === 'zero') warnings.push(t.paxZero)
+      if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
+      if (p.action === 'decrease') {
+        warnings.push(
+          days > REDUCE_FROM_DAYS
+            ? t.paxReduceConfirmed.replace('{days}', String(days))
+            : t.paxReduceNear.replace('{days}', String(days)),
+        )
       }
-      for (const r of matched) {
-        const days = daysToDeparture(r.checkIn)
-        const confirmed = row.confirmed || Boolean(r.departureConfirmed)
-        const p = statusSheetProposal(currentTarget(r), row.pax, days, confirmed)
-        const warnings: string[] = []
-        if (p.action === 'zero') warnings.push(t.paxZero)
-        if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
-        if (p.action === 'decrease') {
-          warnings.push(
-            days > REDUCE_FROM_DAYS
-              ? t.paxReduceConfirmed.replace('{days}', String(days))
-              : t.paxReduceNear.replace('{days}', String(days)),
-          )
-        }
-        next.push({
-          key: `${r.id}-${row.sheet}-${row.row}`,
-          reservation: r,
-          include: p.apply || (row.confirmed && !r.departureConfirmed),
-          locked: true,
-          rooms: p.rooms,
-          pax: row.pax,
-          tc: row.tc,
-          status: row,
-          warnings,
-        })
-      }
+      next.push({
+        key: `${r.id}-${row.sheet}-${row.row}`,
+        reservation: r,
+        include: p.apply || (row.confirmed && !r.departureConfirmed),
+        locked: true,
+        rooms: p.rooms,
+        pax: row.pax,
+        tc: row.tc,
+        status: row,
+        warnings,
+      })
     }
-    setMode({ kind: 'status', rows, unmatched })
+    setMode({ kind: 'status', rows, unmatched, ambiguous })
     setLines(next)
   }
 
@@ -510,6 +506,22 @@ export function PaxUpdateDialog({
 
             {mode.kind === 'status' && (
               <p className="text-[11px] text-muted-foreground">{t.paxRuleNote}</p>
+            )}
+
+            {mode.kind === 'status' && mode.ambiguous.length > 0 && (
+              <div role="alert" className="rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
+                <p className="flex items-start gap-2 font-medium">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  {t.paxAmbiguous}
+                </p>
+                <ul className="mt-1 grid gap-0.5 pl-5 font-mono text-[11px]">
+                  {mode.ambiguous.map((u) => (
+                    <li key={`${u.sheet}-${u.row}`}>
+                      {u.ref} · {u.departure ? formatShortDate(u.departure, lang) : '—'} · {u.inOut} · PAX {u.pax}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             {mode.kind === 'status' && mode.unmatched.length > 0 && (

@@ -268,3 +268,41 @@ ${line(5, '0119', '96', 7, '<td style="color:#ff0000;font-size:10pt">●</td>')}
 ${line(6, '0115', '93', 20, '<td style="color:#000000;">●</td>')}</table>`
   assert.deepEqual(parsePastedStatus('', gs)!.rows.map((r) => [r.ref, r.confirmed]), [['011996', true], ['011593', false]])
 })
+
+test('groups named with the departure date only (KCT 0111 LM) are matched by date and route', async () => {
+  const { matchStatusRows, parsePastedStatus } = await import('@/lib/pax-files')
+  type R = import('@/lib/types').Reservation
+  const booking = (id: string, groupName: string, checkIn: string) => ({ id, groupName, checkIn }) as R
+  const bookings = [
+    booking('A', 'TON 0119 96 OZR', '2027-01-19'),
+    booking('B', 'KCT 0111 LM', '2027-01-11'),
+    booking('C', 'KCT 0330 ML', '2027-03-30'),
+    booking('D', 'KCT 0322 LM', '2027-03-23'),
+    booking('E', 'KCT 0329 LM', '2027-03-29'),
+    booking('F', 'KCT 0329 LM', '2027-03-29'),
+    booking('G', 'KCT 0125 LM', '2027-01-25'),
+  ]
+  const tab = (cells: (string | number)[]) => cells.join('\t')
+  const line = (mmdd: string, seq: string, date: string, inOut: string, pax: number, name = 'KCT 스포 9일') =>
+    tab([1, date, mmdd, seq, name, inOut, 'KE', pax, 1, '', 'MD', 'EURASIA', '', 'S', ''])
+  const text = [
+    line('0119', '96', '2027-01-19', 'MAD-BCN', 7, 'TON 스포 9일 OZ'),
+    line('0111', '97', '2027-01-11', 'LIS-MAD', 22), // KCT with a number on the sheet
+    line('0330', '', '2027-03-30', 'MAD-LIS', 18), // KCT without a number
+    line('0322', '12', '2027-03-22', 'LIS-MAD', 25), // hotel check-in the day after departure
+    line('0329', '13', '2027-03-29', 'LIS-MAD', 20), // two KCT bookings that day: not guessed
+    line('0125', '55', '2027-01-25', 'LIS-MAD', 30, 'TON 스포 10일'), // a TON line not in the system, same date
+  ].join('\r\n')
+  const { rows } = parsePastedStatus(text)!
+  const { pairs, unmatched, ambiguous } = matchStatusRows(rows, bookings)
+  assert.deepEqual(
+    pairs.map((p) => [p.reservation.id, p.row.ref, p.byDate]),
+    [['A', '011996', false], ['B', '011197', true], ['C', '0330', true], ['D', '032212', true]],
+  )
+  assert.deepEqual(ambiguous.map((r) => r.ref), ['032913'])
+  assert.deepEqual(unmatched.map((r) => r.ref), ['012555'])
+
+  // The route letters must agree: LM is LIS-MAD, not MAD-LIS.
+  const wrongRoute = matchStatusRows(parsePastedStatus(line('0111', '97', '2027-01-11', 'MAD-LIS', 22))!.rows, bookings)
+  assert.equal(wrongRoute.pairs.length, 0)
+})

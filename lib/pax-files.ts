@@ -14,6 +14,9 @@ function toISO(v: GridValue): string | undefined {
   if (typeof v === 'number' && v > 20000 && v < 80000) {
     return new Date(Date.UTC(1899, 11, 30) + v * 86400000).toISOString().slice(0, 10)
   }
+  // Pasted text: 2027-01-19, 2027.01.19, 2027/1/19 (a time part may follow).
+  const m = typeof v === 'string' ? v.trim().match(/^(20\d\d)[-./](\d{1,2})[-./](\d{1,2})/) : null
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
   return undefined
 }
 
@@ -55,6 +58,8 @@ export interface StatusRow {
   tc: number
   confirmed: boolean
   remark: string
+  /** Every cell of the line, for telling which brand (KCT, TON…) the line belongs to. */
+  line: string
 }
 
 /**
@@ -122,7 +127,9 @@ export function parseStatusSheet(grid: Grid, sheet: string, redAt?: RedAt): Stat
   for (let r = header + 1; r < grid.length; r++) {
     const row = grid[r]
     const ref = joinRef(row[refCol] ?? null, row[refCol + 1] ?? null)
-    if (!ref || ref.length < 5) continue
+    // A REF is the departure MMDD plus the group's number; some groups have only the MMDD (KCT).
+    const pax = paxCol >= 0 ? num(row[paxCol] ?? null) : undefined
+    if (!ref || ref.length < 4 || (ref.length === 4 && pax == null)) continue
     rows.push({
       sheet,
       row: r + 1,
@@ -130,12 +137,13 @@ export function parseStatusSheet(grid: Grid, sheet: string, redAt?: RedAt): Stat
       departure: dateCol >= 0 ? toISO(row[dateCol] ?? null) : undefined,
       tourName: nameCol >= 0 ? text(row[nameCol] ?? null) : '',
       inOut: inOutCol >= 0 ? text(row[inOutCol] ?? null) : '',
-      pax: (paxCol >= 0 ? num(row[paxCol] ?? null) : 0) ?? 0,
+      pax: pax ?? 0,
       // The column right after PAX holds the number of tour conductors.
       tc: (paxCol >= 0 ? num(row[paxCol + 1] ?? null) : 0) ?? 0,
       // A red circle anywhere on the line (normally the 출확여부 column; a copied range may be shifted).
       confirmed: row.some((v, c) => isRedCircle(v, redAt?.(r, c) ?? false)),
       remark: remarkCol >= 0 ? text(row[remarkCol] ?? null) : '',
+      line: row.map(text).join(' '),
     })
   }
   return rows
@@ -254,6 +262,80 @@ export function parsePastedStatus(text: string, html?: string): PastedStatus | n
   // No header row: the usual one goes on top, so the colour rows move down by one.
   const rows = parseStatusSheet([STATUS_SHEET_HEADER, ...grid], '붙여넣기', redAt && ((r, c) => redAt(r - 1, c)))
   return rows.length ? { rows, colorUnknown } : null
+}
+
+/** Digits of a group name, e.g. "KCT 0111 LM" → "0111", "TON 0119 96 OZR" → "011996". */
+const nameDigits = (name: string) => name.replace(/\D/g, '')
+
+/** Brand of a group name: "KCT 0111 LM" → "KCT". */
+const namePrefix = (name: string) => name.trim().match(/^([A-Za-z]{2,})\s/)?.[1].toUpperCase() ?? ''
+
+/** Route letters of a group name: "KCT 0111 LM" → "LM". */
+const nameRoute = (name: string) => name.match(/(?:^|\s)([A-Z]{2})(?:\s|$)/g)?.map((x) => x.trim()) ?? []
+
+/** IN-OUT "LIS-MAD" → "LM". */
+const routeLetters = (inOut: string) => {
+  const parts = inOut.toUpperCase().split(/[^A-Z]+/).filter(Boolean)
+  return parts.length === 2 ? parts[0][0] + parts[1][0] : ''
+}
+
+const dayDiff = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000
+
+/**
+ * A booking whose name carries only the departure MMDD (no group number, e.g. "KCT 0111 LM") matches a
+ * status-sheet line by date: same MMDD, hotel check-in within 3 days of the departure, and the route
+ * letters (LM = LIS-MAD) when both sides have them.
+ */
+export function matchesByDate(r: Reservation, row: StatusRow, prefixes: string[] = []) {
+  const mmdd = row.ref.slice(0, 4)
+  // A line naming another brand ("TON …" while the booking is "KCT …") is never this booking.
+  const brand = namePrefix(r.groupName)
+  const words = new Set(row.line.toUpperCase().match(/[A-Z]+/g) ?? [])
+  if (brand && !words.has(brand) && prefixes.some((p) => p !== brand && words.has(p))) return false
+  if (nameDigits(r.groupName) !== mmdd) return false
+  const departure =
+    row.departure ?? (r.checkIn ? `${r.checkIn.slice(0, 4)}-${mmdd.slice(0, 2)}-${mmdd.slice(2, 4)}` : undefined)
+  if (!departure || !r.checkIn || dayDiff(departure, r.checkIn) > 3) return false
+  const route = routeLetters(row.inOut)
+  const named = nameRoute(r.groupName)
+  if (route && named.length && !named.includes(route)) return false
+  return true
+}
+
+export interface StatusMatch {
+  row: StatusRow
+  reservation: Reservation
+  /** Matched by departure date (the name has no group number): worth a look. */
+  byDate: boolean
+}
+
+/**
+ * Pair status-sheet lines with bookings: by the full REF first; then, for the lines left, by date for
+ * bookings named with the MMDD only. A date match that is not one-to-one is not guessed: those lines are
+ * returned as ambiguous.
+ */
+export function matchStatusRows(rows: StatusRow[], bookings: Reservation[]) {
+  const pairs: StatusMatch[] = []
+  const rest: StatusRow[] = []
+  for (const row of rows) {
+    // A REF without the group number ("0111") only says the date: that is matched by date below.
+    const matched = row.ref.length > 4 ? bookings.filter((r) => matchesRef(r, row.ref)) : []
+    if (matched.length) matched.forEach((reservation) => pairs.push({ row, reservation, byDate: false }))
+    else rest.push(row)
+  }
+  const taken = new Set(pairs.map((p) => p.reservation.id))
+  const prefixes = [...new Set(bookings.map((r) => namePrefix(r.groupName)).filter(Boolean))]
+  const candidates = new Map(rest.map((row) => [row, bookings.filter((r) => !taken.has(r.id) && matchesByDate(r, row, prefixes))]))
+  const claims = new Map<string, number>()
+  for (const list of candidates.values()) for (const r of list) claims.set(r.id, (claims.get(r.id) ?? 0) + 1)
+  const unmatched: StatusRow[] = []
+  const ambiguous: StatusRow[] = []
+  for (const [row, list] of candidates) {
+    if (!list.length) unmatched.push(row)
+    else if (list.length > 1 || claims.get(list[0].id)! > 1) ambiguous.push(row)
+    else pairs.push({ row, reservation: list[0], byDate: true })
+  }
+  return { pairs, unmatched, ambiguous }
 }
 
 /* ------------------------------------------------------------------ rooming list */

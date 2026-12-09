@@ -6,7 +6,7 @@ import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
 import { RequestOutcomeList } from '@/components/request-outcomes'
 import { SpecialRequestsSummary } from '@/components/special-requests-summary'
-import { DepartureBadge } from '@/components/departure-badge'
+import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
 import { ProofChip, ProofReviewDialog } from '@/components/client-proof'
 import { useState } from 'react'
 import type { DocumentKind } from '@/components/document-dialog'
@@ -75,17 +75,12 @@ export function ClientReservationsTable({
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
               <TableCell className="min-w-[236px] max-w-[280px] text-sm font-medium whitespace-normal">
                 {r.groupName}
+                <PaxBadge reservation={r} />
                 <DepartureBadge reservation={r} />
                 <SpecialRequestsSummary reservation={r} />
                 {hasOpenRoomChange(r) && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/25 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
                     {t.roomChangePendingAgency} {formatRooms(r.roomChange!.from)} → {formatRooms(r.roomChange!.to)}
-                  </span>
-                )}
-                {r.pax != null && (
-                  <span className="mt-1 block text-[11px] text-muted-foreground">
-                    PAX {r.pax}
-                    {r.tc ? ` + T/C ${r.tc}` : ''}
                   </span>
                 )}
                 {r.status !== 'cancelled' && r.cancelRequest?.status === 'open' && (

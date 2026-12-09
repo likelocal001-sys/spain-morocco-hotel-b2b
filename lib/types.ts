@@ -272,6 +272,8 @@ export interface Reservation {
   pax?: number
   /** Tour conductors. */
   tc?: number
+  /** When and from which file the head count last came, and what it was before. */
+  paxUpdate?: PaxUpdate
   /** Room change waiting for the hotels to be updated. `rooms` keeps what the hotels hold until it is applied. */
   roomChange?: RoomChange
   roomHistory?: RoomVersion[]
@@ -495,4 +497,12 @@ export interface DepartureConfirmed {
   by: 'agency' | 'ops'
   /** The status sheet (file name, or the pasted-range label) that marked it. */
   fileName?: string
+}
+
+export interface PaxUpdate {
+  at: string
+  source: 'status' | 'rooming'
+  fileName?: string
+  /** Head count before this file (absent the first time). */
+  prev?: number
 }

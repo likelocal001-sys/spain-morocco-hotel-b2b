@@ -33,7 +33,7 @@ import {
 import { ROOM_ORDER, ROOM_SHORT, buildRoomUpdate, formatRooms, roomDiff, twinsCommitted } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { AttachedFile, Reservation, RoomCounts } from '@/lib/types'
+import type { AttachedFile, PaxUpdate, Reservation, RoomCounts } from '@/lib/types'
 
 /** Red font in an uploaded workbook: the cell's own font, or a red run of rich text. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -256,7 +256,8 @@ export function PaxUpdateDialog({
     if (!mode || (!file && !pasted)) return
     const sourceName = file?.name ?? t.paxPastedName
     const chosen = lines.filter((l) => l.include)
-    if (!chosen.length || chosen.some(lineTooEarly)) return
+    const count = mode.kind === 'status' ? lines.length : chosen.length
+    if (!count || chosen.some(lineTooEarly)) return
     setBusy(true)
     let attached: AttachedFile | undefined
     if (mode.kind === 'rooming' && file) {
@@ -268,24 +269,35 @@ export function PaxUpdateDialog({
       }
     }
     let changes = 0
-    for (const l of chosen) {
+    const at = new Date().toISOString()
+    // Every group on the status sheet gets its new head count, even when its rooms stay as they are.
+    const targets = mode.kind === 'status' ? lines : chosen
+    for (const l of targets) {
+      const paxUpdate: PaxUpdate = { at, source: mode.kind, fileName: sourceName, prev: l.reservation.pax }
+      if (!l.include) {
+        updateReservation(l.reservation.id, { pax: l.pax, tc: l.tc, paxUpdate })
+        continue
+      }
       const patch = buildRoomUpdate(
         l.reservation,
         { rooms: l.rooms, pax: l.pax, tc: l.tc, source: mode.kind, fileName: sourceName },
         isOps ? 'ops' : 'agency',
       )
+      patch.paxUpdate = paxUpdate
       if (patch.roomChange) changes++
       if (newlyConfirmed(l)) {
-        patch.departureConfirmed = { at: new Date().toISOString(), by: isOps ? 'ops' : 'agency', fileName: sourceName }
+        patch.departureConfirmed = { at, by: isOps ? 'ops' : 'agency', fileName: sourceName }
       }
       updateReservation(l.reservation.id, attached ? { ...patch, roomingList: attached } : patch)
     }
     setBusy(false)
-    toast.success(t.paxDoneToast.replace('{n}', String(chosen.length)).replace('{c}', String(changes)))
+    toast.success(t.paxDoneToast.replace('{n}', String(count)).replace('{c}', String(changes)))
     close(false)
   }
 
   const chosen = lines.filter((l) => l.include)
+  /** Status sheets save every matched group's head count; rooming lists only the ticked groups. */
+  const submitCount = mode?.kind === 'status' ? lines.length : chosen.length
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -422,7 +434,7 @@ export function PaxUpdateDialog({
                           </td>
                           <td className="px-2 py-1.5 align-top text-xs whitespace-nowrap">
                             <span className="font-mono">
-                              {r.pax ?? '—'} → <b>{l.pax}</b>
+                              {r.pax ?? '—'} → <b className="text-base">{l.pax}</b>
                               {l.tc ? ` + T/C ${l.tc}` : ''}
                             </span>
                             {paxDelta != null && paxDelta !== 0 && (
@@ -555,11 +567,11 @@ export function PaxUpdateDialog({
               <Button variant="outline" disabled={busy} onClick={reset}>
                 {t.importOtherFile}
               </Button>
-              <Button disabled={busy || chosen.length === 0 || chosen.some(lineTooEarly)} onClick={submit}>
+              <Button disabled={busy || submitCount === 0 || chosen.some(lineTooEarly)} onClick={submit}>
                 {busy
                   ? '…'
                   : t.paxSubmit
-                      .replace('{n}', String(chosen.length))
+                      .replace('{n}', String(submitCount))
                       .replace('{c}', String(chosen.filter((l) => roomDiff(l.reservation.rooms, l.rooms).length).length))}
               </Button>
             </>

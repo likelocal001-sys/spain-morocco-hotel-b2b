@@ -23,6 +23,7 @@ import type { Hotel, Reservation } from '@/lib/types'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { HandleGuard } from './assignee'
+import { DepositNotice } from '@/components/departure-badge'
 
 export {
   buildCancellationEmail,
@@ -117,6 +118,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
           <DialogDescription>{t.emailDesc}</DialogDescription>
         </DialogHeader>
         <HandleGuard reservation={reservation}>
+          <DepositNotice reservation={reservation} />
           {!agency.billing && (
             <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

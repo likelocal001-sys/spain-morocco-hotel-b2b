@@ -247,6 +247,11 @@ export interface Reservation {
   /** The agency's order Excel (수배서) the booking was imported from, and the sheet of this group. */
   orderFile?: AttachedFile
   orderSheet?: string
+  /**
+   * 출확: the agency's status sheet marks the departure as confirmed. The head count is final, so the
+   * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 30 days out.
+   */
+  departureConfirmed?: DepartureConfirmed
   requestTags: RequestTag[]
   requests: string
   status: ReservationStatus
@@ -483,4 +488,11 @@ export interface Agency {
   billing?: AgencyBilling
   billingPending?: AgencyBillingPending
   billingLog?: AgencyBillingLogEntry[]
+}
+
+export interface DepartureConfirmed {
+  at: string
+  by: 'agency' | 'ops'
+  /** The status sheet (file name, or the pasted-range label) that marked it. */
+  fileName?: string
 }

@@ -9,15 +9,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { uploadAttachment } from '@/lib/attachments'
 import { worksheetGrid } from '@/lib/excel-order'
-import { formatShortDate } from '@/lib/format'
+import { daysUntil, formatShortDate } from '@/lib/format'
 import {
   isRoomingList,
   isStatusSheet,
   matchesRef,
   parseRoomingList,
   parseStatusSheet,
-  roomsForPax,
   sameRooms,
+  statusSheetProposal,
   type RoomingCount,
   type StatusRow,
 } from '@/lib/pax-files'
@@ -64,8 +64,19 @@ function RoomEdit({ rooms, onChange, id }: { rooms: RoomCounts; onChange: (r: Ro
   )
 }
 
-/** Upload a 모객현황표 or a rooming list, compare with each group's rooms and raise room change requests. */
-export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/**
+ * Upload a 모객현황표 or a rooming list, compare with each group's rooms and raise room change requests.
+ * With `reservation`, only that group's rooming list is accepted (the button on each booking row).
+ */
+export function PaxUpdateDialog({
+  open,
+  onOpenChange,
+  reservation,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  reservation?: Reservation
+}) {
   const { t, lang, role, reservations, agencyName, updateReservation } = useApp()
   const isOps = role !== 'client'
   const [file, setFile] = useState<File | null>(null)
@@ -105,8 +116,12 @@ export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenC
         .filter((ws) => !ws.state || ws.state === 'visible')
         .map((ws) => ({ name: ws.name, grid: worksheetGrid(ws).grid }))
 
-      const statusGrids = grids.filter((g) => isStatusSheet(g.grid))
+      const statusGrids = reservation ? [] : grids.filter((g) => isStatusSheet(g.grid))
       const roomingGrid = grids.find((g) => isRoomingList(g.grid))
+      if (reservation && !roomingGrid) {
+        setError(t.paxNeedRooming)
+        return
+      }
       if (statusGrids.length) {
         const rows = statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name))
         const next: Line[] = []
@@ -118,18 +133,17 @@ export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenC
             continue
           }
           for (const r of matched) {
-            const suggested = roomsForPax(row.pax, row.tc)
+            const days = daysUntil(r.checkIn)
+            const p = statusSheetProposal(currentTarget(r), row.pax, days)
             const warnings: string[] = []
-            if (row.pax === 0) warnings.push(t.paxZero)
-            const deltas = roomDiff(currentTarget(r), suggested)
-            const grows = deltas.some((d) => d.delta > 0)
-            // Releasing rooms early can lose the block if sales pick up, so reductions are opt-in.
-            if (row.pax > 0 && deltas.length && !grows) warnings.push(t.paxReduceOptIn)
+            if (p.action === 'zero') warnings.push(t.paxZero)
+            if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
+            if (p.action === 'decrease') warnings.push(t.paxReduceNear.replace('{days}', String(days)))
             next.push({
               key: `${r.id}-${row.sheet}-${row.row}`,
               reservation: r,
-              include: row.pax > 0 && grows,
-              rooms: row.pax > 0 ? suggested : currentTarget(r),
+              include: p.apply,
+              rooms: p.rooms,
               pax: row.pax,
               tc: row.tc,
               status: row,
@@ -141,12 +155,15 @@ export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenC
         setLines(next)
       } else if (roomingGrid) {
         const count = parseRoomingList(roomingGrid.grid)
-        const matched = active.filter((r) => matchesRef(r, count.ref))
+        const matched = reservation ? [reservation] : active.filter((r) => matchesRef(r, count.ref))
         if (!matched.length) {
           setError(t.paxNoMatch.replace('{ref}', count.ref || '?'))
           return
         }
         const warnings: string[] = []
+        if (reservation && count.ref && !matchesRef(reservation, count.ref)) {
+          warnings.push(t.paxRefOther.replace('{ref}', count.ref))
+        }
         if (count.codeMatches === false && count.codeRooms) {
           warnings.push(t.paxCodeMismatch.replace('{code}', `${count.code} (${formatRooms(count.codeRooms)})`))
         }
@@ -217,7 +234,7 @@ export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenC
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Users className="size-5" aria-hidden="true" />
-            {t.paxTitle}
+            {reservation ? `${t.roomingUploadTitle} · ${reservation.groupName}` : t.paxTitle}
           </DialogTitle>
           <DialogDescription>{mode ? (mode.kind === 'status' ? t.paxStatusDesc : t.paxRoomingDesc) : t.paxDesc}</DialogDescription>
         </DialogHeader>
@@ -246,7 +263,7 @@ export function PaxUpdateDialog({ open, onOpenChange }: { open: boolean; onOpenC
             >
               <Upload className="size-6 text-primary" aria-hidden="true" />
               <span className="text-sm font-medium text-primary">{busy ? t.importReading : t.importChoose}</span>
-              <span className="text-xs text-muted-foreground">{t.paxHint}</span>
+              <span className="text-xs text-muted-foreground">{reservation ? t.roomingHintRow : t.paxHint}</span>
             </label>
           </>
         )}

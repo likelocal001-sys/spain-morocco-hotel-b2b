@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { USERS, tokenFor } from './fixtures.mjs'
-import { ADMIN_ID, mock, resetMock, signIn } from './helpers'
+import { ADMIN_ID, mock, resetMock, signIn, MOCK } from './helpers'
 
 test.beforeEach(async () => {
   await resetMock()
@@ -490,5 +490,87 @@ test.describe('cancelling a confirmed booking', () => {
     await expect(ops.getByRole('dialog')).toContainText('고객사 취소 요청')
     await expect(ops.getByRole('dialog')).toContainText('모객 미달로 출발 취소')
     await opsContext.close()
+  })
+})
+
+test.describe('weekly status sheet and rooming lists', () => {
+  async function xlsx(rows: (string | number | null)[][]) {
+    const ExcelJS = (await import('exceljs')).default
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('10월')
+    rows.forEach((r) => ws.addRow(r))
+    return Buffer.from(await wb.xlsx.writeBuffer())
+  }
+  const iso = (days: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() + days)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+
+  test('twins = guests / 2 + 2; more is always asked, fewer only within 30 days; rooming list per group', async ({ browser }) => {
+    const block = { single: 3, twin: 15, triple: 0 }
+    await mock('/__edit', { id: 'E2E-1', patch: { groupName: 'TON 100257 Far', rooms: block } })
+    await mock('/__edit', { id: 'E2E-2', patch: { groupName: 'TON 100258 More', rooms: block } })
+    const soon = iso(20)
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        groupName: 'TON 100259 Soon',
+        rooms: block,
+        checkIn: soon,
+        checkOut: iso(22),
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: soon, checkOut: iso(22), stars: 4, hotelId: 'h-e2e' }],
+      },
+    })
+    const sheet = await xlsx([
+      ['10월'],
+      ['NO', '출발일', 'TOUR REF NO.', null, 'TOUR NAME', 'IN-OUT', '항공', 'PAX', 'T/C', 'CLIENT', '출확여부', 'REMARK'],
+      [1, '1002', '1002', 57, '스포 9일 TW', 'BCN-BCN', 'TW', 22, 1, 'EURASIA', '', ''],
+      [2, '1002', '1002', 58, '스포 9일 TW', 'BCN-BCN', 'TW', 33, 1, 'EURASIA', 'O', ''],
+      [3, '1002', '1002', 59, '스포 9일 TW', 'BCN-BCN', 'TW', 22, 1, 'EURASIA', 'O', ''],
+    ])
+
+    const context = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'status.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: sheet })
+    const line = (name: string) => dialog.getByRole('row').filter({ hasText: name })
+    await expect(line('TON 100257 Far')).toContainText('30일 이상 남아 블록 유지')
+    await expect(line('TON 100257 Far').getByRole('checkbox')).not.toBeChecked()
+    await expect(line('TON 100258 More').getByRole('checkbox')).toBeChecked()
+    await expect(line('TON 100258 More')).toContainText('T +4')
+    await expect(line('TON 100259 Soon').getByRole('checkbox')).toBeChecked()
+    await expect(line('TON 100259 Soon')).toContainText('T -2')
+    await dialog.getByRole('button', { name: '2건 반영 · 객실 변경 2건' }).click()
+    await expect(dialog).toBeHidden()
+
+    const state = await (await fetch(`${MOCK}/__state`)).json()
+    const data = (id: string) => state.reservations.find((r: { id: string }) => r.id === id).data
+    expect(data('E2E-1').roomChange).toBeUndefined()
+    expect(data('E2E-2').roomChange.to).toEqual({ single: 3, twin: 19, triple: 0 })
+    expect(data('E2E-3').roomChange.to).toEqual({ single: 3, twin: 13, triple: 0 })
+
+    // The final rooming list goes on the group's own row.
+    const rooming = await xlsx([
+      ['ROOMING LIST'],
+      ['REF :', 'TON 100259'],
+      ['NO.', 'ROOM TYPE', 'NAME'],
+      [1, 'TWN - 1', 'KIM A'],
+      [2, 'TWN - 1', 'LEE B'],
+      [3, 'SGL - 1', 'PARK C'],
+    ])
+    await page.getByRole('row').filter({ hasText: 'TON 100259 Soon' }).getByRole('button', { name: '루밍리스트' }).click()
+    const rd = page.getByRole('dialog')
+    await expect(rd).toContainText('루밍리스트 올리기 · TON 100259 Soon')
+    await rd.locator('input[type=file]').setInputFiles({ name: 'rooming.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: rooming })
+    await expect(rd.getByRole('row').filter({ hasText: 'TON 100259 Soon' })).toBeVisible()
+    await rd.getByRole('button', { name: /건 반영/ }).click()
+    await expect(rd).toBeHidden()
+    const after = await (await fetch(`${MOCK}/__state`)).json()
+    expect(after.reservations.find((r: { id: string }) => r.id === 'E2E-3').data.roomChange.to).toEqual({ single: 1, twin: 1, triple: 0 })
+    await context.close()
   })
 })

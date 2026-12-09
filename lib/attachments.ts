@@ -5,7 +5,7 @@ import type { AttachedFile } from '@/lib/types'
 export const ATTACHMENT_BUCKET = 'attachments'
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
-export type AttachmentFolder = 'rooming' | 'voucher' | 'evidence'
+export type AttachmentFolder = 'rooming' | 'voucher' | 'evidence' | 'order'
 
 const MIME_BY_EXT: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -22,6 +22,8 @@ export const ATTACHMENT_EXTENSIONS: Record<AttachmentFolder, string[]> = {
   voucher: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
   // Screenshots of hotel / agency emails that prove a checklist step was really done.
   evidence: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+  // The agency's order Excel (수배서), linked from every booking imported from it.
+  order: ['xlsx'],
 }
 
 export const fileExtension = (name: string) => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '')

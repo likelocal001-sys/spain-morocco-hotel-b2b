@@ -244,6 +244,9 @@ export interface Reservation {
   rooms: RoomCounts
   breakfast: boolean
   roomingList?: AttachedFile
+  /** The agency's order Excel (수배서) the booking was imported from, and the sheet of this group. */
+  orderFile?: AttachedFile
+  orderSheet?: string
   requestTags: RequestTag[]
   requests: string
   status: ReservationStatus

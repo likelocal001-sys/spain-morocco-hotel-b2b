@@ -207,6 +207,12 @@ async function handle(req, res) {
 
   if (!user) return send(res, 401, { message: 'JWT required' })
 
+  const upload = path.match(/^\/storage\/v1\/object\/attachments\/(.+)$/)
+  if (upload && req.method === 'POST') {
+    await readBody(req).catch(() => null)
+    return send(res, 200, { Key: `attachments/${upload[1]}`, Id: upload[1] })
+  }
+
   // --- rpc ---
   const rpc = path.match(/^\/rest\/v1\/rpc\/(\w+)$/)
   if (rpc) {

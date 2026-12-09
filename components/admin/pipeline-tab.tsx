@@ -47,6 +47,7 @@ import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
 import { SpecialRequestsSummary } from '@/components/special-requests-summary'
+import { DepartureBadge } from '@/components/departure-badge'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
@@ -319,6 +320,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     >
                     {r.groupName}
                   </button>
+                  <DepartureBadge reservation={r} />
                   <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
                   <UrgentChangeChip reservation={r} className="mt-1" />

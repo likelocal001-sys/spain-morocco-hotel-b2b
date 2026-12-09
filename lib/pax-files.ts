@@ -57,6 +57,16 @@ export interface StatusRow {
   remark: string
 }
 
+/**
+ * 출확 (departure confirmed): the agency marks the group with a circle, typed as O, ●, ○, ◎, ⭕ or 🔴
+ * (copied from Excel the red colour is lost, the character stays), or writes 확정 / Y / V.
+ */
+const CIRCLE = /^(●|○|◯|◎|⭕|🔴)$/
+
+export function isConfirmedMark(v: GridValue) {
+  return /^(o|●|○|◯|◎|⭕|🔴|⚫|•|v|✓|✔|y|yes|확정|출확|출발확정)$/i.test(text(v).replace(/\s+/g, ''))
+}
+
 export function isStatusSheet(grid: Grid) {
   return grid.some((row) => row.some((v) => /^TOUR\s*REF/i.test(text(v))))
 }
@@ -90,7 +100,8 @@ export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
       pax: (paxCol >= 0 ? num(row[paxCol] ?? null) : 0) ?? 0,
       // The column right after PAX holds the number of tour conductors.
       tc: (paxCol >= 0 ? num(row[paxCol + 1] ?? null) : 0) ?? 0,
-      confirmed: confCol >= 0 && /^O$/i.test(text(row[confCol] ?? null)),
+      // A circle symbol anywhere on the line counts too, in case the copied range is shifted.
+      confirmed: (confCol >= 0 && isConfirmedMark(row[confCol] ?? null)) || row.some((v) => CIRCLE.test(text(v))),
       remark: remarkCol >= 0 ? text(row[remarkCol] ?? null) : '',
     })
   }
@@ -98,7 +109,7 @@ export function parseStatusSheet(grid: Grid, sheet: string): StatusRow[] {
 }
 
 /** Columns of the agency's 모객현황표, in order, used when a pasted range has no header row. */
-export const STATUS_SHEET_HEADER = ['NO', '출발일', 'TOUR REF NO.', '', 'TOUR NAME', 'IN-OUT', '항공', 'PAX', 'T/C', 'CLIENT', 'LOCAL', '출확여부', '지역', 'REMARK']
+export const STATUS_SHEET_HEADER = ['NO', '출발일', 'TOUR REF NO.', '', 'TOUR NAME', 'IN-OUT', '항공', 'PAX', 'T/C', '보유좌석', 'CLIENT', 'LOCAL', '출확여부', '지역', 'REMARK']
 
 /** Excel copies a range as tab-separated text; cells with line breaks or tabs come in double quotes. */
 export function parsePastedGrid(text: string): Grid {
@@ -279,9 +290,12 @@ export function twinsNeeded(pax: number) {
   return Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS
 }
 
-/** Core rule: twins held at a hotel are never reduced more than 30 days before departure. */
-export function twinReductionTooEarly(heldTwin: number, nextTwin: number, days: number) {
-  return nextTwin < heldTwin && days > REDUCE_FROM_DAYS
+/**
+ * Core rule: twins held at a hotel are never reduced more than 30 days before departure,
+ * unless the departure is confirmed (출확): then the head count is final and the block follows it.
+ */
+export function twinReductionTooEarly(heldTwin: number, nextTwin: number, days: number, departureConfirmed = false) {
+  return nextTwin < heldTwin && days > REDUCE_FROM_DAYS && !departureConfirmed
 }
 
 export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
@@ -290,16 +304,16 @@ export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
  * What a weekly status sheet line means for a group's block (twins only; singles and triples follow
  * the rooming list): twins needed = guests / 2 rounded up, plus two spare.
  *  - more needed than held → increase, whenever it is
- *  - fewer needed, departure within 30 days → reduce to the need (spare kept)
- *  - fewer needed, departure further away → keep the block
+ *  - fewer needed, departure within 30 days or confirmed (출확) → reduce to the need (spare kept)
+ *  - fewer needed, departure further away and not confirmed → keep the block
  */
-export function statusSheetProposal(current: RoomCounts, pax: number, daysToDeparture: number) {
+export function statusSheetProposal(current: RoomCounts, pax: number, daysToDeparture: number, departureConfirmed = false) {
   const needed: RoomCounts = { ...current, twin: twinsNeeded(pax) }
   let action: StatusAction
   if (pax <= 0) action = 'zero'
   else if (needed.twin > current.twin) action = 'increase'
   else if (needed.twin === current.twin) action = 'none'
-  else action = daysToDeparture <= REDUCE_FROM_DAYS ? 'decrease' : 'hold'
+  else action = daysToDeparture <= REDUCE_FROM_DAYS || departureConfirmed ? 'decrease' : 'hold'
   const rooms = action === 'increase' || action === 'decrease' ? needed : current
   return { action, needed, rooms, apply: action === 'increase' || action === 'decrease' }
 }

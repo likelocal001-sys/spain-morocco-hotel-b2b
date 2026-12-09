@@ -211,15 +211,24 @@ test('weekly status sheet: twins = guests / 2 + 2 spare; reduce only within 30 d
   assert.equal(statusSheetProposal(block, 26, 10).action, 'none')
   assert.equal(statusSheetProposal(block, 0, 10).action, 'zero')
   assert.equal(statusSheetProposal(block, 0, 10).apply, false)
+  // 출확 (departure confirmed): the head count is final, so the block follows it even 41 days out.
+  assert.equal(statusSheetProposal(block, 7, 41).action, 'hold')
+  assert.deepEqual(statusSheetProposal(block, 7, 41, true).rooms, { single: 3, twin: 6, triple: 0 })
+  assert.deepEqual(statusSheetProposal(block, 20, 38, true).rooms, { single: 3, twin: 12, triple: 0 })
+  assert.equal(statusSheetProposal(block, 33, 60, true).rooms.twin, 19)
 })
 
 test('a status-sheet range pasted from Excel: with or without the header row', async () => {
   const { parsePastedStatus } = await import('@/lib/pax-files')
-  const header = 'NO\t출발일\tTOUR REF NO.\t\tTOUR NAME\tIN-OUT\t항공\tPAX\t"보유\n좌석"\tCLIENT\tLOCAL\t출확여부\t지역\tREMARK'
-  const rows = '36\t2026-10-02\t1002\t57\t스포 9일 TW\tBCN-BCN\tTW\t22\t0\tMD\tEURASIA\tO\tS\t하드\r\n36\t2026-10-03\t1003\t58\t스포 9일 TW\tBCN-BCN\tTW\t18\t0\tMD\tEURASIA\t\tS\t\r\n'
+  const header = 'NO\t출발일\tTOUR REF NO.\t\tTOUR NAME\tIN-OUT\t항공\tPAX\t\t"보유\n좌석"\tCLIENT\tLOCAL\t출확여부\t지역\tREMARK'
+  const rows = '36\t2026-10-02\t1002\t57\t스포 9일 TW\tBCN-BCN\tTW\t22\t0\t\tMD\tEURASIA\tO\tS\t하드\r\n36\t2026-10-03\t1003\t58\t스포 9일 TW\tBCN-BCN\tTW\t18\t0\t\tMD\tEURASIA\t\tS\t\r\n'
   const withHeader = parsePastedStatus(`${header}\r\n${rows}`)!
   assert.deepEqual(withHeader.map((r) => [r.ref, r.pax, r.confirmed]), [['100257', 22, true], ['100358', 18, false]])
   const bare = parsePastedStatus(rows)!
   assert.deepEqual(bare.map((r) => [r.ref, r.pax]), [['100257', 22], ['100358', 18]])
+  assert.deepEqual(bare.map((r) => r.confirmed), [true, false])
+  // The red circle of the 출확 column comes through as a symbol; any circle on the line counts.
+  const circles = parsePastedStatus('5\t2027-01-19\t0119\t96\t스포 9일 OZ\tMAD-BCN\tOZ\t7\t1\t\tMD\tEURASIA\t●\tS\t\r\n6\t2027-01-16\t0115\t93\t스포남프 12일 EK\tMAD-LIS\tEK\t20\t1\t\tMD\tEURASIA\t\tS\t⭕\r\n7\t2027-01-17\t0117\t25\tX\tX\tOZ\t10\t1\t\tMD\tEURASIA\t\tS\t\r\n')!
+  assert.deepEqual(circles.map((r) => [r.ref, r.pax, r.confirmed]), [['011996', 7, true], ['011593', 20, true], ['011725', 10, false]])
   assert.equal(parsePastedStatus('hello'), null)
 })

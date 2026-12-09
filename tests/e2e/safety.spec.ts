@@ -574,14 +574,16 @@ test.describe('weekly status sheet and rooming lists', () => {
     await expect(rd.getByRole('row').filter({ hasText: 'TON 100259 Soon' })).toBeVisible()
     await rd.getByRole('button', { name: /건 반영/ }).click()
     await expect(rd).toBeHidden()
-    const after = await (await fetch(`${MOCK}/__state`)).json()
-    expect(after.reservations.find((r: { id: string }) => r.id === 'E2E-3').data.roomChange.to).toEqual({ single: 1, twin: 1, triple: 0 })
+    // The file is uploaded first, then the booking is saved.
+    await expect
+      .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.roomChange.to)
+      .toEqual({ single: 1, twin: 1, triple: 0 })
 
     // More than 30 days out a rooming list cannot reduce the twins held.
     await page.getByRole('row').filter({ hasText: 'TON 100257 Far' }).getByRole('button', { name: '루밍리스트' }).click()
     const far = page.getByRole('dialog')
     await far.locator('input[type=file]').setInputFiles({ name: 'rooming.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: rooming })
-    await expect(far.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
+    await expect(far.getByRole('alert')).toContainText('출발 확정 전에는 출발 30일 전까지 트윈을 줄일 수 없습니다')
     await expect(far.getByRole('button', { name: /건 반영/ })).toBeDisabled()
     await page.keyboard.press('Escape')
 
@@ -591,7 +593,7 @@ test.describe('weekly status sheet and rooming lists', () => {
     const twin = form.getByRole('spinbutton').nth(1)
     await twin.fill('12')
     await form.getByRole('button', { name: '수정 저장' }).click()
-    await expect(form.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
+    await expect(form.getByRole('alert')).toContainText('출발 확정 전에는 출발 30일 전까지 트윈을 줄일 수 없습니다')
     await context.close()
   })
 })
@@ -629,6 +631,59 @@ test.describe('status sheet pasted from Excel', () => {
   })
 })
 
+test.describe('출확 (departure confirmed) on the status sheet', () => {
+  test('a circled group is reduced by the rule even far out, and both sides see that a deposit is fine', async ({ browser }) => {
+    // E2E-2 departs 2027-03-10, far more than 30 days away.
+    await mock('/__edit', { id: 'E2E-2', patch: { groupName: 'TON 0119 96 OZR', rooms: { single: 3, twin: 15, triple: 0 } } })
+    await mock('/__edit', { id: 'E2E-1', patch: { groupName: 'TON 0117 25 OZR', rooms: { single: 3, twin: 15, triple: 0 } } })
+    const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
+    const dialog = page.getByRole('dialog')
+    // Copied without the header row; the red circle comes through as ●.
+    const text =
+      '5\t2027-03-10\t0119\t96\t스포 9일 OZ\tMAD-BCN\tOZ\t7\t1\t\tMD\tEURASIA\t●\tS\t\r\n' +
+      '6\t2027-03-10\t0117\t25\t스포 9일 OZ\tMAD-BCN\tOZ\t10\t1\t\tMD\tEURASIA\t\tS\t\r\n'
+    await dialog.getByLabel('또는 엑셀에서 복사해 붙여넣기').evaluate((el, value) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', value)
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, text)
+    const confirmed = dialog.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
+    await expect(confirmed).toContainText('출확')
+    await expect(confirmed).toContainText('T -9')
+    await expect(confirmed).toContainText('출발 확정(출확)이라 감실')
+    await expect(confirmed).toContainText('출발 확정 표시 저장')
+    // Not circled: more than 30 days out, the block stays.
+    await expect(dialog.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('30일 이상 남아 블록 유지')
+    if (process.env.SHOT) await dialog.screenshot({ path: `${process.env.SHOT}/confirmed-dialog.png` })
+    await dialog.getByRole('button', { name: '1건 반영 · 객실 변경 1건' }).click()
+    await expect(dialog).toBeHidden()
+
+    const state = await (await fetch(`${MOCK}/__state`)).json()
+    const saved = state.reservations.find((r: { id: string }) => r.id === 'E2E-2').data
+    expect(saved.roomChange.to).toEqual({ single: 3, twin: 6, triple: 0 })
+    expect(saved.departureConfirmed.by).toBe('agency')
+    expect(state.reservations.find((r: { id: string }) => r.id === 'E2E-1').data.departureConfirmed).toBeUndefined()
+
+    await expect(page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })).toContainText('출발 확정 · 디파짓 가능')
+    await expect(page.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).not.toContainText('디파짓')
+    if (process.env.SHOT) await page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' }).screenshot({ path: `${process.env.SHOT}/confirmed-agency.png` })
+    await context.close()
+
+    const opsContext = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(opsContext, 'admin')
+    const ops = await opsContext.newPage()
+    await ops.goto('/')
+    const opsRow = ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
+    await expect(opsRow).toContainText('출발 확정 · 디파짓 가능')
+    if (process.env.SHOT) await opsRow.screenshot({ path: `${process.env.SHOT}/confirmed-ops.png` })
+    await opsContext.close()
+  })
+})
+
 test.describe('order file and the block rule from the first day', () => {
   test('operations open the 수배서 from the booking; an order not yet in progress keeps its 15 twins', async ({ browser }) => {
     await mock('/__edit', {
@@ -658,7 +713,7 @@ test.describe('order file and the block rule from the first day', () => {
     const form = page.getByRole('dialog')
     await form.getByRole('spinbutton').nth(1).fill('7')
     await form.getByRole('button', { name: '수정 저장' }).click()
-    await expect(form.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
+    await expect(form.getByRole('alert')).toContainText('출발 확정 전에는 출발 30일 전까지 트윈을 줄일 수 없습니다')
     await context.close()
   })
 })

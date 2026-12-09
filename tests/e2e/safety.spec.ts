@@ -429,6 +429,19 @@ test.describe('special requests on the lists', () => {
       await expect(box).toContainText('레이트 체크아웃')
       await expect(box).toContainText('http://ybt.gl/vru04a8l')
       if (process.env.SHOT) await box.locator('xpath=ancestor::tr').screenshot({ path: `${process.env.SHOT}/${who}.png` })
+      if (who === 'agency') {
+        // The order form shows the same box first, and the free-text requests right after the special conditions.
+        await box.locator('xpath=ancestor::tr').getByRole('button', { name: /수정/ }).first().click()
+        const dialog = page.getByRole('dialog')
+        const formBox = dialog.getByRole('note', { name: '특별 요청 · 꼭 확인' })
+        await expect(formBox).toContainText('특별 요청 · 꼭 확인 3')
+        const top = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!.y
+        expect(await top(formBox)).toBeLessThan(await top(dialog.getByText('객실 타입별 수량')))
+        expect(await top(dialog.getByLabel('기타 요청사항'))).toBeLessThan(await top(dialog.getByText('객실 타입별 수량')))
+        await dialog.getByLabel('기타 요청사항').fill('')
+        await expect(formBox).toContainText('특별 요청 · 꼭 확인 2')
+        if (process.env.SHOT) await dialog.screenshot({ path: `${process.env.SHOT}/form.png` })
+      }
       await context.close()
     }
   })

@@ -13,7 +13,7 @@ import { StayEditor, hasUnreviewedCity } from '@/components/client/stay-editor'
 import { useCitiesInUse } from '@/components/city-input'
 import { buildBookingInput, initialForm, type BookingFormState } from '@/components/client/booking-form'
 import { SpecialConditionsEditor } from '@/components/client/special-conditions-editor'
-import { describeCondition } from '@/lib/conditions'
+import { SpecialRequestsBox, specialRequestLines } from '@/components/special-requests-summary'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { formatFileSize, nightsBetween } from '@/lib/format'
 import { editableView, needsApproval } from '@/lib/proposal'
@@ -195,6 +195,11 @@ export function NewBookingDialog({
             />
           </div>
 
+          <SpecialRequestsBox
+            lines={specialRequestLines(form, t, lang)}
+            className="mt-0 max-w-none text-sm"
+          />
+
           <StayEditor stays={form.stays} onChange={(stays) => update('stays', stays)} />
 
           <SpecialConditionsEditor
@@ -203,6 +208,18 @@ export function NewBookingDialog({
             maxNights={nights}
             onChange={(conditions) => update('specialConditions', conditions)}
           />
+
+          <div className="flex flex-col gap-1.5 rounded-lg border-2 border-destructive/60 bg-destructive/[0.04] p-3">
+            <Label htmlFor="requests" className="text-destructive">{t.requests}</Label>
+            <Textarea
+              id="requests"
+              rows={2}
+              value={form.requests}
+              placeholder={t.requestsPh}
+              onChange={(e) => update('requests', e.target.value)}
+              className="bg-background"
+            />
+          </div>
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium">
@@ -277,33 +294,6 @@ export function NewBookingDialog({
               </label>
             )}
           </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="requests">{t.requests}</Label>
-            <Textarea
-              id="requests"
-              rows={2}
-              value={form.requests}
-              placeholder={t.requestsPh}
-              onChange={(e) => update('requests', e.target.value)}
-            />
-          </div>
-
-          {form.specialConditions.length > 0 && (
-            <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive/60 bg-destructive/[0.06] px-3 py-2.5">
-              <span className="text-xs font-semibold text-destructive">
-                {t.conditionSummary} {form.specialConditions.length}
-              </span>
-              <ol className="flex flex-col gap-0.5 text-sm font-medium">
-                {form.specialConditions.map((c, i) => (
-                  <li key={c.id}>
-                    <span className="mr-1.5 font-mono text-destructive">{i + 1}.</span>
-                    {describeCondition(c, t, lang)}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
 
           {error && (
             <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">

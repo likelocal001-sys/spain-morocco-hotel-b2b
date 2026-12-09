@@ -222,6 +222,7 @@ async function handle(req, res) {
   const rpc = path.match(/^\/rest\/v1\/rpc\/(\w+)$/)
   if (rpc) {
     const args = await readBody(req)
+    if (rpc[1] === 'notify_departure_checks') return send(res, 200, 0)
     if (rpc[1] === 'mark_notifications_read') {
       const now = new Date().toISOString()
       for (const n of state.notifications)

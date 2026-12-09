@@ -48,6 +48,7 @@ import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
 import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
+import { DepartureCheckChip, DepartureCheckPanel } from '@/components/departure-check'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
@@ -148,6 +149,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
 
   return (
     <section ref={sectionRef} className="scroll-mt-28 rounded-md border bg-card">
+      <DepartureCheckPanel reservations={byAgency} onOpen={setWorkspaceId} />
       <div className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label htmlFor="admin-search" className="sr-only">
           {t.searchPlaceholder}
@@ -322,6 +324,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   </button>
                   <PaxBadge reservation={r} />
                   <DepartureBadge reservation={r} />
+                  <DepartureCheckChip reservation={r} />
                   <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
                   <UrgentChangeChip reservation={r} className="mt-1" />

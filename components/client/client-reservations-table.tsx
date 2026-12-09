@@ -7,6 +7,7 @@ import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
 import { RequestOutcomeList } from '@/components/request-outcomes'
 import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
+import { ConfirmDepartureButton, DepartureCheckChip } from '@/components/departure-check'
 import { ProofChip, ProofReviewDialog } from '@/components/client-proof'
 import { useState } from 'react'
 import type { DocumentKind } from '@/components/document-dialog'
@@ -77,6 +78,7 @@ export function ClientReservationsTable({
                 {r.groupName}
                 <PaxBadge reservation={r} />
                 <DepartureBadge reservation={r} />
+                <DepartureCheckChip reservation={r} />
                 <SpecialRequestsSummary reservation={r} />
                 {hasOpenRoomChange(r) && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/25 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
@@ -188,6 +190,7 @@ export function ClientReservationsTable({
                       {t.clientCancelWithdraw}
                     </Button>
                   )}
+                  <ConfirmDepartureButton reservation={r} />
                   {r.status !== 'cancelled' && (
                     <Button variant="outline" size="xs" onClick={() => onRooming(r)}>
                       <Upload aria-hidden="true" />

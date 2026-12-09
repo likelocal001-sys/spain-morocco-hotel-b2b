@@ -742,6 +742,66 @@ test.describe('KCT groups (date only in the name)', () => {
   })
 })
 
+test.describe('D-30 출확 check', () => {
+  test('operations ask the agency; the agency confirms the departure and the alarm goes away', async ({ browser }) => {
+    const iso = (days: number) => {
+      const d = new Date()
+      d.setDate(d.getDate() + days)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    const soon = iso(25)
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        groupName: 'TON 0103 77 Soon',
+        checkIn: soon,
+        checkOut: iso(27),
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: soon, checkOut: iso(27), stars: 4, hotelId: 'h-e2e' }],
+        pax: 18,
+      },
+    })
+    const opsContext = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(opsContext, 'admin')
+    const ops = await opsContext.newPage()
+    await ops.goto('/')
+    const panel = ops.getByRole('region', { name: /출확 확인 필요 · 출발 30일 이내/ })
+    await expect(panel).toContainText('TON 0103 77 Soon')
+    await expect(panel).toContainText('D-25')
+    // Groups further out are not in the list.
+    await expect(panel).not.toContainText('E2E-1')
+    await expect(ops.getByRole('row').filter({ hasText: 'TON 0103 77 Soon' })).toContainText('출확 확인 D-25')
+    if (process.env.SHOT) await panel.screenshot({ path: `${process.env.SHOT}/depcheck-ops.png` })
+    await panel.getByRole('button', { name: '고객사에 확인 요청' }).click()
+    await expect(panel).toContainText('확인 요청함')
+    await expect
+      .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.departureCheck?.askedAt)
+      .toBeTruthy()
+    await opsContext.close()
+
+    const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    const banner = page.getByRole('region', { name: /출발 확정 여부를 알려주세요/ })
+    const line = banner.getByRole('listitem').filter({ hasText: 'TON 0103 77 Soon' })
+    await expect(line).toContainText('운영팀 확인 요청')
+    await expect(line.getByRole('button', { name: '출발 안 함 (취소)' })).toBeVisible()
+    if (process.env.SHOT) await banner.screenshot({ path: `${process.env.SHOT}/depcheck-agency.png` })
+    await line.getByRole('button', { name: '출발 확정' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('되돌릴 수 없습니다')
+    await dialog.getByRole('button', { name: '출발 확정하기' }).click()
+    await expect(banner).toBeHidden()
+    const row = page.getByRole('row').filter({ hasText: 'TON 0103 77 Soon' })
+    await expect(row).toContainText('출발 확정 · 디파짓 가능')
+    await expect(row.getByRole('button', { name: '출발 확정' })).toHaveCount(0)
+    await expect
+      .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.departureConfirmed?.by)
+      .toBe('agency')
+    await context.close()
+  })
+})
+
 test.describe('order file and the block rule from the first day', () => {
   test('operations open the 수배서 from the booking; an order not yet in progress keeps its 15 twins', async ({ browser }) => {
     await mock('/__edit', {

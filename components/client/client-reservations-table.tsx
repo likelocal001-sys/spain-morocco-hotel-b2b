@@ -136,7 +136,8 @@ export function ClientReservationsTable({
                 <DeadlineCell reservation={r} />
               </TableCell>
               <TableCell className="pr-4">
-                <div className="flex gap-1">
+                {/* Wraps onto a second line instead of running off the right edge. */}
+                <div className="flex w-[236px] flex-wrap gap-1">
                   <Button variant="outline" size="xs" disabled={r.status === 'cancelled'} onClick={() => onEdit(r)}>
                     <Pencil aria-hidden="true" />
                     {t.edit}

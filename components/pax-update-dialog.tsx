@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { uploadAttachment } from '@/lib/attachments'
 import { worksheetGrid } from '@/lib/excel-order'
 import { formatShortDate } from '@/lib/format'
@@ -15,6 +17,7 @@ import {
   isStatusSheet,
   matchesRef,
   parseRoomingList,
+  parsePastedStatus,
   parseStatusSheet,
   daysToDeparture,
   sameRooms,
@@ -89,9 +92,12 @@ export function PaxUpdateDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [showUnmatched, setShowUnmatched] = useState(false)
+  /** The status sheet came from a pasted range rather than a file. */
+  const [pasted, setPasted] = useState(false)
 
   function reset() {
     setFile(null)
+    setPasted(false)
     setMode(null)
     setLines([])
     setError(null)
@@ -109,6 +115,50 @@ export function PaxUpdateDialog({
   const tooEarly = (r: Reservation, rooms: RoomCounts) =>
     twinReductionTooEarly(twinsCommitted(r), rooms.twin, daysToDeparture(r.checkIn))
   const currentTarget = (r: Reservation) => r.roomChange?.to ?? r.rooms
+
+  /** Compare status-sheet rows with the bookings and show what the room rule does for each group. */
+  function loadStatus(rows: StatusRow[]) {
+    const next: Line[] = []
+    const unmatched: StatusRow[] = []
+    for (const row of rows) {
+      const matched = active.filter((r) => matchesRef(r, row.ref))
+      if (!matched.length) {
+        unmatched.push(row)
+        continue
+      }
+      for (const r of matched) {
+        const days = daysToDeparture(r.checkIn)
+        const p = statusSheetProposal(currentTarget(r), row.pax, days)
+        const warnings: string[] = []
+        if (p.action === 'zero') warnings.push(t.paxZero)
+        if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
+        if (p.action === 'decrease') warnings.push(t.paxReduceNear.replace('{days}', String(days)))
+        next.push({
+          key: `${r.id}-${row.sheet}-${row.row}`,
+          reservation: r,
+          include: p.apply,
+          locked: true,
+          rooms: p.rooms,
+          pax: row.pax,
+          tc: row.tc,
+          status: row,
+          warnings,
+        })
+      }
+    }
+    setMode({ kind: 'status', rows, unmatched })
+    setLines(next)
+  }
+
+  /** A range copied from the 모객현황표 in Excel and pasted here (Ctrl+V). */
+  function handlePaste(text: string) {
+    const rows = parsePastedStatus(text)
+    if (!rows) return setError(t.paxPasteUnknown)
+    setError(null)
+    setFile(null)
+    setPasted(true)
+    loadStatus(rows)
+  }
 
   async function handleFile(f: File | undefined) {
     if (!f) return
@@ -130,37 +180,7 @@ export function PaxUpdateDialog({
         return
       }
       if (statusGrids.length) {
-        const rows = statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name))
-        const next: Line[] = []
-        const unmatched: StatusRow[] = []
-        for (const row of rows) {
-          const matched = active.filter((r) => matchesRef(r, row.ref))
-          if (!matched.length) {
-            unmatched.push(row)
-            continue
-          }
-          for (const r of matched) {
-            const days = daysToDeparture(r.checkIn)
-            const p = statusSheetProposal(currentTarget(r), row.pax, days)
-            const warnings: string[] = []
-            if (p.action === 'zero') warnings.push(t.paxZero)
-            if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
-            if (p.action === 'decrease') warnings.push(t.paxReduceNear.replace('{days}', String(days)))
-            next.push({
-              key: `${r.id}-${row.sheet}-${row.row}`,
-              reservation: r,
-              include: p.apply,
-              locked: true,
-              rooms: p.rooms,
-              pax: row.pax,
-              tc: row.tc,
-              status: row,
-              warnings,
-            })
-          }
-        }
-        setMode({ kind: 'status', rows, unmatched })
-        setLines(next)
+        loadStatus(statusGrids.flatMap((g) => parseStatusSheet(g.grid, g.name)))
       } else if (roomingGrid) {
         const count = parseRoomingList(roomingGrid.grid)
         const matched = reservation ? [reservation] : active.filter((r) => matchesRef(r, count.ref))
@@ -207,12 +227,13 @@ export function PaxUpdateDialog({
   }
 
   async function submit() {
-    if (!file || !mode) return
+    if (!mode || (!file && !pasted)) return
+    const sourceName = file?.name ?? t.paxPastedName
     const chosen = lines.filter((l) => l.include)
     if (!chosen.length || chosen.some((l) => tooEarly(l.reservation, l.rooms))) return
     setBusy(true)
     let attached: AttachedFile | undefined
-    if (mode.kind === 'rooming') {
+    if (mode.kind === 'rooming' && file) {
       try {
         attached = await uploadAttachment(file, 'rooming')
       } catch {
@@ -224,7 +245,7 @@ export function PaxUpdateDialog({
     for (const l of chosen) {
       const patch = buildRoomUpdate(
         l.reservation,
-        { rooms: l.rooms, pax: l.pax, tc: l.tc, source: mode.kind, fileName: file.name },
+        { rooms: l.rooms, pax: l.pax, tc: l.tc, source: mode.kind, fileName: sourceName },
         isOps ? 'ops' : 'agency',
       )
       if (patch.roomChange) changes++
@@ -274,6 +295,27 @@ export function PaxUpdateDialog({
               <span className="text-sm font-medium text-primary">{busy ? t.importReading : t.importChoose}</span>
               <span className="text-xs text-muted-foreground">{reservation ? t.roomingHintRow : t.paxHint}</span>
             </label>
+            {!reservation && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="pax-paste" className="text-sm font-medium">
+                  {t.paxPasteLabel}
+                </Label>
+                <Textarea
+                  id="pax-paste"
+                  rows={3}
+                  value=""
+                  readOnly={busy}
+                  placeholder={t.paxPastePh}
+                  className="font-mono text-xs"
+                  onChange={() => {}}
+                  onPaste={(e) => {
+                    e.preventDefault()
+                    handlePaste(e.clipboardData.getData('text/plain'))
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">{t.paxPasteHint}</p>
+              </div>
+            )}
           </>
         )}
 
@@ -281,7 +323,7 @@ export function PaxUpdateDialog({
           <div className="flex flex-col gap-3">
             <p className="flex flex-wrap items-center gap-2 text-sm">
               <FileSpreadsheet className="size-4 text-success" aria-hidden="true" />
-              <span className="font-medium">{file?.name}</span>
+              <span className="font-medium">{file?.name ?? t.paxPastedName}</span>
               <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs">
                 {mode.kind === 'status' ? t.paxKindStatus : t.paxKindRooming}
               </span>

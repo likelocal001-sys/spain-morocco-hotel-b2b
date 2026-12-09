@@ -387,6 +387,12 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
       return
     }
+    const rule = message.match(/room_rule:(\w+)/)
+    if (rule) {
+      // The database refused a room change that breaks the block rule.
+      toast.error(rule[1] === 'status_twins' ? t.ruleStatusTwins : t.ruleReduceTooEarlyShort, { duration: 12000 })
+      return
+    }
     toast.error(t.saveFailed)
   }, [])
 

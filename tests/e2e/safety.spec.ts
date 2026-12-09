@@ -544,6 +544,11 @@ test.describe('weekly status sheet and rooming lists', () => {
     await expect(line('TON 100258 More')).toContainText('T +4')
     await expect(line('TON 100259 Soon').getByRole('checkbox')).toBeChecked()
     await expect(line('TON 100259 Soon')).toContainText('T -2')
+    // The rule's numbers and choices are fixed: no box to tick or untick, no room inputs.
+    for (const name of ['TON 100257 Far', 'TON 100258 More', 'TON 100259 Soon']) {
+      await expect(line(name).getByRole('checkbox')).toBeDisabled()
+      await expect(line(name).getByRole('spinbutton')).toHaveCount(0)
+    }
     await dialog.getByRole('button', { name: '2건 반영 · 객실 변경 2건' }).click()
     await expect(dialog).toBeHidden()
 
@@ -571,6 +576,22 @@ test.describe('weekly status sheet and rooming lists', () => {
     await expect(rd).toBeHidden()
     const after = await (await fetch(`${MOCK}/__state`)).json()
     expect(after.reservations.find((r: { id: string }) => r.id === 'E2E-3').data.roomChange.to).toEqual({ single: 1, twin: 1, triple: 0 })
+
+    // More than 30 days out a rooming list cannot reduce the twins held.
+    await page.getByRole('row').filter({ hasText: 'TON 100257 Far' }).getByRole('button', { name: '루밍리스트' }).click()
+    const far = page.getByRole('dialog')
+    await far.locator('input[type=file]').setInputFiles({ name: 'rooming.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: rooming })
+    await expect(far.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
+    await expect(far.getByRole('button', { name: /건 반영/ })).toBeDisabled()
+    await page.keyboard.press('Escape')
+
+    // Nor can the order form.
+    await page.getByRole('row').filter({ hasText: 'TON 100257 Far' }).getByRole('button', { name: '수정' }).click()
+    const form = page.getByRole('dialog')
+    const twin = form.getByRole('spinbutton').nth(1)
+    await twin.fill('12')
+    await form.getByRole('button', { name: '수정 저장' }).click()
+    await expect(form.getByRole('alert')).toContainText('출발 30일 전까지는 트윈을 줄일 수 없습니다')
     await context.close()
   })
 })

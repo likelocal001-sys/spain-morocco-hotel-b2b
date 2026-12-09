@@ -14,6 +14,8 @@ import { useCitiesInUse } from '@/components/city-input'
 import { buildBookingInput, initialForm, type BookingFormState } from '@/components/client/booking-form'
 import { SpecialConditionsEditor } from '@/components/client/special-conditions-editor'
 import { SpecialRequestsBox, specialRequestLines } from '@/components/special-requests-summary'
+import { daysToDeparture, twinReductionTooEarly } from '@/lib/pax-files'
+import { twinsCommitted } from '@/lib/room-change'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { formatFileSize, nightsBetween } from '@/lib/format'
 import { editableView, needsApproval } from '@/lib/proposal'
@@ -145,6 +147,14 @@ export function NewBookingDialog({
       setError(null)
       onOpenChange(false)
       return
+    }
+
+    if (reservation && asRequest) {
+      // Core rule: twins held at the hotels are never reduced more than 30 days before departure.
+      const days = daysToDeparture(input.checkIn)
+      if (twinReductionTooEarly(twinsCommitted(reservation), input.rooms.twin, days)) {
+        return setError(t.ruleReduceTooEarly.replace('{days}', String(days)))
+      }
     }
 
     if (reservation) {

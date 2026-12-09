@@ -20,6 +20,11 @@ export function roomDiff(from: RoomCounts, to: RoomCounts) {
   )
 }
 
+/** Twins the hotels hold or have been asked for: what a reduction is measured against. */
+export function twinsCommitted(r: Reservation) {
+  return Math.max(r.rooms.twin ?? 0, r.roomChange?.status === 'open' ? r.roomChange.to.twin ?? 0 : 0)
+}
+
 /** The change set an upload produces for one booking (null when nothing changes). */
 export function buildRoomUpdate(
   r: Reservation,

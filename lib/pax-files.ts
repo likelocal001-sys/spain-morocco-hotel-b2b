@@ -220,6 +220,22 @@ export const SPARE_TWINS = 2
 /** From this many days before departure rooms are also reduced; before that they are only increased. */
 export const REDUCE_FROM_DAYS = 30
 
+/** Days left before departure, counted on the hotels' calendar (Madrid), the same way the database does. */
+export function daysToDeparture(checkIn: string, now = new Date()) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(now)
+  return Math.round((Date.parse(`${checkIn}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+}
+
+/** Twins needed for a head count: one per two guests (rounded up) plus the spare. */
+export function twinsNeeded(pax: number) {
+  return Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS
+}
+
+/** Core rule: twins held at a hotel are never reduced more than 30 days before departure. */
+export function twinReductionTooEarly(heldTwin: number, nextTwin: number, days: number) {
+  return nextTwin < heldTwin && days > REDUCE_FROM_DAYS
+}
+
 export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
 
 /**
@@ -230,7 +246,7 @@ export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
  *  - fewer needed, departure further away → keep the block
  */
 export function statusSheetProposal(current: RoomCounts, pax: number, daysToDeparture: number) {
-  const needed: RoomCounts = { ...current, twin: Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS }
+  const needed: RoomCounts = { ...current, twin: twinsNeeded(pax) }
   let action: StatusAction
   if (pax <= 0) action = 'zero'
   else if (needed.twin > current.twin) action = 'increase'

@@ -9,19 +9,21 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { uploadAttachment } from '@/lib/attachments'
 import { worksheetGrid } from '@/lib/excel-order'
-import { daysUntil, formatShortDate } from '@/lib/format'
+import { formatShortDate } from '@/lib/format'
 import {
   isRoomingList,
   isStatusSheet,
   matchesRef,
   parseRoomingList,
   parseStatusSheet,
+  daysToDeparture,
   sameRooms,
   statusSheetProposal,
+  twinReductionTooEarly,
   type RoomingCount,
   type StatusRow,
 } from '@/lib/pax-files'
-import { ROOM_ORDER, ROOM_SHORT, buildRoomUpdate, formatRooms, roomDiff } from '@/lib/room-change'
+import { ROOM_ORDER, ROOM_SHORT, buildRoomUpdate, formatRooms, roomDiff, twinsCommitted } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { AttachedFile, Reservation, RoomCounts } from '@/lib/types'
@@ -30,6 +32,8 @@ interface Line {
   key: string
   reservation: Reservation
   include: boolean
+  /** Status-sheet lines follow the room rule exactly: nobody can change the numbers or the choice. */
+  locked: boolean
   rooms: RoomCounts
   pax: number
   tc: number
@@ -101,6 +105,9 @@ export function PaxUpdateDialog({
   }
 
   const active = reservations.filter((r) => r.status !== 'cancelled')
+  /** Core rule: no twin reduction more than 30 days before departure, whatever the file says. */
+  const tooEarly = (r: Reservation, rooms: RoomCounts) =>
+    twinReductionTooEarly(twinsCommitted(r), rooms.twin, daysToDeparture(r.checkIn))
   const currentTarget = (r: Reservation) => r.roomChange?.to ?? r.rooms
 
   async function handleFile(f: File | undefined) {
@@ -133,7 +140,7 @@ export function PaxUpdateDialog({
             continue
           }
           for (const r of matched) {
-            const days = daysUntil(r.checkIn)
+            const days = daysToDeparture(r.checkIn)
             const p = statusSheetProposal(currentTarget(r), row.pax, days)
             const warnings: string[] = []
             if (p.action === 'zero') warnings.push(t.paxZero)
@@ -143,6 +150,7 @@ export function PaxUpdateDialog({
               key: `${r.id}-${row.sheet}-${row.row}`,
               reservation: r,
               include: p.apply,
+              locked: true,
               rooms: p.rooms,
               pax: row.pax,
               tc: row.tc,
@@ -177,7 +185,8 @@ export function PaxUpdateDialog({
           matched.map((r) => ({
             key: r.id,
             reservation: r,
-            include: true,
+            include: !tooEarly(r, count.rooms),
+            locked: false,
             rooms: count.rooms,
             pax: guests,
             tc: count.tc,
@@ -200,7 +209,7 @@ export function PaxUpdateDialog({
   async function submit() {
     if (!file || !mode) return
     const chosen = lines.filter((l) => l.include)
-    if (!chosen.length) return
+    if (!chosen.length || chosen.some((l) => tooEarly(l.reservation, l.rooms))) return
     setBusy(true)
     let attached: AttachedFile | undefined
     if (mode.kind === 'rooming') {
@@ -313,11 +322,13 @@ export function PaxUpdateDialog({
                       const current = currentTarget(r)
                       const diff = roomDiff(r.rooms, l.rooms)
                       const paxDelta = r.pax != null ? l.pax - r.pax : undefined
+                      const early = tooEarly(r, l.rooms)
                       return (
                         <tr key={l.key} className={cn(!l.include && 'bg-muted/30 text-muted-foreground', l.include && diff.length > 0 && 'bg-destructive/[0.04]')}>
                           <td className="px-2 py-1.5 align-top">
                             <Checkbox
                               checked={l.include}
+                              disabled={l.locked}
                               onCheckedChange={(on) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, include: Boolean(on) } : x)))}
                               aria-label={r.groupName}
                             />
@@ -361,11 +372,20 @@ export function PaxUpdateDialog({
                             )}
                           </td>
                           <td className="px-2 py-1.5 align-top">
-                            <RoomEdit
-                              id={l.key}
-                              rooms={l.rooms}
-                              onChange={(rooms) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, rooms } : x)))}
-                            />
+                            {l.locked ? (
+                              <span className="font-mono text-xs font-semibold">{formatRooms(l.rooms)}</span>
+                            ) : (
+                              <RoomEdit
+                                id={l.key}
+                                rooms={l.rooms}
+                                onChange={(rooms) => setLines((prev) => prev.map((x) => (x.key === l.key ? { ...x, rooms } : x)))}
+                              />
+                            )}
+                            {early && (
+                              <span role="alert" className="mt-1 block text-[11px] font-semibold text-destructive">
+                                {t.ruleReduceTooEarly.replace('{days}', String(daysToDeparture(r.checkIn)))}
+                              </span>
+                            )}
                           </td>
                           <td className="px-2 py-1.5 align-top text-xs">
                             {diff.length === 0 ? (
@@ -436,7 +456,7 @@ export function PaxUpdateDialog({
               <Button variant="outline" disabled={busy} onClick={reset}>
                 {t.importOtherFile}
               </Button>
-              <Button disabled={busy || chosen.length === 0} onClick={submit}>
+              <Button disabled={busy || chosen.length === 0 || chosen.some((l) => tooEarly(l.reservation, l.rooms))} onClick={submit}>
                 {busy
                   ? '…'
                   : t.paxSubmit

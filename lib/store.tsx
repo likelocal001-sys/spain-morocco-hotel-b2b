@@ -162,12 +162,11 @@ async function fetchAgencies(): Promise<Agency[]> {
 }
 
 async function fetchHotels(): Promise<Hotel[]> {
-  const { data, error } = await supabase()
-    .from('hotels')
-    .select('id, data, version')
-    .order('updated_at', { ascending: false })
+  // visible_hotels() returns everything to operations; to an agency it leaves out our internal notes,
+  // the bank-change history and the commission of hotels the agency has not booked.
+  const { data, error } = await supabase().rpc('visible_hotels')
   if (error) throw error
-  return data.map((row) => ({ ...(row.data as Hotel), id: row.id, rowVersion: row.version }))
+  return (data as { id: string; data: Hotel; version: number }[]).map((row) => ({ ...row.data, id: row.id, rowVersion: row.version }))
 }
 
 async function fetchReservations(): Promise<Reservation[]> {

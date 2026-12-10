@@ -2,18 +2,19 @@
 
 import { useState } from 'react'
 import useSWR from 'swr'
-import { Hotel as HotelIcon, MessageSquare, Send, Trash2 } from 'lucide-react'
+import { Hotel as HotelIcon, Lock, MessageSquare, Send, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { HotelMapButton } from '@/components/hotel-map'
-import { hotelMealLines } from '@/lib/hotel-terms'
+import { formatEUR } from '@/lib/format'
+import { busAccessOf, hotelMealLines } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
-import type { Hotel } from '@/lib/types'
+import type { BusAccess, Hotel, RoomType } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 export interface HotelComment {
@@ -164,10 +165,135 @@ export function HotelComments({ hotel, agencyId }: { hotel: Hotel; agencyId?: st
   )
 }
 
-/** What the agency and operations need to know about a hotel, and the agency's comments on it. */
-export function HotelInfoDialog({ hotel, agencyId, onClose }: { hotel: Hotel; agencyId?: string; onClose: () => void }) {
+function Item({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  )
+}
+
+const ROOM_TYPES: { key: RoomType; label: string }[] = [
+  { key: 'single', label: 'Single' },
+  { key: 'twin', label: 'Twin' },
+  { key: 'triple', label: 'Triple' },
+]
+
+/**
+ * The hotel's working details for a booked hotel: contacts, bank account, rates and terms. Our
+ * commission, internal notes and bank-change history are never shown here (the database does not
+ * even send them to agencies).
+ */
+function HotelDetails({ hotel }: { hotel: Hotel }) {
   const { t, lang } = useApp()
+  const contacts = (hotel.contacts ?? []).filter((c) => c.name || c.email || c.phone)
+  const bank = hotel.bank
+  const rates = ROOM_TYPES.filter((r) => hotel.rates?.[r.key] != null)
+  const busLabel: Record<BusAccess, string> = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
+  const tax = hotel.cityTax
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border p-3" aria-label={t.hotelDetails}>
+      <h3 className="text-sm font-semibold">{t.hotelDetails}</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+        {contacts.length > 0 && (
+          <Item label={t.contacts}>
+            <ul className="flex flex-col gap-0.5">
+              {contacts.map((c) => (
+                <li key={c.id}>
+                  {c.name && <span className="font-medium">{c.name}</span>}
+                  {c.email && (
+                    <a href={`mailto:${c.email}`} className="block font-mono text-xs underline underline-offset-2">
+                      {c.email}
+                    </a>
+                  )}
+                  {c.phone && <span className="block font-mono text-xs">{c.phone}</span>}
+                </li>
+              ))}
+            </ul>
+          </Item>
+        )}
+        {bank?.iban && (
+          <Item label={t.bankInfo}>
+            <span className="block">
+              {bank.bankName}
+              {bank.holder && ` · ${bank.holder}`}
+            </span>
+            <span className="block font-mono text-xs tracking-wide">{bank.iban}</span>
+            {bank.bic && <span className="block font-mono text-xs text-muted-foreground">BIC {bank.bic}</span>}
+          </Item>
+        )}
+        {hotel.paymentDaysBefore != null && (
+          <Item label={t.paymentDaysBefore}>D-{hotel.paymentDaysBefore}</Item>
+        )}
+        {rates.length > 0 && (
+          <Item label={t.roomRates}>
+            <span className="font-mono text-xs">
+              {rates.map((r) => `${r.label} ${formatEUR(hotel.rates![r.key]!, lang)}`).join(' · ')}
+              {t.perNight}
+            </span>
+          </Item>
+        )}
+        {(hotel.ratesValidFrom || hotel.ratesValidTo) && (
+          <Item label={t.ratesValid}>
+            <span className="font-mono text-xs">
+              {hotel.ratesValidFrom ?? '…'} – {hotel.ratesValidTo ?? '…'}
+            </span>
+          </Item>
+        )}
+        {hotel.ratesIncludeBreakfast != null && (
+          <Item label={t.ratesBasis}>
+            {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
+            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${formatEUR(hotel.breakfastPrice, lang)}` : ''}
+          </Item>
+        )}
+        {hotel.releaseDays != null && <Item label={t.releaseDays}>D-{hotel.releaseDays}</Item>}
+        {hotel.cancellationPolicy && (
+          <Item label={t.cancellationPolicy}>
+            <span className="whitespace-pre-wrap">{hotel.cancellationPolicy}</span>
+          </Item>
+        )}
+        {tax && (
+          <Item label={t.cityTaxInfo}>
+            {formatEUR(tax.amount, lang)}
+            {tax.maxNights ? ` · ${t.cityTaxMaxNights} ${tax.maxNights}${t.nightsUnit}` : ''} ·{' '}
+            {tax.included ? t.cityTaxInRate : t.cityTaxGuestsPay}
+          </Item>
+        )}
+        {hotel.foc && (
+          <Item label={t.focInfo}>
+            {hotel.foc.every}:{hotel.foc.free}
+            {hotel.foc.note && ` · ${hotel.foc.note}`}
+          </Item>
+        )}
+        <Item label={t.busAccess}>
+          {busLabel[busAccessOf(hotel)]}
+          {hotel.busNote && ` · ${hotel.busNote}`}
+        </Item>
+      </dl>
+    </section>
+  )
+}
+
+/**
+ * What the agency and operations need to know about a hotel, and the agency's comments on it. An
+ * agency sees the hotel's working details (contacts, bank, rates, terms) once its booking there is
+ * confirmed; operations always see them.
+ */
+export function HotelInfoDialog({
+  hotel,
+  agencyId,
+  booked = false,
+  onClose,
+}: {
+  hotel: Hotel
+  agencyId?: string
+  booked?: boolean
+  onClose: () => void
+}) {
+  const { t, lang, role } = useApp()
   const meals = hotelMealLines(hotel, t, lang)
+  const showDetails = role !== 'client' || booked
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -210,6 +336,14 @@ export function HotelInfoDialog({ hotel, agencyId, onClose }: { hotel: Hotel; ag
             </>
           )}
         </dl>
+        {showDetails ? (
+          <HotelDetails hotel={hotel} />
+        ) : (
+          <p className="flex items-start gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
+            <Lock className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {t.hotelDetailsAfterBooking}
+          </p>
+        )}
         <HotelComments hotel={hotel} agencyId={agencyId} />
       </DialogContent>
     </Dialog>

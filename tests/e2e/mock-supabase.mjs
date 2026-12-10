@@ -18,7 +18,10 @@ const hotel = {
   bank: { bankName: 'Banco', holder: 'Hotel Prueba SL', iban: 'ES91 2100 0418 4502 0005 1332', bic: '' },
   feeRate: 3,
   busParking: true,
-  notes: '',
+  cancellationPolicy: 'Sin gastos hasta 15 dias antes',
+  // Ours alone: never sent to an agency.
+  notes: 'NOTA INTERNA SECRETA',
+  bankHistory: [{ at: '2026-11-01T00:00:00Z', byName: 'Ops', before: null, after: null, phoneCheck: 'HISTORIAL SECRETO' }],
 }
 
 // A second complete Madrid hotel with its own prices, to switch to.
@@ -140,6 +143,7 @@ function visible(table, user) {
   if (table === 'reservations') return rows.filter((r) => r.agency_id === user.agency_id)
   if (table === 'profiles') return rows.filter((p) => p.id === user.id)
   if (table === 'hotel_comments') return rows.filter((c) => c.agency_id === user.agency_id)
+  if (table === 'hotels') return [] // agencies read hotels only through visible_hotels()
   return rows
 }
 
@@ -223,6 +227,19 @@ async function handle(req, res) {
   if (rpc) {
     const args = await readBody(req)
     if (rpc[1] === 'notify_departure_checks') return send(res, 200, 0)
+    if (rpc[1] === 'visible_hotels') {
+      // Same rules as public.visible_hotels: agencies never get notes, bank history, or the commission of hotels they have not booked.
+      const booked = new Set(visible('reservations', user).flatMap((r) => [r.data.hotelId, ...(r.data.stays ?? []).map((s) => s.hotelId)]))
+      return send(
+        res,
+        200,
+        state.hotels.map((h) => {
+          if (user.role !== 'client') return h
+          const { notes: _n, bankHistory: _b, feeRate, ...data } = h.data
+          return { ...h, data: booked.has(h.id) ? { ...data, feeRate } : data }
+        }),
+      )
+    }
     if (rpc[1] === 'mark_notifications_read') {
       const now = new Date().toISOString()
       for (const n of state.notifications)

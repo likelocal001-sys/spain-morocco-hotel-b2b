@@ -124,7 +124,7 @@ export function HotelsTab() {
             <TableHead>{t.feeRateLabel}</TableHead>
             <TableHead>{t.busParking}</TableHead>
             <TableHead>{t.priceNotes}</TableHead>
-            <TableHead className="pr-4 text-right">
+            <TableHead className="sticky right-0 bg-muted pr-4 text-right">
               <span className="sr-only">{t.edit}</span>
             </TableHead>
           </TableRow>
@@ -135,7 +135,8 @@ export function HotelsTab() {
             const bus = busAccessOf(h)
             return (
             <TableRow key={h.id} className={cn(gaps.length > 0 && 'bg-destructive/[0.03]')}>
-              <TableCell className="pl-4">
+              {/* Wraps, so a long list of missing fields does not push the buttons out of view. */}
+              <TableCell className="min-w-[220px] max-w-[360px] pl-4 whitespace-normal">
                 <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                   {h.nameEs}
                   {h.parador && (
@@ -211,7 +212,8 @@ export function HotelsTab() {
                 </span>
               </TableCell>
               <TableCell className="max-w-[340px] text-xs whitespace-normal text-muted-foreground">{h.notes}</TableCell>
-              <TableCell className="pr-4 text-right whitespace-nowrap">
+              {/* Always on screen, even when the table scrolls sideways. */}
+              <TableCell className="sticky right-0 bg-card pr-4 text-right whitespace-nowrap shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]">
                 {isManager && (
                   <Button
                     variant="ghost"

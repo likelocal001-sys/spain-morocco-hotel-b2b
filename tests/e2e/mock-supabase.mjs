@@ -72,6 +72,8 @@ function initialState() {
     hotels: [
       { id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' },
       { id: hotel2.id, data: hotel2, version: 0, updated_at: '2026-11-01T00:00:00Z' },
+      // Imported from the hotel list with a name only: every field is still missing.
+      { id: 'h-import', data: { id: 'h-import', nameEs: 'HOTEL IMPORTADO SOLO NOMBRE', city: 'Barcelona', stars: 3, contacts: [], feeRate: 3, busParking: true, notes: '', unverified: ['stars'] }, version: 0, updated_at: '2026-11-01T00:00:00Z' },
     ],
     // Another agency's thread on the test hotel: the test agency must never see it.
     hotel_comments: [

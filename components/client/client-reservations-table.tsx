@@ -123,7 +123,7 @@ export function ClientReservationsTable({
                 <StayCell reservation={r} />
               </TableCell>
               <TableCell>
-                <HotelCell reservation={r} />
+                <HotelCell reservation={r} showBooked />
               </TableCell>
               <TableCell>
                 <RoomsCell reservation={r} />

@@ -915,3 +915,33 @@ test.describe('booked hotels in the pipeline', () => {
     await expect(row.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
   })
 })
+
+test.describe('hotel details for agencies', () => {
+  test('an agency sees a booked hotel in full, but never our commission, notes or bank history', async ({ page, context }) => {
+    await signIn(context, 'agency')
+    const hotels = page.waitForResponse((r) => r.url().includes('/rpc/visible_hotels'))
+    await page.goto('/')
+    const sent = JSON.stringify(await (await hotels).json())
+    expect(sent).not.toContain('NOTA INTERNA SECRETA')
+    expect(sent).not.toContain('HISTORIAL SECRETO')
+
+    // Proof Group's hotel is booked (block secured): its working details are shown.
+    const booked = page.getByRole('row').filter({ hasText: 'Proof Group' })
+    await expect(booked.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
+    await booked.getByRole('button', { name: 'Hotel Prueba' }).click()
+    const info = page.getByRole('dialog')
+    await expect(info.getByRole('region', { name: '호텔 상세 정보' })).toBeVisible()
+    await expect(info).toContainText('reservas@hotel.test')
+    await expect(info).toContainText('ES91 2100 0418 4502 0005 1332')
+    await expect(info).toContainText('Sin gastos hasta 15 dias antes')
+    await expect(info).not.toContainText('수수료')
+    await expect(info).not.toContainText('NOTA INTERNA')
+    await page.keyboard.press('Escape')
+
+    // Claim Group's hotel is not booked yet: no details, only a note.
+    await page.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Hotel Prueba' }).click()
+    await expect(info).toContainText('예약이 확정되면')
+    await expect(info).not.toContainText('ES91 2100')
+    await expect(info).not.toContainText('reservas@hotel.test')
+  })
+})

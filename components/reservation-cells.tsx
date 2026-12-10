@@ -127,18 +127,18 @@ export function HotelCell({
 }: {
   reservation: Reservation
   showRequests?: boolean
-  /** Mark the hotels whose booking is confirmed (block secured), for operations. */
+  /** Mark the hotels whose booking is confirmed (block secured). */
   showBooked?: boolean
 }) {
   const { t, lang, hotelById } = useApp()
   const stays = getStays(reservation)
-  const [info, setInfo] = useState<Hotel | null>(null)
+  const [info, setInfo] = useState<{ hotel: Hotel; booked: boolean } | null>(null)
   const booked = (stayId: string, hotel?: Hotel) =>
     Boolean(hotel) && (reservation.status === 'confirmed' || isBlockSecured(reservation, stayId))
   const bookedCount = stays.filter((s) => booked(s.id, hotelById(s.hotelId))).length
   return (
     <ul className="flex min-w-0 flex-col gap-0.5">
-      {info && <HotelInfoDialog hotel={info} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
+      {info && <HotelInfoDialog hotel={info.hotel} booked={info.booked} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
       {showBooked && reservation.status !== 'cancelled' && (
         <li
           className={cn(
@@ -164,7 +164,7 @@ export function HotelCell({
               {hotel ? (
                 <button
                   type="button"
-                  onClick={() => setInfo(hotel)}
+                  onClick={() => setInfo({ hotel, booked: booked(stay.id, hotel) })}
                   title={t.hotelInfoOpen}
                   className={cn(
                     'max-w-[160px] truncate text-left text-[11px] underline decoration-dotted underline-offset-2 hover:text-foreground',

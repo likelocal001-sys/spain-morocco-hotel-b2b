@@ -976,6 +976,15 @@ test.describe('hotel email in Outlook and the product link', () => {
     expect(url.searchParams.get('to')).toBe('reservas@hotel.test')
     expect(url.searchParams.get('subject')).toBe(await dialog.locator('#email-subject').inputValue())
     expect(url.searchParams.get('body')).toBe(await body.inputValue())
+    await popup.close()
+    // If Outlook shows the inbox, another way of opening can be picked; it is remembered.
+    await dialog.getByRole('combobox', { name: 'Outlook 열기 방식' }).click()
+    await ops.getByRole('option', { name: '방식 2' }).click()
+    const [popup2] = await Promise.all([ops.waitForEvent('popup'), dialog.getByRole('button', { name: 'Outlook으로 열기' }).click()])
+    const mailto = new URL(new URL(popup2.url()).searchParams.get('mailtouri')!)
+    expect(mailto.pathname).toBe('reservas@hotel.test')
+    expect(mailto.searchParams.get('body')).toBe(await body.inputValue())
+    expect(await ops.evaluate(() => localStorage.getItem('outlook-method'))).toBe('mailtouri')
     await opsContext.close()
 
     // The agency sees and can fix the link in its own field, not in the requests.

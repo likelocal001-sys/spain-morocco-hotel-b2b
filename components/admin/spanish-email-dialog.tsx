@@ -24,7 +24,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { HandleGuard } from './assignee'
 import { DepositNotice } from '@/components/departure-badge'
-import { copyText, OutlookButton } from '@/components/outlook-button'
+import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
 
 export {
   buildCancellationEmail,
@@ -190,6 +190,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
           />
         </div>
         <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
+          <OutlookMethodPicker />
           <Button variant="outline" onClick={copy}>
             <Copy aria-hidden="true" />
             {t.copy}

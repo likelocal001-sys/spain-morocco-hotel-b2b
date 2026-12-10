@@ -1,10 +1,18 @@
 'use client'
 
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useApp } from '@/lib/store'
-import { outlookCompose, type OutlookDraft } from '@/lib/outlook'
+import {
+  OUTLOOK_METHODS,
+  outlookCompose,
+  saveOutlookMethod,
+  savedOutlookMethod,
+  type OutlookDraft,
+  type OutlookMethod,
+} from '@/lib/outlook'
 
 export async function copyText(text: string) {
   try {
@@ -25,7 +33,10 @@ export async function copyText(text: string) {
   }
 }
 
-/** Opens the draft in Outlook on the web, in the mailbox the staff member is signed in to. */
+/**
+ * Opens the draft in Outlook on the web, in the mailbox the staff member is signed in to. The body is
+ * also put on the clipboard, so it can be pasted if Outlook shows the inbox instead of the draft.
+ */
 export function OutlookButton({
   draft,
   children,
@@ -37,17 +48,48 @@ export function OutlookButton({
       type="button"
       {...props}
       onClick={() => {
-        const { url, bodyIncluded } = outlookCompose(draft)
-        if (!bodyIncluded) {
-          // Started inside the click so the browser allows it; Outlook opens with the subject only.
-          void copyText(draft.body).then((ok) =>
-            ok ? toast.info(t.outlookBodyCopied, { duration: 10000 }) : toast.error(t.copyFailed),
-          )
-        }
+        const { url, bodyIncluded } = outlookCompose(draft, savedOutlookMethod())
+        // Started inside the click so the browser allows it.
+        void copyText(draft.body).then((ok) => {
+          if (!ok) toast.error(t.copyFailed)
+          else toast.info(bodyIncluded ? t.outlookOpened : t.outlookBodyCopied, { duration: 12000 })
+        })
         window.open(url, '_blank', 'noopener,noreferrer')
       }}
     >
       {children}
     </Button>
+  )
+}
+
+/** Which compose link to use, for setups where Outlook opens the inbox instead of the draft. */
+export function OutlookMethodPicker() {
+  const { t } = useApp()
+  const [method, setMethod] = useState<OutlookMethod>(() => savedOutlookMethod())
+  const items = OUTLOOK_METHODS.map((value, i) => ({ value, label: `${t.outlookMethod} ${i + 1}${i === 0 ? ` (${t.outlookMethodDefault})` : ''}` }))
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-muted-foreground sm:mr-auto">
+      <span id="outlook-method-label">{t.outlookMethodLabel}</span>
+      <Select
+        items={items}
+        value={method}
+        onValueChange={(v) => {
+          if (!v) return
+          setMethod(v as OutlookMethod)
+          saveOutlookMethod(v as OutlookMethod)
+        }}
+      >
+        <SelectTrigger size="sm" aria-labelledby="outlook-method-label" className="h-8 bg-background text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }

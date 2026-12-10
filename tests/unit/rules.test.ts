@@ -372,4 +372,17 @@ test('Outlook compose link: prefilled draft, body left out when the link would b
   assert.equal(long.bodyIncluded, false)
   assert.equal(new URL(long.url).searchParams.get('body'), null)
   assert.equal(new URL(long.url).searchParams.get('subject'), 'S')
+
+  // Other ways of opening the draft carry the same fields.
+  const draft = { to: ['a@hotel.es'], subject: 'Madrid / MAR', body: 'Hola\n& adiós' }
+  const viaMailto = new URL(outlookCompose(draft, 'mailtouri').url)
+  assert.equal(`${viaMailto.origin}${viaMailto.pathname}`, OUTLOOK_COMPOSE)
+  const mailto = new URL(viaMailto.searchParams.get('mailtouri')!)
+  assert.equal(mailto.protocol, 'mailto:')
+  assert.equal(mailto.pathname, 'a@hotel.es')
+  assert.equal(mailto.searchParams.get('subject'), 'Madrid / MAR')
+  assert.equal(mailto.searchParams.get('body'), 'Hola\n& adiós')
+  const box0 = new URL(outlookCompose(draft, 'mailbox0').url)
+  assert.equal(box0.pathname, '/mail/0/deeplink/compose')
+  assert.equal(box0.searchParams.get('body'), 'Hola\n& adiós')
 })

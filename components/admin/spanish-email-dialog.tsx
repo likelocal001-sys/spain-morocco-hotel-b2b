@@ -24,6 +24,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { HandleGuard } from './assignee'
 import { DepositNotice } from '@/components/departure-badge'
+import { copyText, OutlookButton } from '@/components/outlook-button'
 
 export {
   buildCancellationEmail,
@@ -76,7 +77,6 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
   }
 
   const recipients = (hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
-  const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
 
   const state = groupEmailState(reservation, group)
   const sentAt = group.stays.map((s) => reservation.negotiation?.[s.id]?.emailSentAt).filter(Boolean).sort().at(-1)
@@ -91,23 +91,8 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
   }
 
   async function copy() {
-    const text = `${email.subject}\n\n${email.body}`
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      // Clipboard API is unavailable outside secure contexts (plain http) or when permission is denied.
-      const area = document.createElement('textarea')
-      area.value = text
-      area.setAttribute('readonly', '')
-      area.style.position = 'fixed'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      const ok = document.execCommand('copy')
-      area.remove()
-      if (!ok) return toast.error(t.copyFailed)
-    }
-    toast.success(t.copied)
+    if (await copyText(`${email.subject}\n\n${email.body}`)) toast.success(t.copied)
+    else toast.error(t.copyFailed)
   }
 
   return (
@@ -209,10 +194,10 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
             <Copy aria-hidden="true" />
             {t.copy}
           </Button>
-          <Button nativeButton={false} render={<a href={mailto} />}>
+          <OutlookButton draft={{ to: recipients, subject: email.subject, body: email.body }}>
             <Send aria-hidden="true" />
             {t.openMail}
-          </Button>
+          </OutlookButton>
         </div>
       </HandleGuard>
       </DialogContent>

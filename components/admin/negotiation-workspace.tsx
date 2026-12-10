@@ -1,5 +1,6 @@
 'use client'
 
+import { ProductUrlText } from '@/components/product-url'
 import { useState } from 'react'
 import { BadgeCheck, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Mail, Phone } from 'lucide-react'
 import { toast } from 'sonner'
@@ -177,6 +178,13 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
         <RevisionPanel reservation={r} />
 
         <SpecialConditionsPanel reservation={r} onSave={(patch) => save(patch, true)} />
+
+        {r.productUrl?.trim() && (
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm">
+            <span className="text-xs font-semibold text-muted-foreground">{t.productUrl}</span>
+            <ProductUrlText value={r.productUrl} />
+          </p>
+        )}
 
         {r.requests.trim() && (
           <div className="flex flex-col gap-1 rounded-lg border border-warning/60 bg-warning/10 px-3 py-2.5">

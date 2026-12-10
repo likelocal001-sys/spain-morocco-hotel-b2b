@@ -14,6 +14,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { findTransferCandidates, stayRates, type TransferCandidate } from '@/lib/transfer'
 import type { Hotel, Reservation } from '@/lib/types'
+import { OutlookButton } from '@/components/outlook-button'
 import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, useAgencyRef, type HotelGroup } from './spanish-email-dialog'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
@@ -94,7 +95,6 @@ function TransferCandidates({
       target: agencyRef(c.reservation.agencyId),
     })
     const recipients = (hotel.contacts ?? []).map((x) => x.email).filter(Boolean)
-    const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
     const done = transferredTo === c.reservation.id
     return (
       <li key={`${c.reservation.id}-${c.stay.id}`} className={cn('flex flex-col gap-1.5 rounded-md border bg-card p-2.5', done && 'border-success/50 bg-success/5')}>
@@ -166,10 +166,10 @@ function TransferCandidates({
               {t.transferDo}
             </Button>
           )}
-          <Button size="xs" variant="outline" nativeButton={false} render={<a href={mailto} />}>
+          <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
             <Mail aria-hidden="true" />
             {t.transferEmail}
-          </Button>
+          </OutlookButton>
           <Button size="xs" variant="ghost" onClick={() => copyEmail(email, t.copied, t.copyFailed)}>
             <Copy aria-hidden="true" />
             {t.copy}
@@ -308,8 +308,7 @@ export function CancelRequestDialog({
               {groups.map((g) => {
                 const email = buildCancellationEmail(r, g, agencyRef(r.agencyId))
                 const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
-                const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
-                const done = Boolean(notified[g.key])
+                            const done = Boolean(notified[g.key])
                 return (
                   <li
                     key={g.key}
@@ -324,10 +323,10 @@ export function CancelRequestDialog({
                         </span>
                       </p>
                       <div className="flex gap-1">
-                        <Button size="xs" variant="outline" nativeButton={false} render={<a href={mailto} />}>
+                        <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
                           <Mail aria-hidden="true" />
                           {t.cancelOpenEmail}
-                        </Button>
+                        </OutlookButton>
                         <Button
                           size="xs"
                           variant="ghost"

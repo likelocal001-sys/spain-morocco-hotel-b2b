@@ -26,6 +26,7 @@ export function initialForm(reservation?: Reservation) {
       rooms: { ...reservation.rooms } as RoomCounts,
       breakfast: reservation.breakfast,
       requests: reservation.requests ?? '',
+      productUrl: reservation.productUrl ?? '',
       roomingList: reservation.roomingList as AttachedFile | undefined,
       specialConditions: (reservation.specialConditions ?? []) as SpecialCondition[],
     }
@@ -37,6 +38,7 @@ export function initialForm(reservation?: Reservation) {
     rooms: { ...DEFAULT_BLOCK } as RoomCounts,
     breakfast: true,
     requests: '',
+    productUrl: '',
     roomingList: undefined as AttachedFile | undefined,
     specialConditions: [] as SpecialCondition[],
   }
@@ -103,6 +105,7 @@ export function buildBookingInput(
       roomingList: form.roomingList,
       requestTags: [...new Set(stays.flatMap((s) => s.requestTags ?? []))],
       requests: form.requests.trim(),
+      productUrl: form.productUrl.trim() || undefined,
       specialConditions,
     },
   }

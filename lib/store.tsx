@@ -534,17 +534,20 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       const after = snapshotOf({ ...current, ...input })
       const at = new Date().toISOString()
       const newId = () => Math.random().toString(36).slice(2, 10)
+      // The product link is internal (never sent to hotels): saved as is, no revision or approval.
+      const urlChanged = (input.productUrl ?? '') !== (current.productUrl ?? '')
+      const withUrl = (r: Reservation): Reservation => (urlChanged ? { ...r, productUrl: input.productUrl } : r)
       if (!needsApproval(current)) {
-        if (JSON.stringify(before) === JSON.stringify(after)) return false
+        if (JSON.stringify(before) === JSON.stringify(after)) return urlChanged && persistReservation(id, withUrl)
         // Nobody has contacted the hotels yet: apply at once, operations are notified.
         const revision: Revision = { id: newId(), at, before, after, seen: false }
         return persistReservation(id, (r) => ({ ...r, ...input, revisions: [...(r.revisions ?? []), revision] }))
       }
       // Already with the hotels: room counts go through the room-change flow, everything else is a
       // request that only takes effect once operations have it confirmed by the hotels.
-      if (JSON.stringify(snapshotOf(editableView(current))) === JSON.stringify(after)) return false
+      if (JSON.stringify(snapshotOf(editableView(current))) === JSON.stringify(after)) return urlChanged && persistReservation(id, withUrl)
       return persistReservation(id, (r) => {
-        let next: Reservation = r
+        let next: Reservation = withUrl(r)
         const target = r.roomChange?.status === 'open' ? r.roomChange.to : r.rooms
         if (!sameRooms(target, input.rooms)) {
           next = { ...next, ...buildRoomUpdate(next, { rooms: input.rooms, source: 'manual' }, 'agency') }

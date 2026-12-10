@@ -55,7 +55,7 @@ import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
-import { hotelComplete } from '@/lib/hotel-terms'
+import { hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 
 /** € per room per night below which a rate is flagged as a likely typo (e.g. the room count). */
@@ -356,8 +356,7 @@ function StayCard({
     { value: 'none', label: t.hotelNone },
     ...cityHotels.map((h) => ({
       value: h.id,
-      label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelComplete(h) ? '' : ` · ${t.hotelIncompleteOption}`}`,
-      disabled: !hotelComplete(h) && h.id !== stay.hotelId,
+      label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}`,
     })),
   ]
   const done = negotiation.steps.length
@@ -456,7 +455,7 @@ function StayCard({
               </SelectTrigger>
               <SelectContent>
                 {hotelItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value} disabled={'disabled' in item && item.disabled}>
+                  <SelectItem key={item.value} value={item.value}>
                     {item.label}
                   </SelectItem>
                 ))}

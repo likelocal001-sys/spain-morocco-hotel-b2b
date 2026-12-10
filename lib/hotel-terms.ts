@@ -126,3 +126,33 @@ export function hotelGaps(h: Hotel): HotelGap[] {
 }
 
 export const hotelComplete = (h: Hotel) => hotelGaps(h).length === 0
+
+/** Everything the hotel sheet should hold. The "정보 입력 필요" mark stays until this list is empty. */
+export type HotelInfoGap =
+  | HotelGap
+  | 'city'
+  | 'stars'
+  | 'rates'
+  | 'ratesSeason'
+  | 'ratesBasis'
+  | 'payment'
+  | 'release'
+  | 'cancellation'
+  | 'cityTax'
+  | 'bus'
+
+export function hotelInfoGaps(h: Hotel): HotelInfoGap[] {
+  const gaps: HotelInfoGap[] = []
+  if (h.unverified?.includes('city')) gaps.push('city')
+  if (h.unverified?.includes('stars')) gaps.push('stars')
+  gaps.push(...hotelGaps(h))
+  if (!h.rates?.twin) gaps.push('rates')
+  if (!h.ratesValidFrom || !h.ratesValidTo) gaps.push('ratesSeason')
+  if (h.ratesIncludeBreakfast == null) gaps.push('ratesBasis')
+  if (h.paymentDaysBefore == null) gaps.push('payment')
+  if (h.releaseDays == null) gaps.push('release')
+  if (!h.cancellationPolicy?.trim()) gaps.push('cancellation')
+  if (!h.cityTax) gaps.push('cityTax')
+  if (!h.busAccess) gaps.push('bus')
+  return gaps
+}

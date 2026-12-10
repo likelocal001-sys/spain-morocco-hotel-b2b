@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_PAYMENT_DAYS, formatEUR } from '@/lib/format'
 import { CUSTOM_CITY, cityOptions, isKnownCity } from '@/lib/i18n'
-import { bankChanged, busAccessOf, formatIban, hotelGaps, ibanValid, normalizeIban } from '@/lib/hotel-terms'
+import { bankChanged, busAccessOf, formatIban, hotelInfoGaps, ibanValid, normalizeIban } from '@/lib/hotel-terms'
 import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
 import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
@@ -183,7 +183,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       breakfastPrice: positive(form.breakfastPrice),
       releaseDays: form.releaseDays == null ? undefined : Math.max(0, Math.round(form.releaseDays)),
       cancellationPolicy: form.cancellationPolicy?.trim() || undefined,
-      cityTax: positive(form.cityTax?.amount)
+      // 0 = this city has no tax: stored, so the sheet counts as filled in.
+      cityTax: form.cityTax?.amount != null && form.cityTax.amount >= 0
         ? { amount: form.cityTax!.amount, maxNights: positive(form.cityTax!.maxNights), included: form.cityTax!.included || undefined }
         : undefined,
       foc: every && free ? { every: Math.round(every), free: Math.round(free), note: form.foc?.note?.trim() || undefined } : undefined,
@@ -197,10 +198,12 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       dinnerPrice: positive(form.dinnerPrice),
       dinnerMenu: form.dinnerMenu || undefined,
       paymentDaysBefore: Math.max(0, Math.round(form.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS)),
+      // City and stars were checked in this form.
+      unverified: undefined,
       id: hotel?.id ?? `h-${Date.now()}`,
     }
     saveHotel(saved)
-    if (hotelGaps(saved).length) toast.warning(t.hotelSavedIncomplete)
+    if (hotelInfoGaps(saved).length) toast.warning(t.hotelSavedIncomplete)
     else toast.success(t.hotelSaved)
     onClose()
   }

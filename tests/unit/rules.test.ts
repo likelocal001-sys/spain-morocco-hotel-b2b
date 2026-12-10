@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
 import { proofState, proofSummary, sharedProof } from '@/lib/client-proof'
-import { hotelGaps, ibanValid } from '@/lib/hotel-terms'
+import { hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
 import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
 import { notificationTitle } from '@/lib/notifications'
@@ -38,6 +38,28 @@ test('hotel completeness: address, phone, contact email, bank, valid IBAN', () =
   assert.deepEqual(hotelGaps({ ...completeHotel, contacts: [{ id: 'c', name: 'x', email: '', phone: '' }] }), ['email'])
   assert.deepEqual(hotelGaps({ ...completeHotel, bank: { ...completeHotel.bank!, iban: 'ES00 1234' } }), ['iban'])
   assert.deepEqual(hotelGaps({ ...completeHotel, bank: undefined } as unknown as Hotel), ['bank'])
+})
+
+test('hotel sheet: "정보 입력 필요" lists every empty field and goes away when all are filled', () => {
+  // An imported hotel: name, city and stars only (stars guessed).
+  const imported = { id: 'h', nameEs: 'X', city: 'Madrid', stars: 4, contacts: [], feeRate: 3, busParking: true, notes: '', unverified: ['stars'] } as Hotel
+  assert.deepEqual(hotelInfoGaps(imported), [
+    'stars', 'address', 'phone', 'email', 'bank', 'rates', 'ratesSeason', 'ratesBasis', 'payment', 'release', 'cancellation', 'cityTax', 'bus',
+  ])
+  const full: Hotel = {
+    ...completeHotel,
+    rates: { twin: 100 },
+    ratesValidFrom: '2027-01-01',
+    ratesValidTo: '2027-12-31',
+    ratesIncludeBreakfast: true,
+    paymentDaysBefore: 30,
+    releaseDays: 0,
+    cancellationPolicy: 'Sin gastos hasta 15 dias antes',
+    cityTax: { amount: 0 }, // no city tax here: still counts as filled in
+    busAccess: 'yes',
+  }
+  assert.deepEqual(hotelInfoGaps(full), [])
+  assert.deepEqual(hotelInfoGaps({ ...full, unverified: ['city'] }), ['city'])
 })
 
 const evidence = { name: 'hotel.png', size: 1, path: 'evidence/hotel.png' }

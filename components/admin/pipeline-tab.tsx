@@ -392,7 +392,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     <StayCell reservation={r} />
                   </TableCell>
                   <TableCell>
-                    <HotelCell reservation={r} showRequests />
+                    <HotelCell reservation={r} showRequests showBooked />
                   </TableCell>
                   <TableCell>
                     <RoomsCell reservation={r} />

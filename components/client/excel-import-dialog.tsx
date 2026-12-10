@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ProductUrlText } from '@/components/product-url'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { buildBookingInput, formNights, formRooms, type BookingFormState } from '@/components/client/booking-form'
@@ -72,7 +73,9 @@ function toForm(order: ParsedOrder, citiesInUse: readonly string[]): BookingForm
     // Standard block requested from the hotels when the order arrives; adjusted later from status sheets / rooming lists.
     rooms: { ...DEFAULT_BLOCK },
     breakfast: true,
-    requests: order.title,
+    // The title line is the product page link: kept apart from the requests so it never reaches hotel emails.
+    requests: '',
+    productUrl: order.title.trim(),
     roomingList: undefined,
     specialConditions: order.conditions,
   }
@@ -613,6 +616,12 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           {t.importEdit}
                         </Button>
                       </div>
+                      {item.form.productUrl && (
+                        <p className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                          <span className="font-medium text-muted-foreground">{t.productUrl}</span>
+                          <ProductUrlText value={item.form.productUrl} />
+                        </p>
+                      )}
                       <StayCheckTable
                         form={item.form}
                         excelNights={item.excelNights}

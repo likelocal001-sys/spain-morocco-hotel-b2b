@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import type { CheckRecord, Reservation } from '@/lib/types'
 import { urgentChangeDays } from '@/lib/proposal'
 import { CheckItem } from './check-item'
+import { OutlookButton } from '@/components/outlook-button'
 import { buildRoomChangeEmail, groupStaysByHotel, useAgencyRef } from './spanish-email-dialog'
 import { UrgentChangeChip } from './urgent-alerts'
 import { HandleGuard } from './assignee'
@@ -123,7 +124,6 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             {groups.map((g) => {
               const email = buildRoomChangeEmail(r, g, change.from, change.to, agencyRef(r.agencyId))
               const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
-              const mailto = `mailto:${recipients.join(',')}?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`
               const done = Boolean(updated[g.key])
               const proven = done && Boolean(evidence[g.key]?.evidence)
               return (
@@ -138,10 +138,10 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                       </span>
                     </p>
                     <div className="flex gap-1">
-                      <Button size="xs" variant="outline" nativeButton={false} render={<a href={mailto} />}>
+                      <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
                         <Mail aria-hidden="true" />
                         {t.roomChangeEmail}
-                      </Button>
+                      </OutlookButton>
                       <Button
                         size="xs"
                         variant="ghost"

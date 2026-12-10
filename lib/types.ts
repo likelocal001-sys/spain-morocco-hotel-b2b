@@ -256,6 +256,8 @@ export interface Reservation {
   departureCheck?: { askedAt?: string }
   requestTags: RequestTag[]
   requests: string
+  /** The tour's product page (title line of the order file). Internal reference: never sent to hotels. */
+  productUrl?: string
   status: ReservationStatus
   paymentLimit?: string
   finalAmount?: number

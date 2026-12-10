@@ -220,6 +220,20 @@ export function NewBookingDialog({
             onChange={(conditions) => update('specialConditions', conditions)}
           />
 
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="product-url">{t.productUrl}</Label>
+            <Input
+              id="product-url"
+              type="text"
+              inputMode="url"
+              value={form.productUrl}
+              placeholder={t.productUrlPh}
+              onChange={(e) => update('productUrl', e.target.value)}
+              className="font-mono text-xs"
+            />
+            <p className="text-xs text-muted-foreground">{t.productUrlHint}</p>
+          </div>
+
           <div className="flex flex-col gap-1.5 rounded-lg border-2 border-destructive/60 bg-destructive/[0.04] p-3">
             <Label htmlFor="requests" className="text-destructive">{t.requests}</Label>
             <Textarea

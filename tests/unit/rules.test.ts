@@ -343,3 +343,33 @@ test('groups named with the departure date only (KCT 0111 LM) are matched by dat
   const wrongRoute = matchStatusRows(parsePastedStatus(line('0111', '97', '2027-01-11', 'MAD-LIS', 22))!.rows, bookings)
   assert.equal(wrongRoute.pairs.length, 0)
 })
+
+test('product link from the order file stays out of every hotel email', async () => {
+  const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail } = await import('@/lib/hotel-emails')
+  const r = booking({ id: 'SPM-2611-108', groupName: 'TON 1001 13 ML', productUrl: 'https://www.modetour.com/package/105918757' })
+  const group = { key: 'h1', hotel: completeHotel, stays: r.stays! }
+  const agency = { name: 'Agencia Test' }
+  for (const mail of [
+    buildSpanishEmail(r, group, agency),
+    buildCancellationEmail(r, group, agency),
+    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, agency),
+  ]) {
+    assert.doesNotMatch(mail.body, /modetour|https?:\/\//)
+  }
+  assert.doesNotMatch(buildSpanishEmail(r, group, agency).body, /Observaciones/, 'nothing else to note')
+})
+
+test('Outlook compose link: prefilled draft, body left out when the link would be too long', async () => {
+  const { outlookCompose, OUTLOOK_COMPOSE, OUTLOOK_MAX_URL } = await import('@/lib/outlook')
+  const short = outlookCompose({ to: ['a@hotel.es', ' b@hotel.es '], subject: 'Madrid / MAR / Hotel', body: 'Buenos dias,\n\nPAX: 30 & más' })
+  assert.equal(short.bodyIncluded, true)
+  const url = new URL(short.url)
+  assert.equal(`${url.origin}${url.pathname}`, OUTLOOK_COMPOSE)
+  assert.equal(url.searchParams.get('to'), 'a@hotel.es,b@hotel.es')
+  assert.equal(url.searchParams.get('subject'), 'Madrid / MAR / Hotel')
+  assert.equal(url.searchParams.get('body'), 'Buenos dias,\n\nPAX: 30 & más')
+  const long = outlookCompose({ to: ['a@hotel.es'], subject: 'S', body: 'x'.repeat(OUTLOOK_MAX_URL) })
+  assert.equal(long.bodyIncluded, false)
+  assert.equal(new URL(long.url).searchParams.get('body'), null)
+  assert.equal(new URL(long.url).searchParams.get('subject'), 'S')
+})

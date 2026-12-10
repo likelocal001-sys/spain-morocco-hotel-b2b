@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CUSTOM_CITY, REQUEST_TAGS, REQUEST_TAG_LABELS, cityLabel, cityOptions } from '@/lib/i18n'
-import { hotelComplete } from '@/lib/hotel-terms'
 import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
 import { cityNeedsReview } from '@/lib/city-match'
 import { addDays, nightsBetween } from '@/lib/format'
@@ -95,9 +94,8 @@ export function StayEditor({ stays, onChange }: { stays: StayDraft[]; onChange: 
       <ol className="flex flex-col gap-2">
         {stays.map((stay, index) => {
           const nights = nightsBetween(stay.checkIn, stay.checkOut)
-          // Hotels with an incomplete record cannot take bookings (one already chosen stays visible).
           const matchingHotels = hotels.filter(
-            (h) => h.city === stay.city && String(h.stars) === stay.stars && (hotelComplete(h) || h.id === stay.hotelId),
+            (h) => h.city === stay.city && String(h.stars) === stay.stars,
           )
           const hotelItems = [
             { value: 'none', label: t.hotelNone },

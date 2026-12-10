@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatEUR, getStays } from '@/lib/format'
 import { cityLabel, cityOptions } from '@/lib/i18n'
-import { busAccessOf, hotelGaps, type HotelGap } from '@/lib/hotel-terms'
+import { busAccessOf, hotelInfoGaps, type HotelInfoGap } from '@/lib/hotel-terms'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -36,22 +36,32 @@ export function HotelsTab() {
 
   const [onlyIncomplete, setOnlyIncomplete] = useState(false)
   const cityItems = [{ value: 'all', label: t.allCities }, ...cityOptions(lang, hotels.map((h) => h.city))]
-  const gapLabel: Record<HotelGap, string> = {
+  const gapLabel: Record<HotelInfoGap, string> = {
     address: t.gapAddress,
     phone: t.gapPhone,
     email: t.gapEmail,
     bank: t.gapBank,
     iban: t.gapIban,
+    city: t.gapCity,
+    stars: t.gapStars,
+    rates: t.gapRates,
+    ratesSeason: t.gapRatesSeason,
+    ratesBasis: t.gapRatesBasis,
+    payment: t.gapPayment,
+    release: t.gapRelease,
+    cancellation: t.gapCancellation,
+    cityTax: t.gapCityTax,
+    bus: t.gapBus,
   }
   const busLabel = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
-  const incompleteCount = hotels.filter((h) => hotelGaps(h).length).length
+  const incompleteCount = hotels.filter((h) => hotelInfoGaps(h).length).length
 
   const rows = hotels.filter((h) => {
     const q = query.trim().toLowerCase()
     return (
       (city === 'all' || h.city === city) &&
       (!onlyParador || h.parador) &&
-      (!onlyIncomplete || hotelGaps(h).length > 0) &&
+      (!onlyIncomplete || hotelInfoGaps(h).length > 0) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
   })
@@ -121,7 +131,7 @@ export function HotelsTab() {
         </TableHeader>
         <TableBody>
           {rows.map((h) => {
-            const gaps = hotelGaps(h)
+            const gaps = hotelInfoGaps(h)
             const bus = busAccessOf(h)
             return (
             <TableRow key={h.id} className={cn(gaps.length > 0 && 'bg-destructive/[0.03]')}>

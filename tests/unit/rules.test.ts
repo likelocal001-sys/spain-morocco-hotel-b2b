@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
 import { proofState, proofSummary, sharedProof } from '@/lib/client-proof'
-import { hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
+import { byHotelName, hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
 import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
 import { notificationTitle } from '@/lib/notifications'
@@ -60,6 +60,14 @@ test('hotel sheet: "정보 입력 필요" lists every empty field and goes away 
   }
   assert.deepEqual(hotelInfoGaps(full), [])
   assert.deepEqual(hotelInfoGaps({ ...full, unverified: ['city'] }), ['city'])
+})
+
+test('hotel pick lists: A–Z by name, accents and case ignored', () => {
+  const names = ['VINCCI SALAMANCA', 'ábaco', 'Hotel 10', 'Hotel 9', 'catalonia Plaza', 'Barceló Imagine']
+  assert.deepEqual(
+    names.map((nameEs) => ({ nameEs })).sort(byHotelName).map((h) => h.nameEs),
+    ['ábaco', 'Barceló Imagine', 'catalonia Plaza', 'Hotel 9', 'Hotel 10', 'VINCCI SALAMANCA'],
+  )
 })
 
 const evidence = { name: 'hotel.png', size: 1, path: 'evidence/hotel.png' }

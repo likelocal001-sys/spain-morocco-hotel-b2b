@@ -55,7 +55,7 @@ import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
-import { hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
+import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 
 /** € per room per night below which a rate is flagged as a likely typo (e.g. the room count). */
@@ -351,7 +351,7 @@ function StayCard({
   const { t, lang, hotels, hotelById } = useApp()
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   const hotel = hotelById(stay.hotelId)
-  const cityHotels = hotels.filter((h) => h.city === stay.city)
+  const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
   const hotelItems = [
     { value: 'none', label: t.hotelNone },
     ...cityHotels.map((h) => ({

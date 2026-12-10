@@ -127,6 +127,10 @@ export function hotelGaps(h: Hotel): HotelGap[] {
 
 export const hotelComplete = (h: Hotel) => hotelGaps(h).length === 0
 
+/** A–Z by hotel name for pick lists: accents and case ignored, numbers in number order. */
+const nameOrder = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
+export const byHotelName = (a: Pick<Hotel, 'nameEs'>, b: Pick<Hotel, 'nameEs'>) => nameOrder.compare(a.nameEs.trim(), b.nameEs.trim())
+
 /** Everything the hotel sheet should hold. The "정보 입력 필요" mark stays until this list is empty. */
 export type HotelInfoGap =
   | HotelGap

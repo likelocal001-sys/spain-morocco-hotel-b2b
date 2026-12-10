@@ -119,12 +119,6 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
         </DialogHeader>
         <HandleGuard reservation={reservation}>
           <DepositNotice reservation={reservation} />
-          {!agency.billing && (
-            <p role="alert" className="flex items-start gap-2 rounded-md bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {t.billingEmailWarn}
-            </p>
-          )}
         {groups.length > 1 && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.itinerary}>
             {groups.map((g, index) => (

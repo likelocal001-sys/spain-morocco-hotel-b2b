@@ -75,7 +75,7 @@ export function referenceLine(groupName: string) {
   return `Para cualquier comunicación sobre esta reserva, les rogamos que indiquen como referencia el nombre del grupo: «${groupName}».`
 }
 
-const SIGNATURE = ['Atentamente,', 'SPAIN HOTEL DESK', 'Operaciones DMC Marruecos – España']
+const SIGNATURE = ['Atentamente,', 'Spain Hotel Desk Like Local']
 
 export function roomPartsOf(rooms: RoomCounts) {
   return [
@@ -85,49 +85,54 @@ export function roomPartsOf(rooms: RoomCounts) {
   ].filter(Boolean)
 }
 
-/** Spanish email asking a hotel for availability and the agency's group rate. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** Month of an ISO date as three English letters ("Jan"). */
+export const monthAbbr = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1] ?? ''
+
+/** "27/Jan": how the request email writes check-in and check-out. */
+export const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${monthAbbr(iso)}`
+
+/** "10 TWN + 3 SGL": the rooms as hotels read them, twins first. */
+export function paxLine(rooms: RoomCounts) {
+  return [rooms.twin && `${rooms.twin} TWN`, rooms.single && `${rooms.single} SGL`, rooms.triple && `${rooms.triple} TPL`]
+    .filter(Boolean)
+    .join(' + ')
+}
+
+/**
+ * Subject of an email to a hotel: city / month (JAN) / hotel / group. The group is left out when the email is
+ * about several groups.
+ */
+export function hotelEmailSubject(city: string, checkIn: string, hotelName: string | undefined, groupNames: string[]) {
+  return [cityName(city, 'es'), monthAbbr(checkIn).toUpperCase(), hotelName, groupNames.length === 1 ? groupNames[0] : undefined]
+    .filter(Boolean)
+    .join(' / ')
+}
+
+/** Spanish email asking a hotel for availability and a quote for the group (the operations team's own wording). */
 export function buildSpanishEmail(r: Reservation, group: HotelGroup, ref: AgencyRef) {
   const { hotel, stays } = group
   const agency = agencyLabel(ref)
   const first = stays[0]
+  const notes = [
+    ...stays.map(stayPeticiones).filter(Boolean),
+    ...(r.requests?.trim() ? [`${r.requests.trim()}${hasKorean(r.requests) ? ' (texto original del cliente)' : ''}`] : []),
+  ]
 
-  const stayLines =
-    stays.length === 1
-      ? [
-          `• Ciudad: ${cityName(first.city, 'es')}`,
-          `• Fechas: ${stayDates(first)}`,
-          ...(stayPeticiones(first) ? [`• Peticiones especiales: ${stayPeticiones(first)}`] : []),
-        ]
-      : [
-          `• Ciudad: ${cityName(first.city, 'es')}`,
-          '• Estancias:',
-          ...stays.flatMap((s, i) => [
-            `   ${i + 1}) ${stayDates(s)}`,
-            ...(stayPeticiones(s) ? [`      Peticiones especiales: ${stayPeticiones(s)}`] : []),
-          ]),
-        ]
-
-  const subject = `Solicitud de reserva de grupo – ${r.groupName} (${formatDate(first.checkIn, 'es')}) – Agencia ${agency}`
+  const subject = hotelEmailSubject(first.city, first.checkIn, hotel?.nameEs, [r.groupName])
   const body = [
-    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    'Buenos dias,',
     '',
-    ...onBehalfLines(agency),
+    `Solicitamos disponibilidad y cotizacion del siguiente grupo de la agencia ${agency}:`,
     '',
-    'Les solicitamos disponibilidad y tarifa de grupo con los siguientes datos:',
+    `HTL en ${cityName(first.city, 'es')} ${first.stars}*`,
     '',
-    `• Grupo: ${r.groupName}`,
-    `• Agencia de viajes (cliente): ${agency}`,
-    ...stayLines,
-    `• Habitaciones: ${roomPartsOf(r.rooms).join(', ')} — total ${totalRooms(r.rooms)}`,
-    `• Régimen: ${r.breakfast ? 'alojamiento y desayuno' : 'solo alojamiento'}`,
-    ...(!hotel ? [`• Categoría deseada: ${first.stars} estrellas`] : []),
-    ...(r.requests?.trim()
-      ? [`• Observaciones generales${hasKorean(r.requests) ? ' (texto original del cliente)' : ''}: ${r.requests.trim()}`]
-      : []),
-    ...(r.roomingList ? ['• Adjuntamos la rooming list del grupo.'] : []),
-    ...(ref.billing ? ['', ...billingLines(ref)] : []),
-    '',
-    `Les agradeceríamos que nos indicaran la tarifa por habitación y noche aplicable a ${agency}, las condiciones de cancelación y la fecha límite de pago (payment limit).`,
+    ...stays.map(
+      (s) =>
+        `${r.groupName}     IN: ${dayMonth(s.checkIn)}     OUT: ${dayMonth(s.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}`,
+    ),
+    ...(notes.length ? ['', `Observaciones: ${notes.join('; ')}`] : []),
     '',
     referenceLine(r.groupName),
     '',

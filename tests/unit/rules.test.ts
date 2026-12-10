@@ -149,7 +149,7 @@ test('agency billing details: required fields, Latin letters, Korean business nu
   assert.equal(billingStatus({ billing: ok, billingPending: { ...ok, at: 'x', byId: 'u' } }), 'pending', 'an update waits for a check')
 })
 
-test('hotel emails: on behalf of the agency, its own rates, paid by the agency, group name only', async () => {
+test('hotel emails: agency named, group name only, request in the team\'s wording, no Morocco in the signature', async () => {
   const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
     '@/lib/hotel-emails'
   )
@@ -169,27 +169,34 @@ test('hotel emails: on behalf of the agency, its own rates, paid by the agency, 
     assert.doesNotMatch(all, /Datos de facturación/, 'no invoicing details before operations checked them')
   }
   const [request, , roomChange, transfer] = mails
-  assert.match(request.subject, /TON 1001 13 ML/)
-  assert.match(request.body, /en nombre y por cuenta de nuestro cliente, la agencia de viajes Agencia Test/)
-  assert.match(request.body, /mismas tarifas y condiciones que aplicarían directamente a Agencia Test/)
-  assert.match(request.body, /El pago lo realizará directamente Agencia Test al hotel/)
-  assert.match(request.body, /factura .* a nombre de Agencia Test/)
+  // Availability request: the operations team's own short wording.
+  assert.equal(request.subject, `${r.stays![0].city} / ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(r.stays![0].checkIn.slice(5, 7)) - 1]} / ${completeHotel.nameEs} / TON 1001 13 ML`)
+  assert.match(request.body, /^Buenos dias,\n\nSolicitamos disponibilidad y cotizacion del siguiente grupo de la agencia Agencia Test:/)
+  assert.match(request.body, /TON 1001 13 ML {5}IN: \d\d\/[A-Z][a-z]{2} {5}OUT: \d\d\/[A-Z][a-z]{2} {5}REG: (AD|SA) {5}PAX: /)
   assert.match(request.body, /referencia el nombre del grupo: «TON 1001 13 ML»/)
+  assert.match(request.body, /Atentamente,\nSpain Hotel Desk Like Local$/)
+  for (const mail of mails) assert.doesNotMatch(mail.body, /Marruecos|SPAIN HOTEL DESK/, 'the signature never mentions Morocco')
   assert.match(roomChange.body, /paga directamente al hotel/)
   assert.match(transfer.body, /El pago lo realizará directamente/)
   assert.match(transfer.subject, /TON 1001 13 ML → KCT 0108 LM/)
 
-  // Checked details: the legal name is used and the invoicing block is included.
+  // Checked details: the legal name is used and the invoicing block is included where the email carries it.
   const verified = {
     name: 'Agencia Test',
     billing: { legalName: 'TEST TRAVEL CO., LTD.', taxId: '1234567891', address: '1 Jongno\nSeoul, Korea', phone: '+82 2 1234 5678', billingEmail: 'bill@test.kr' },
   }
-  const withBilling = buildSpanishEmail(r, group, verified)
-  assert.match(withBilling.body, /agencia de viajes TEST TRAVEL CO\., LTD\./)
-  assert.match(withBilling.body, /N\.º de registro de empresa \(Corea del Sur\): 123-45-67891/)
-  assert.match(withBilling.body, /Dirección fiscal: 1 Jongno, Seoul, Korea/)
-  assert.match(withBilling.body, /Email de facturación: bill@test\.kr/)
-  assert.match(buildCancellationEmail(r, group, verified).body, /Datos de facturación de la agencia/)
+  assert.match(buildSpanishEmail(r, group, verified).body, /de la agencia TEST TRAVEL CO\., LTD\.:/)
+  const cancel = buildCancellationEmail(r, group, verified).body
+  assert.match(cancel, /Datos de facturación de la agencia/)
+  assert.match(cancel, /N\.º de registro de empresa \(Corea del Sur\): 123-45-67891/)
+  assert.match(cancel, /Dirección fiscal: 1 Jongno, Seoul, Korea/)
+
+  // Helpers: month, day/month, rooms, and a subject without the group when several groups share one email.
+  const { dayMonth, paxLine, hotelEmailSubject } = await import('@/lib/hotel-emails')
+  assert.equal(dayMonth('2027-01-27'), '27/Jan')
+  assert.equal(paxLine({ single: 3, twin: 10, triple: 0 }), '10 TWN + 3 SGL')
+  assert.equal(hotelEmailSubject('Valencia', '2027-01-27', 'Hotel X', ['TON 0126 26 OZR']), 'Valencia / JAN / Hotel X / TON 0126 26 OZR')
+  assert.equal(hotelEmailSubject('Valencia', '2027-01-27', 'Hotel X', ['A', 'B']), 'Valencia / JAN / Hotel X')
 
   // The "email changed since sent" check follows the booking's facts, not the wording or the agency details.
   const sig = requestSignature(r, group)

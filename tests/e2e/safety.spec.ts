@@ -428,7 +428,6 @@ test.describe('special requests on the lists', () => {
       await expect(box).toContainText('5성 호텔')
       await expect(box).toContainText('레이트 체크아웃')
       await expect(box).toContainText('http://ybt.gl/vru04a8l')
-      if (process.env.SHOT) await box.locator('xpath=ancestor::tr').screenshot({ path: `${process.env.SHOT}/${who}.png` })
       if (who === 'agency') {
         // The order form shows the same box first, and the free-text requests right after the special conditions.
         await box.locator('xpath=ancestor::tr').getByRole('button', { name: /수정/ }).first().click()
@@ -440,7 +439,6 @@ test.describe('special requests on the lists', () => {
         expect(await top(dialog.getByLabel('기타 요청사항'))).toBeLessThan(await top(dialog.getByText('객실 타입별 수량')))
         await dialog.getByLabel('기타 요청사항').fill('')
         await expect(formBox).toContainText('특별 요청 · 꼭 확인 2')
-        if (process.env.SHOT) await dialog.screenshot({ path: `${process.env.SHOT}/form.png` })
       }
       await context.close()
     }
@@ -456,7 +454,6 @@ test.describe('special requests on the lists', () => {
       const size = (await box.boundingBox())!
       expect(size.width).toBeGreaterThanOrEqual(220)
       expect(size.height).toBeLessThan(150)
-      if (process.env.SHOT) await box.locator('xpath=ancestor::tr').screenshot({ path: `${process.env.SHOT}/${who}-es.png` })
       await context.close()
     }
   })
@@ -611,7 +608,6 @@ test.describe('status sheet pasted from Excel', () => {
     const table = await page.getByRole('table').first().boundingBox()
     const rooming = await row.getByRole('button', { name: '루밍리스트' }).boundingBox()
     expect(rooming!.x + rooming!.width).toBeLessThanOrEqual(table!.x + table!.width)
-    if (process.env.SHOT) await row.screenshot({ path: `${process.env.SHOT}/row.png` })
 
     await page.getByRole('button', { name: /모객현황표 올리기/ }).click()
     const dialog = page.getByRole('dialog')
@@ -675,7 +671,6 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await expect(confirmed).toContainText('출발 확정 표시 저장')
     // Not circled: more than 30 days out, the block stays.
     await expect(dialog.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('30일 이상 남아 블록 유지')
-    if (process.env.SHOT) await dialog.screenshot({ path: `${process.env.SHOT}/confirmed-dialog.png` })
     await dialog.getByRole('button', { name: '인원 2건 반영 · 객실 변경 1건' }).click()
     await expect(dialog).toBeHidden()
 
@@ -693,7 +688,6 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
 
     await expect(page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })).toContainText('출발 확정 · 디파짓 가능')
     await expect(page.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).not.toContainText('디파짓')
-    if (process.env.SHOT) await page.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' }).screenshot({ path: `${process.env.SHOT}/confirmed-agency.png` })
     await context.close()
 
     const opsContext = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
@@ -704,7 +698,6 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await expect(opsRow).toContainText('출발 확정 · 디파짓 가능')
     await expect(opsRow).toContainText('현재 인원7명')
     await expect(ops.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('▼ -2')
-    if (process.env.SHOT) await opsRow.screenshot({ path: `${process.env.SHOT}/confirmed-ops.png` })
     await opsContext.close()
   })
 })
@@ -770,7 +763,6 @@ test.describe('D-30 출확 check', () => {
     // Groups further out are not in the list.
     await expect(panel).not.toContainText('E2E-1')
     await expect(ops.getByRole('row').filter({ hasText: 'TON 0103 77 Soon' })).toContainText('출확 확인 D-25')
-    if (process.env.SHOT) await panel.screenshot({ path: `${process.env.SHOT}/depcheck-ops.png` })
     await panel.getByRole('button', { name: '고객사에 확인 요청' }).click()
     await expect(panel).toContainText('확인 요청함')
     await expect
@@ -786,7 +778,6 @@ test.describe('D-30 출확 check', () => {
     const line = banner.getByRole('listitem').filter({ hasText: 'TON 0103 77 Soon' })
     await expect(line).toContainText('운영팀 확인 요청')
     await expect(line.getByRole('button', { name: '출발 안 함 (취소)' })).toBeVisible()
-    if (process.env.SHOT) await banner.screenshot({ path: `${process.env.SHOT}/depcheck-agency.png` })
     await line.getByRole('button', { name: '출발 확정' }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText('되돌릴 수 없습니다')
@@ -900,5 +891,27 @@ test.describe('hotel meals, agency comments and the month filter', () => {
     await opsInfo.getByRole('button', { name: '등록' }).first().click()
     await expect(opsInfo).toContainText('감사합니다')
     await opsContext2.close()
+  })
+})
+
+test.describe('booked hotels in the pipeline', () => {
+  test('operations see which hotels are confirmed (block secured) and how many', async ({ page, context }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        status: 'in_progress',
+        stays: [
+          { id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' },
+          { id: 'E2E-3-s2', city: 'Toledo', checkIn: '2027-05-03', checkOut: '2027-05-04', stars: 4 },
+        ],
+        negotiation: { 'E2E-3-s1': { steps: ['quoteRequested', 'quoteReceived', 'termsAgreed', 'optionHeld'] } },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    const row = rowOf(page, 'E2E-3')
+    await expect(row.getByText('확정 호텔 1/2')).toBeVisible()
+    await expect(row.getByText('예약 확정', { exact: true })).toHaveCount(1)
+    await expect(row.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
   })
 })

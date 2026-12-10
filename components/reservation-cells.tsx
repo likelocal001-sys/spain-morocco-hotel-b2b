@@ -12,6 +12,7 @@ import {
   formatShortDate,
   getDeadline,
   getStays,
+  isBlockSecured,
   nightsBetween,
   totalRooms,
 } from '@/lib/format'
@@ -122,21 +123,38 @@ export function StayCell({ reservation }: { reservation: Reservation }) {
 export function HotelCell({
   reservation,
   showRequests = false,
+  showBooked = false,
 }: {
   reservation: Reservation
   showRequests?: boolean
+  /** Mark the hotels whose booking is confirmed (block secured), for operations. */
+  showBooked?: boolean
 }) {
   const { t, lang, hotelById } = useApp()
   const stays = getStays(reservation)
   const [info, setInfo] = useState<Hotel | null>(null)
+  const booked = (stayId: string, hotel?: Hotel) =>
+    Boolean(hotel) && (reservation.status === 'confirmed' || isBlockSecured(reservation, stayId))
+  const bookedCount = stays.filter((s) => booked(s.id, hotelById(s.hotelId))).length
   return (
     <ul className="flex min-w-0 flex-col gap-0.5">
       {info && <HotelInfoDialog hotel={info} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
+      {showBooked && reservation.status !== 'cancelled' && (
+        <li
+          className={cn(
+            'w-fit rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums',
+            bookedCount === stays.length ? 'bg-success/15 text-success' : bookedCount ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {t.hotelBookedCount.replace('{n}', String(bookedCount)).replace('{total}', String(stays.length))}
+        </li>
+      )}
       {stays.map((stay, index) => {
         const hotel = hotelById(stay.hotelId)
         const nextHotel = hotelById(stays[index + 1]?.hotelId)
+        const isBooked = showBooked && booked(stay.id, hotel)
         return (
-          <li key={stay.id} className="flex min-w-0 flex-col gap-0.5 py-0.5">
+          <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
             <div className="flex min-w-0 items-baseline gap-1.5">
               <span className="shrink-0 text-xs font-medium">{cityLabel(stay.city, lang)}</span>
               <span className="font-mono text-[10px] text-muted-foreground">
@@ -148,12 +166,21 @@ export function HotelCell({
                   type="button"
                   onClick={() => setInfo(hotel)}
                   title={t.hotelInfoOpen}
-                  className="max-w-[160px] truncate text-left text-[11px] text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
+                  className={cn(
+                    'max-w-[160px] truncate text-left text-[11px] underline decoration-dotted underline-offset-2 hover:text-foreground',
+                    isBooked ? 'font-semibold text-success' : 'text-muted-foreground',
+                  )}
                 >
                   {hotel.nameEs}
                 </button>
               ) : (
                 <span className="max-w-[160px] truncate text-[11px] text-muted-foreground">{`${t.unassigned} · ${stay.stars}★`}</span>
+              )}
+              {isBooked && (
+                <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm bg-success px-1 py-px text-[10px] font-bold text-white">
+                  <CheckCircle2 className="size-3" aria-hidden="true" />
+                  {t.hotelBooked}
+                </span>
               )}
               <HotelMapButton hotel={hotel} compact className="self-center" />
             </div>

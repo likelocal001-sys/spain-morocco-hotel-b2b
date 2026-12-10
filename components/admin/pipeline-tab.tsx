@@ -547,7 +547,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         </Button>
                       )}
                       </div>
-                      {isManager && (r.status === 'pending' || r.status === 'cancelled') && (
+                      {isManager && r.status !== 'confirmed' && (
                         <Button
                           size="icon-xs"
                           variant="ghost"

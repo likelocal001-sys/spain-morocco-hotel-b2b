@@ -17,7 +17,8 @@ const notoSerifKr = Noto_Serif_KR({
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
 export const metadata: Metadata = {
-  title: 'SPAIN HOTEL DESK | Portal B2B de reservas hoteleras en España',
+  // Short on purpose: Chrome names desktop shortcuts after the tab title.
+  title: 'Hotel Like Local',
   applicationName: 'Hotel Like Local',
   appleWebApp: { title: 'Hotel Like Local' },
   description:

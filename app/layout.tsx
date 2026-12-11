@@ -18,6 +18,8 @@ const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono'
 
 export const metadata: Metadata = {
   title: 'SPAIN HOTEL DESK | Portal B2B de reservas hoteleras en España',
+  applicationName: 'Hotel Like Local',
+  appleWebApp: { title: 'Hotel Like Local' },
   description:
     'Portal B2B para reservas de grupos en hoteles de España: plazos de pago, rooming lists y confirmaciones.',
   icons: {

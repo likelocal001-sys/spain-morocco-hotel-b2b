@@ -204,7 +204,7 @@ test('hotel emails: agency named, group name only, request in the team\'s wordin
   assert.match(request.body, /^Buenos dias,\n\nSolicitamos disponibilidad y cotizacion del siguiente grupo de la agencia Agencia Test:/)
   assert.match(request.body, /TON 1001 13 ML {5}IN: \d\d\/[A-Z][a-z]{2} {5}OUT: \d\d\/[A-Z][a-z]{2} {5}REG: (AD|SA) {5}PAX: /)
   assert.match(request.body, /referencia el nombre del grupo: «TON 1001 13 ML»/)
-  assert.match(request.body, /Atentamente,\nSpain Hotel Desk Like Local$/)
+  assert.match(request.body, /Atentamente,\n\n\n$/, 'the Outlook signature follows after a gap')
   for (const mail of mails) assert.doesNotMatch(mail.body, /Marruecos|SPAIN HOTEL DESK/, 'the signature never mentions Morocco')
   assert.match(roomChange.body, /paga directamente al hotel/)
   assert.match(transfer.body, /El pago lo realizará directamente/)

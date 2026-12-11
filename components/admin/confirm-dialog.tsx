@@ -359,7 +359,7 @@ function ReviewStep({
         </p>
       )}
       {incomplete.length > 0 && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2 text-xs font-semibold text-destructive">
+        <p role="status" className="flex items-start gap-1.5 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs font-medium text-warning-foreground">
           <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           <span>
             {t.confirmBlockedIncomplete} ({incomplete.join(', ')})
@@ -370,7 +370,7 @@ function ReviewStep({
         <Button type="button" variant="outline" onClick={onBack}>
           {t.backToEdit}
         </Button>
-        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || incomplete.length > 0 || !proofs.allOk || openRequests > 0}>
+        <Button type="button" onClick={onConfirm} disabled={(needsAck && !acknowledged) || !proofs.allOk || openRequests > 0}>
           {t.confirmFinal}
         </Button>
       </div>

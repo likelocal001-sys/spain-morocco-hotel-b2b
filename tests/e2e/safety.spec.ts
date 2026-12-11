@@ -843,6 +843,10 @@ test.describe('hotel meals, agency comments and the month filter', () => {
     await expect(imported).toContainText('등급 확인')
     await expect(imported.getByRole('button', { name: '수정: HOTEL IMPORTADO SOLO NOMBRE' })).toBeInViewport()
     await expect(imported.getByRole('button', { name: '호텔 삭제: HOTEL IMPORTADO SOLO NOMBRE' })).toBeInViewport()
+    // Listed by hotel name, A to Z.
+    await expect
+      .poll(async () => (await ops.getByRole('button', { name: /^수정: / }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))))
+      .toEqual(['수정: HOTEL IMPORTADO SOLO NOMBRE', '수정: Hotel Prueba', '수정: Hotel Segundo'])
     await ops.getByRole('button', { name: '수정: Hotel Prueba' }).click()
     const form = ops.getByRole('dialog')
     await expect(form.getByText('체크인 / 체크아웃 시간')).toHaveCount(0)

@@ -75,7 +75,11 @@ export function referenceLine(groupName: string) {
   return `Para cualquier comunicación sobre esta reserva, les rogamos que indiquen como referencia el nombre del grupo: «${groupName}».`
 }
 
-const SIGNATURE = ['Atentamente,', 'Spain Hotel Desk Like Local']
+/**
+ * Closing of every hotel email. The team's Outlook signature (logo, team, mailbox) follows it, so the body
+ * only says goodbye and leaves a few empty lines before the signature.
+ */
+const SIGNATURE = ['Atentamente,', '', '', '']
 
 export function roomPartsOf(rooms: RoomCounts) {
   return [

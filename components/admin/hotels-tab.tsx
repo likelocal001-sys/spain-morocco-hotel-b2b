@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatEUR, getStays } from '@/lib/format'
 import { cityLabel, cityOptions } from '@/lib/i18n'
-import { busAccessOf, hotelInfoGaps, type HotelInfoGap } from '@/lib/hotel-terms'
+import { busAccessOf, byHotelName, hotelInfoGaps, type HotelInfoGap } from '@/lib/hotel-terms'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -64,7 +64,7 @@ export function HotelsTab() {
       (!onlyIncomplete || hotelInfoGaps(h).length > 0) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
-  })
+  }).sort(byHotelName)
 
   return (
     <section className="rounded-md border bg-card">

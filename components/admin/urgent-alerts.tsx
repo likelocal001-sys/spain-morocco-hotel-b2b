@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BedDouble, BellRing, PencilLine, Siren } from 'lucide-react'
+import { BedDouble, BellRing, PencilLine, Siren, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { unassignedSoon } from '@/lib/assignee'
 import { unseenRevisions } from '@/lib/format'
 import { URGENT_TOAST_ID, useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
@@ -12,7 +13,7 @@ import { hasOpenRoomChange } from '@/lib/room-change'
 import { urgentChangeDays } from '@/lib/proposal'
 import { cn } from '@/lib/utils'
 
-export type UrgentFocus = 'cancel' | 'revision' | 'room'
+export type UrgentFocus = 'cancel' | 'revision' | 'room' | 'unassigned'
 
 export function hasUnseenRevision(r: Reservation) {
   return r.status !== 'cancelled' && unseenRevisions(r).length > 0
@@ -26,18 +27,33 @@ export function useUrgentItems() {
     const revision = reservations.filter(hasUnseenRevision)
     const room = reservations.filter(hasOpenRoomChange)
     const soon = reservations.filter((r) => urgentChangeDays(r) != null)
-    return { cancel, revision, room, soon, total: cancel.length + revision.length + room.length }
+    const unassigned = reservations.filter((r) => unassignedSoon(r))
+    return {
+      cancel,
+      revision,
+      room,
+      soon,
+      unassigned,
+      total: cancel.length + revision.length + room.length + unassigned.length,
+    }
   }, [reservations])
 }
 
-function urgentTitle(a: { cancel: number; room: number; revision: number }, t: ReturnType<typeof useApp>['t']) {
+type AlertCounts = { cancel: number; room: number; revision: number; unassigned: number }
+
+function urgentTitle(a: AlertCounts, t: ReturnType<typeof useApp>['t']) {
   return [
     a.cancel && `${t.cancelRequested} +${a.cancel}`,
     a.room && `${t.roomChangeBadge} +${a.room}`,
     a.revision && `${t.urgentRevision} +${a.revision}`,
+    a.unassigned && `${t.urgentUnassigned} +${a.unassigned}`,
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+function focusOf(a: AlertCounts): UrgentFocus {
+  return a.cancel ? 'cancel' : a.room ? 'room' : a.revision ? 'revision' : 'unassigned'
 }
 
 function beep() {
@@ -65,12 +81,12 @@ function beep() {
  */
 export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
   const { t, loading } = useApp()
-  const { cancel, revision, room, total } = useUrgentItems()
+  const { cancel, revision, room, unassigned, total } = useUrgentItems()
   const seen = useRef<Set<string> | null>(null)
   const onOpenRef = useRef(onOpen)
   onOpenRef.current = onOpen
   /** What the open pop-up announces, so it can be shown again when the language changes. */
-  const [alert, setAlert] = useState<{ cancel: number; room: number; revision: number } | null>(null)
+  const [alert, setAlert] = useState<AlertCounts | null>(null)
 
   useEffect(() => {
     // Wait for the first load, or everything already pending would look new.
@@ -79,6 +95,7 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
       ...cancel.map((r) => `c:${r.id}:${r.cancelRequest?.requestedAt}`),
       ...revision.map((r) => `r:${r.id}:${unseenRevisions(r).at(-1)?.id}`),
       ...room.map((r) => `m:${r.id}:${r.roomChange?.requestedAt}`),
+      ...unassigned.map((r) => `u:${r.id}`),
     ]
     if (seen.current === null) {
       // First load: everything already pending is shown by the banner, no sound.
@@ -90,13 +107,26 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
     if (!fresh.length) return
     const newCancel = fresh.filter((k) => k.startsWith('c:')).length
     const newRoom = fresh.filter((k) => k.startsWith('m:')).length
-    const next = { cancel: newCancel, room: newRoom, revision: fresh.length - newCancel - newRoom }
+    const newUnassigned = fresh.filter((k) => k.startsWith('u:')).length
+    const next = {
+      cancel: newCancel,
+      room: newRoom,
+      unassigned: newUnassigned,
+      revision: fresh.length - newCancel - newRoom - newUnassigned,
+    }
     beep()
     setAlert((prev) =>
-      prev ? { cancel: prev.cancel + next.cancel, room: prev.room + next.room, revision: prev.revision + next.revision } : next,
+      prev
+        ? {
+            cancel: prev.cancel + next.cancel,
+            room: prev.room + next.room,
+            revision: prev.revision + next.revision,
+            unassigned: prev.unassigned + next.unassigned,
+          }
+        : next,
     )
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      const focus: UrgentFocus = next.cancel ? 'cancel' : next.room ? 'room' : 'revision'
+      const focus = focusOf(next)
       const n = new Notification(`SPAIN HOTEL DESK · ${urgentTitle(next, t)}`, { body: t.urgentToastDesc, requireInteraction: true })
       n.onclick = () => {
         window.focus()
@@ -104,12 +134,12 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
         n.close()
       }
     }
-  }, [cancel, revision, room, loading, t])
+  }, [cancel, revision, room, unassigned, loading, t])
 
   // One pop-up for everything new, always in the current language.
   useEffect(() => {
     if (!alert) return
-    const focus: UrgentFocus = alert.cancel ? 'cancel' : alert.room ? 'room' : 'revision'
+    const focus = focusOf(alert)
     toast.error(urgentTitle(alert, t), {
       id: URGENT_TOAST_ID,
       duration: Infinity,
@@ -137,7 +167,7 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
 /** Sticky red banner on every operations tab while anything urgent is open. */
 export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void }) {
   const { t } = useApp()
-  const { cancel, revision, room, soon, total } = useUrgentItems()
+  const { cancel, revision, room, soon, unassigned, total } = useUrgentItems()
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
 
   useEffect(() => {
@@ -179,6 +209,12 @@ export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void 
           <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('revision')}>
             <PencilLine aria-hidden="true" />
             {t.urgentRevision} {revision.length}
+          </Button>
+        )}
+        {unassigned.length > 0 && (
+          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('unassigned')}>
+            <UserRound aria-hidden="true" />
+            {t.urgentUnassigned} {unassigned.length}
           </Button>
         )}
         {permission === 'default' && (

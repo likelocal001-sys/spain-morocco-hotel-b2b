@@ -226,7 +226,8 @@ export interface StaffRef {
 export interface AssigneeChange {
   at: string
   from?: StaffRef
-  to: StaffRef
+  /** Missing when the booking was released (e.g. its assignee's account was deleted). */
+  to?: StaffRef
   by: StaffRef
   reason?: string
 }

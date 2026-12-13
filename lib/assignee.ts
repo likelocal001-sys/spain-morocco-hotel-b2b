@@ -1,3 +1,4 @@
+import { daysUntil } from './format'
 import type { Reservation, Role, StaffRef } from './types'
 
 export const staffRef = (p: { id: string; fullName: string | null; email: string }): StaffRef => ({
@@ -12,6 +13,13 @@ export function canHandle(r: Reservation, me: { id: string; role: Role }) {
 
 export function needsAssignee(r: Reservation) {
   return r.status !== 'cancelled' && !r.assignee
+}
+
+/** A booking with no one on it this close to check-in is an emergency. */
+export const UNASSIGNED_ALERT_DAYS = 30
+
+export function unassignedSoon(r: Reservation, today = new Date()) {
+  return needsAssignee(r) && daysUntil(r.checkIn, today) <= UNASSIGNED_ALERT_DAYS
 }
 
 export function assignPatch(r: Reservation, to: StaffRef, by: StaffRef, reason?: string): Partial<Reservation> {

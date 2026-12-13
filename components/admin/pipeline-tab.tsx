@@ -87,6 +87,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
     setOnlyCancelReq(focus.kind === 'cancel')
     setOnlyRevision(focus.kind === 'revision')
     setOnlyRoom(focus.kind === 'room')
+    setOnlyUnassigned(focus.kind === 'unassigned')
+    setOnlyMine(false)
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [focus])
   const [cancelReqId, setCancelReqId] = useState<string | null>(null)

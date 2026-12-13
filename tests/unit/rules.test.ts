@@ -8,6 +8,7 @@ import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
 import { notificationTitle } from '@/lib/notifications'
 import type { Hotel, Reservation } from '@/lib/types'
+import { unassignedSoon } from '@/lib/assignee'
 
 const completeHotel = {
   id: 'h1',
@@ -385,4 +386,13 @@ test('Outlook compose link: prefilled draft, body left out when the link would b
   const box0 = new URL(outlookCompose(draft, 'mailbox0').url)
   assert.equal(box0.pathname, '/mail/0/deeplink/compose')
   assert.equal(box0.searchParams.get('body'), 'Hola\n& adiós')
+})
+
+test('a booking with no assignee within 30 days of check-in is urgent', () => {
+  const today = new Date(2026, 11, 13)
+  const r = (checkIn: string, extra: Partial<Reservation> = {}) => ({ status: 'in_progress', checkIn, ...extra }) as Reservation
+  assert.equal(unassignedSoon(r('2027-01-12'), today), true)
+  assert.equal(unassignedSoon(r('2027-01-13'), today), false)
+  assert.equal(unassignedSoon(r('2027-01-12', { assignee: { id: 'x', name: 'X' } }), today), false)
+  assert.equal(unassignedSoon(r('2027-01-12', { status: 'cancelled' }), today), false)
 })

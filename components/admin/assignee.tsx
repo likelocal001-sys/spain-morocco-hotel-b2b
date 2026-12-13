@@ -148,7 +148,7 @@ function AssigneeDialog({ reservation: r, onClose }: { reservation: Reservation;
               {[...r.assigneeHistory!].reverse().map((h, i) => (
                 <li key={i}>
                   <span className="font-mono">{stamp(h.at, lang)}</span> · {h.from ? `${h.from.name} → ` : ''}
-                  <span className="font-medium text-foreground">{h.to.name}</span> · {h.by.name}
+                  <span className="font-medium text-foreground">{h.to?.name ?? t.assigneeNone}</span> · {h.by.name}
                   {h.reason && ` · ${h.reason}`}
                 </li>
               ))}

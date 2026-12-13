@@ -135,7 +135,7 @@ function NewAgencyForm() {
 }
 
 export function MembersTab() {
-  const { t, members, agencies, agencyName, updateMember, deleteMember, profile } = useApp()
+  const { t, members, agencies, agencyName, updateMember, deleteMember, profile, reservations } = useApp()
   const [deleting, setDeleting] = useState<{ id: string; email: string; name: string } | null>(null)
   const [deleteText, setDeleteText] = useState('')
   const [resetting, setResetting] = useState<{ id: string; email: string; name: string } | null>(null)
@@ -326,6 +326,10 @@ export function MembersTab() {
                 {deleting.name} · {deleting.email}
               </span>
               <span className="mt-1 block">{t.memberDeleteWarn}</span>
+              {(() => {
+                const n = reservations.filter((r) => r.status !== 'cancelled' && r.assignee?.id === deleting.id).length
+                return n > 0 && <span className="mt-1 block font-semibold text-warning-foreground">{t.memberDeleteAssigned(n)}</span>
+              })()}
             </>
           }
           confirmLabel={t.memberDeleteConfirm}

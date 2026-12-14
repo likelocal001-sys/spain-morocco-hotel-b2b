@@ -42,7 +42,7 @@ export function OutlookButton({
   children,
   ...props
 }: { draft: OutlookDraft; children: ReactNode } & Omit<ComponentProps<typeof Button>, 'onClick' | 'children'>) {
-  const { t } = useApp()
+  const { t, profile } = useApp()
   return (
     <Button
       type="button"
@@ -52,7 +52,11 @@ export function OutlookButton({
         // Started inside the click so the browser allows it.
         void copyText(draft.body).then((ok) => {
           if (!ok) toast.error(t.copyFailed)
-          else toast.info(bodyIncluded ? t.outlookOpened : t.outlookBodyCopied, { duration: 12000 })
+          else
+            toast.info(bodyIncluded ? t.outlookOpened : t.outlookBodyCopied, {
+              description: t.outlookSenderHint(profile.email),
+              duration: 15000,
+            })
         })
         window.open(url, '_blank', 'noopener,noreferrer')
       }}
@@ -64,11 +68,14 @@ export function OutlookButton({
 
 /** Which compose link to use, for setups where Outlook opens the inbox instead of the draft. */
 export function OutlookMethodPicker() {
-  const { t } = useApp()
+  const { t, profile } = useApp()
   const [method, setMethod] = useState<OutlookMethod>(() => savedOutlookMethod())
   const items = OUTLOOK_METHODS.map((value, i) => ({ value, label: `${t.outlookMethod} ${i + 1}${i === 0 ? ` (${t.outlookMethodDefault})` : ''}` }))
   return (
-    <div className="flex items-center gap-1.5 text-xs text-muted-foreground sm:mr-auto">
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:mr-auto">
+      <span className="w-full" title={t.outlookSenderHint(profile.email)}>
+        {t.outlookSender}: <span className="font-semibold text-foreground">{profile.email}</span>
+      </span>
       <span id="outlook-method-label">{t.outlookMethodLabel}</span>
       <Select
         items={items}

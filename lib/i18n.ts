@@ -646,6 +646,9 @@ const ko = {
   openMail: 'Outlook으로 열기',
   outlookOpened: 'Outlook 새 메일 창을 열었습니다. 본문도 복사해 두었으니, 받은편지함만 보이면 [새 메일]을 누르고 붙여넣기(Ctrl+V) 하세요. 매번 이러면 아래 [Outlook 열기 방식]을 바꿔 보세요.',
   outlookMethodLabel: 'Outlook 열기 방식',
+  outlookSender: '보내는 계정',
+  outlookSenderHint: (email: string) =>
+    `${email} 계정으로 보내집니다. Outlook에 다른 계정(예전 메일)이 보이면, Outlook 오른쪽 위 프로필에서 로그아웃한 뒤 ${email}(으)로 다시 로그인하세요.`,
   outlookMethod: '방식',
   outlookMethodDefault: '기본',
   outlookBodyCopied: '본문이 길어 Outlook에는 제목만 넣었습니다. 본문은 복사되었으니 메일 본문에 붙여넣기(Ctrl+V) 하세요.',
@@ -1727,6 +1730,9 @@ const es: Dict = {
   openMail: 'Abrir en Outlook',
   outlookOpened: 'Se ha abierto un mensaje nuevo en Outlook. El texto también está copiado: si solo ve la bandeja de entrada, pulse [Nuevo correo] y péguelo (Ctrl+V). Si pasa siempre, cambie el [modo de apertura de Outlook].',
   outlookMethodLabel: 'Modo de apertura de Outlook',
+  outlookSender: 'Cuenta de envío',
+  outlookSenderHint: (email: string) =>
+    `Debe enviarse desde ${email}. Si Outlook muestra otra cuenta (el correo anterior), cierre sesión desde el perfil arriba a la derecha y vuelva a entrar con ${email}.`,
   outlookMethod: 'Modo',
   outlookMethodDefault: 'predeterminado',
   outlookBodyCopied: 'El texto es largo: Outlook se abre solo con el asunto. El mensaje se ha copiado; péguelo (Ctrl+V) en el cuerpo.',

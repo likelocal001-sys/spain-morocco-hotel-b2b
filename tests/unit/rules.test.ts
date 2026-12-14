@@ -508,3 +508,26 @@ test('hotel inquiries: the email is split by month of arrival, numbers running o
   assert.ok(marzo > 0 && abril > marzo)
   assert.ok(body.indexOf('1. A ') > marzo && body.indexOf('2. B ') > marzo && body.indexOf('3. C ') > abril)
 })
+
+test('staff preview lets reads through and stops every write', async () => {
+  const { isReadRequest, guardedFetch, setPreviewReadOnly } = await import('../../lib/preview-guard')
+  const base = 'https://x.supabase.co'
+  assert.equal(isReadRequest(`${base}/rest/v1/reservations?select=*`), true)
+  assert.equal(isReadRequest(`${base}/rest/v1/rpc/visible_hotels`, 'POST'), true)
+  assert.equal(isReadRequest(`${base}/auth/v1/token?grant_type=refresh_token`, 'POST'), true)
+  assert.equal(isReadRequest(`${base}/storage/v1/object/sign/attachments/a.pdf`, 'POST'), true)
+  for (const [url, method] of [
+    [`${base}/rest/v1/hotel_inquiries`, 'POST'],
+    [`${base}/rest/v1/reservations?id=eq.1`, 'PATCH'],
+    [`${base}/rest/v1/rpc/clock_in`, 'POST'],
+    [`${base}/storage/v1/object/attachments/a.pdf`, 'POST'],
+    ['/api/notifications/email', 'POST'],
+  ]) assert.equal(isReadRequest(url, method), false, `${method} ${url}`)
+
+  let blocked = 0
+  setPreviewReadOnly(true, () => blocked++)
+  const res = await guardedFetch(`${base}/rest/v1/hotel_inquiries`, { method: 'POST' })
+  assert.equal(res.status, 403)
+  assert.equal(blocked, 1)
+  setPreviewReadOnly(false)
+})

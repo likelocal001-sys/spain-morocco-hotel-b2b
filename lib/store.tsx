@@ -10,6 +10,7 @@ import { editableView, needsApproval, pendingProposal, pickProposal, sameRooms }
 import { buildRoomUpdate } from './room-change'
 import type { AppNotification } from './notifications'
 import { createClient } from './supabase/client'
+import { guardedFetch } from './preview-guard'
 import type { Agency, AgencyBillingFields, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
 
 export const settlementKey = (agencyId: string, month: string) => `${agencyId}:${month}`
@@ -245,7 +246,7 @@ export function requestNotificationEmails() {
   if (typeof window === 'undefined') return
   clearTimeout(emailTimer)
   emailTimer = setTimeout(() => {
-    fetch('/api/notifications/email', { method: 'POST' }).catch(() => {})
+    guardedFetch('/api/notifications/email', { method: 'POST' }).catch(() => {})
   }, 1500)
 }
 
@@ -910,4 +911,56 @@ export function useApp() {
   const ctx = useContext(AppContext)
   if (!ctx) throw new Error('useApp must be used within AppProvider')
   return ctx
+}
+
+/** The pop-up shown when something is tried during the staff preview (one at a time). */
+export function showPreviewBlocked(message: string) {
+  toast.info(message, { id: 'preview-blocked' })
+}
+
+/**
+ * Manager's "view as" preview: everything below sees the app exactly as `staff` would, read
+ * only. Saves are turned into a notice here, and the request guard stops any direct write.
+ */
+export function ViewAsProvider({ staff, children }: { staff: Profile; children: React.ReactNode }) {
+  const parent = useApp()
+  const message = parent.t.previewBlocked
+  const value = useMemo<AppContextValue>(() => {
+    const no = <T,>(result: T) => () => {
+      showPreviewBlocked(message)
+      return result
+    }
+    const later = <T,>(result: T) => () => {
+      showPreviewBlocked(message)
+      return Promise.resolve(result)
+    }
+    return {
+      ...parent,
+      role: 'staff',
+      profile: { ...staff, role: 'staff' },
+      currentAgencyId: '',
+      // Staff do not load the member list.
+      members: EMPTY_MEMBERS,
+      addReservation: later(null),
+      updateReservation: no(undefined),
+      editReservation: no(false),
+      acknowledgeRevisions: no(undefined),
+      saveHotel: no(undefined),
+      setHotelFeeRate: no(undefined),
+      reportCommissionPaid: no(undefined),
+      confirmCommissionReceived: no(undefined),
+      updateMember: later(false),
+      deleteMember: later(false),
+      deleteReservation: later('failed'),
+      deleteHotel: later('failed'),
+      restoreDeleted: later(false),
+      createAgency: later(null),
+      ackHotelProof: later(false),
+      answerRequest: later(false),
+      submitAgencyBilling: later(false),
+      reviewAgencyBilling: later(false),
+      markNotificationsRead: () => {},
+    }
+  }, [parent, staff, message])
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

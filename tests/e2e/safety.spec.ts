@@ -1055,6 +1055,42 @@ test.describe('city owners', () => {
   })
 })
 
+test.describe('staff preview', () => {
+  test("a manager sees a staff member's screen read only", async ({ page, context }) => {
+    const said = { id: '33333333-3333-4333-8333-333333333333', name: 'Said' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        assignee: said,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: said }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('combobox', { name: '직원 화면으로 보기' }).click()
+    await page.getByRole('option', { name: 'Said' }).click()
+    await expect(page.getByText('Said 님의 화면 미리보기 중')).toBeVisible()
+    // Staff have no manager tabs.
+    await expect(page.getByRole('tab', { name: /회원 관리/ })).toHaveCount(0)
+
+    // Said's group is his to ask about, but nothing is saved from the preview.
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await page.getByRole('button', { name: '메일 만들기 (1팀)' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()
+    await expect(page.getByText('미리보기 중에는 저장되지 않습니다.')).toBeVisible()
+    expect((await mock('/__state')).hotel_inquiries).toHaveLength(0)
+
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '미리보기 끝내기' }).click()
+    await expect(page.getByText('Said 님의 화면 미리보기 중')).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: /회원 관리/ })).toBeVisible()
+  })
+})
+
 test.describe('hotel inquiries', () => {
   test('one email asks a hotel about several groups; a yes places the group, the other hotel must be told', async ({ page, context }) => {
     const me = { id: USERS.admin.id, name: 'Ops Uno' }

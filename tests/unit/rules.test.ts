@@ -447,3 +447,29 @@ test('special dates: Easter, stays and the model answer', async () => {
   assert.equal(found[0].impact, 'high')
   assert.equal(parseEventCandidates('no json', ['Sevilla'], '2026-12-14', '2028-12-31').length, 0)
 })
+
+test('city owners: hotel work by city, the booking by its assignee', async () => {
+  const { canHandle, canHandleStay, canWork, otherOwners } = await import('@/lib/assignee')
+  const yasmine = { id: 'y', name: 'Yasmine' }
+  const said = { id: 's', name: 'Said' }
+  const r = {
+    id: 'R',
+    status: 'in_progress',
+    assignee: yasmine,
+    stays: [
+      { id: 's1', city: 'Barcelona', checkIn: '2027-05-01', checkOut: '2027-05-03', stars: 4, owner: yasmine },
+      { id: 's2', city: 'Madrid', checkIn: '2027-05-03', checkOut: '2027-05-05', stars: 4, owner: said },
+      { id: 's3', city: 'Roma', checkIn: '2027-05-05', checkOut: '2027-05-06', stars: 4 },
+    ],
+  } as unknown as Reservation
+  const asSaid = { id: 's', role: 'staff' as const }
+  const asYasmine = { id: 'y', role: 'staff' as const }
+  assert.equal(canHandle(r, asSaid), false)
+  assert.equal(canWork(r, asSaid), true)
+  assert.deepEqual(r.stays!.map((s) => canHandleStay(r, s, asSaid)), [false, true, false])
+  // A city nobody owns falls to the booking's assignee.
+  assert.deepEqual(r.stays!.map((s) => canHandleStay(r, s, asYasmine)), [true, false, true])
+  assert.equal(canWork(r, { id: 'x', role: 'admin' }), false)
+  assert.equal(canHandleStay(r, r.stays![1], { id: 's', role: 'client' }), false)
+  assert.deepEqual(otherOwners(r), [{ owner: said, cities: ['Madrid'] }])
+})

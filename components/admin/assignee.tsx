@@ -1,13 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { History, Lock, UserCheck, UserRound, UserRoundCog } from 'lucide-react'
+import { History, Lock, MapPin, UserCheck, UserRound, UserRoundCog } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { assignPatch, canHandle, staffRef } from '@/lib/assignee'
+import { assignPatch, canHandle, otherOwners, staffRef } from '@/lib/assignee'
+import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -164,9 +165,19 @@ function AssigneeDialog({ reservation: r, onClose }: { reservation: Reservation;
  * Lets only the booking's assignee act on what is inside: anyone else sees it read-only, with who is
  * responsible and (for an unassigned booking) the button to take it on.
  */
-export function HandleGuard({ reservation: r, children }: { reservation: Reservation; children: React.ReactNode }) {
+export function HandleGuard({
+  reservation: r,
+  allow,
+  children,
+}: {
+  reservation: Reservation
+  /** Overrides the booking-assignee rule (the hotel workspace also opens for the city owners of its stays). */
+  allow?: boolean
+  children: React.ReactNode
+}) {
   const { t, role } = useApp()
-  const can = useCanHandle(r)
+  const assignee = useCanHandle(r)
+  const can = allow ?? assignee
   // Agencies see their own views of these dialogs; the rule is for the operations team.
   if (can || role === 'client') return <>{children}</>
   return (
@@ -182,5 +193,29 @@ export function HandleGuard({ reservation: r, children }: { reservation: Reserva
         {children}
       </div>
     </>
+  )
+}
+
+/** "도시 담당 Said (마드리드) · ilyass (세비야)": who handles the hotels of the other cities. */
+export function StayOwnersLine({ reservation: r, className }: { reservation: Reservation; className?: string }) {
+  const { t, lang, profile } = useApp()
+  const others = otherOwners(r)
+  if (!others.length || r.status === 'cancelled') return null
+  return (
+    <span className={cn('mt-1 flex w-fit flex-wrap items-center gap-1 text-[11px] text-muted-foreground', className)}>
+      <MapPin className="size-3" aria-hidden="true" />
+      {t.cityOwners}
+      {others.map(({ owner, cities }) => (
+        <span
+          key={owner.id}
+          className={cn(
+            'rounded-sm px-1.5 py-0.5 font-medium',
+            owner.id === profile.id ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground',
+          )}
+        >
+          {owner.name} ({cities.map((c) => cityLabel(c, lang)).join(', ')})
+        </span>
+      ))}
+    </span>
   )
 }

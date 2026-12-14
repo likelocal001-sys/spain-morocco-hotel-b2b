@@ -89,6 +89,7 @@ function initialState() {
     })),
     commission_settlements: [],
     special_dates: [],
+    city_owners: [],
     // A fresh run, so the app does not look for holidays on the internet during tests.
     special_date_runs: [{ id: 1, ran_at: new Date().toISOString(), holidays: 0, candidates: 0, note: null }],
     notifications: [
@@ -232,6 +233,12 @@ async function handle(req, res) {
   if (rpc) {
     const args = await readBody(req)
     if (rpc[1] === 'notify_departure_checks') return send(res, 200, 0)
+    if (rpc[1] === 'set_city_owner') {
+      const body = args
+      state.city_owners = state.city_owners.filter((c) => c.city.toLowerCase() !== body.p_city.toLowerCase())
+      if (body.p_staff) state.city_owners.push({ city: body.p_city, staff_id: body.p_staff })
+      return send(res, 200, 0)
+    }
     if (rpc[1] === 'visible_hotels') {
       // Same rules as public.visible_hotels: agencies never get notes, bank history, or the commission of hotels they have not booked.
       const booked = new Set(visible('reservations', user).flatMap((r) => [r.data.hotelId, ...(r.data.stays ?? []).map((s) => s.hotelId)]))

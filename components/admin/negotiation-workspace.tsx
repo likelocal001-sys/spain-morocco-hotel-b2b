@@ -2,7 +2,7 @@
 
 import { ProductUrlText } from '@/components/product-url'
 import { useState } from 'react'
-import { BadgeCheck, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Mail, Phone } from 'lucide-react'
+import { BadgeCheck, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, Mail, Phone } from 'lucide-react'
 import { toast } from 'sonner'
 import { StatusBadge } from '@/components/reservation-cells'
 import { StayRequestsBox } from '@/components/stay-request-tags'
@@ -54,7 +54,7 @@ import { RequestReplies } from './request-replies'
 import { SpecialConditionsPanel } from './special-conditions-panel'
 import { openConditions } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
-import { canHandle } from '@/lib/assignee'
+import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
 import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
@@ -173,8 +173,14 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
           </DialogDescription>
           {canHandle(r, profile) && <AssigneeControl reservation={r} />}
         </DialogHeader>
-        <HandleGuard reservation={r}>
+        <HandleGuard reservation={r} allow={canWork(r, profile)}>
+        <div inert={!canHandle(r, profile)} className="contents">
 
+        {!canHandle(r, profile) && (
+          <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+            {t.cityOwnerScope(r.assignee?.name ?? t.assigneeNone)}
+          </p>
+        )}
         <RevisionPanel reservation={r} />
 
         <SpecialConditionsPanel reservation={r} onSave={(patch) => save(patch, true)} />
@@ -247,6 +253,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
           </div>
         </section>
 
+        </div>
+
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -284,6 +292,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                 negotiation={r.negotiation?.[stay.id] ?? { steps: [] }}
                 onPatch={(changes, startsWork) => patchStay(stay.id, changes, startsWork)}
                 onAssignHotel={(hotelId) => assignHotel(stay.id, hotelId)}
+                locked={!canHandleStay(r, stay, profile)}
                 prevHotelId={stays[index - 1]?.hotelId}
                 nextHotelId={stays[index + 1]?.hotelId}
               />
@@ -302,6 +311,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             </Button>
           )}
           {(r.status === 'pending' || r.status === 'in_progress') &&
+            canHandle(r, profile) &&
             (hasPendingProposal(r) ? (
               <p className="flex items-center justify-center rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive sm:order-first sm:mr-auto">
                 {t.proposalBlocksConfirm}
@@ -341,6 +351,7 @@ function StayCard({
   negotiation,
   onPatch,
   onAssignHotel,
+  locked,
   prevHotelId,
   nextHotelId,
 }: {
@@ -353,6 +364,8 @@ function StayCard({
   reservation: Reservation
   onPatch: (changes: Partial<StayNegotiation>, startsWork?: boolean) => void
   onAssignHotel: (hotelId: string | undefined) => void
+  /** Someone else's city: shown read-only. */
+  locked?: boolean
   prevHotelId?: string
   nextHotelId?: string
 }) {
@@ -422,6 +435,16 @@ function StayCard({
             {t.nightsUnit} · {stay.stars}★
           </span>
           <span className="truncate text-xs font-medium">{hotel ? hotel.nameEs : t.hotelNone}</span>
+          {stay.owner && (
+            <span
+              className={cn(
+                'rounded-sm px-1.5 py-0.5 text-[11px] font-semibold',
+                locked ? 'bg-secondary text-secondary-foreground' : 'bg-primary text-primary-foreground',
+              )}
+            >
+              {t.assignee} {stay.owner.name}
+            </span>
+          )}
         </span>
         <span className="flex items-center gap-2">
           <span
@@ -443,7 +466,13 @@ function StayCard({
       </button>
 
       {open && (
-      <div id={`${fieldId}-body`} className="flex flex-col gap-3 px-4 pb-4">
+      <div id={`${fieldId}-body`} inert={locked} className={cn('flex flex-col gap-3 px-4 pb-4', locked && 'opacity-60')}>
+      {locked && (
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <Lock className="size-3.5" aria-hidden="true" />
+          {t.cityOwnerOnly(stay.owner?.name ?? reservation.assignee?.name ?? t.assigneeNone)}
+        </p>
+      )}
       <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
       <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} disabled={!hotel} />
 

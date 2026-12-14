@@ -22,6 +22,7 @@ import {
 import type { Hotel, Reservation } from '@/lib/types'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { canHandleStay } from '@/lib/assignee'
 import { HandleGuard } from './assignee'
 import { DepositNotice } from '@/components/departure-badge'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -61,7 +62,7 @@ export function useAgencyRef() {
 }
 
 export function SpanishEmailDialog({ reservation: initial, onClose }: { reservation: Reservation; onClose: () => void }) {
-  const { t, lang, hotelById, reservations, updateReservation } = useApp()
+  const { t, lang, profile, hotelById, reservations, updateReservation } = useApp()
   const agencyRef = useAgencyRef()
   const reservation = reservations.find((r) => r.id === initial.id) ?? initial
   const agency = agencyRef(reservation.agencyId)
@@ -102,7 +103,8 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
           <DialogTitle>{t.emailTitle}</DialogTitle>
           <DialogDescription>{t.emailDesc}</DialogDescription>
         </DialogHeader>
-        <HandleGuard reservation={reservation}>
+        {/* The hotel email of a stay belongs to its city owner. */}
+        <HandleGuard reservation={reservation} allow={group.stays.every((s) => canHandleStay(reservation, s, profile))}>
           <DepositNotice reservation={reservation} />
         {groups.length > 1 && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.itinerary}>

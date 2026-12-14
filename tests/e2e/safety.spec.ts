@@ -1003,3 +1003,19 @@ test.describe('hotel email in Outlook and the product link', () => {
     await context.close()
   })
 })
+
+test.describe('special dates', () => {
+  test('an event added by hand is flagged on the bookings staying that night', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '특별일' }).click()
+    await page.getByLabel('행사 이름').fill('국왕컵 결승 테스트')
+    await page.getByRole('combobox', { name: '투숙 도시' }).click()
+    await page.getByRole('option', { name: /마드리드/ }).click()
+    await page.getByLabel('시작일').fill('2027-03-11')
+    await page.getByRole('button', { name: '추가', exact: true }).click()
+    await expect(page.getByText('국왕컵 결승 테스트').first()).toBeVisible()
+    await page.getByRole('tab', { name: /예약 관리|파이프라인/ }).first().click()
+    await expect(rowOf(page, 'E2E-1')).toContainText('국왕컵 결승 테스트')
+  })
+})

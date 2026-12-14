@@ -11,6 +11,7 @@ import { HotelsTab } from './hotels-tab'
 import { MembersTab } from './members-tab'
 import { PipelineTab } from './pipeline-tab'
 import { SpecialDatesTab, useSpecialDatesAutoCollect } from './special-dates'
+import { InquiriesTab } from './inquiries-tab'
 
 export function AdminBackoffice() {
   const { t, members, role, agencies } = useApp()
@@ -46,6 +47,9 @@ export function AdminBackoffice() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="inquiries" className="flex-none px-0.5">
+            {t.tabInquiries}
+          </TabsTrigger>
           <TabsTrigger value="hotels" className="flex-none px-0.5">
             {t.tabHotels}
           </TabsTrigger>
@@ -73,6 +77,9 @@ export function AdminBackoffice() {
         </TabsList>
         <TabsContent value="pipeline">
           <PipelineTab focus={focus} />
+        </TabsContent>
+        <TabsContent value="inquiries">
+          <InquiriesTab />
         </TabsContent>
         <TabsContent value="hotels">
           <HotelsTab />

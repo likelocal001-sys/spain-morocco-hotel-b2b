@@ -1,0 +1,564 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { AlertTriangle, Check, Copy, Mail, Send, Undo2, X } from 'lucide-react'
+import { toast } from 'sonner'
+import useSWR from 'swr'
+import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { canHandleStay, staffRef } from '@/lib/assignee'
+import { formatShortDate, getStays, nightsBetween } from '@/lib/format'
+import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
+import { byHotelName } from '@/lib/hotel-terms'
+import { cityLabel } from '@/lib/i18n'
+import {
+  acceptPatch,
+  belowStars,
+  buildInquiryEmail,
+  buildReleaseEmail,
+  fromInquiryRow,
+  openStays,
+  type Inquiry,
+  type InquiryRow,
+  type OpenStay,
+} from '@/lib/inquiries'
+import { useApp } from '@/lib/store'
+import { createClient } from '@/lib/supabase/client'
+import type { Hotel, Reservation, Stay } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { SpecialDateChip } from './special-dates'
+import { useAgencyRef } from './spanish-email-dialog'
+
+const KEY = 'hotel-inquiries'
+
+async function fetchInquiries(): Promise<Inquiry[]> {
+  const { data, error } = await createClient()
+    .from('hotel_inquiries')
+    .select('id, batch, hotel_id, reservation_id, stay_id, city, status, asked_at, asked_by_name, answered_at')
+    .order('asked_at', { ascending: false })
+    .limit(5000)
+  if (error) throw error
+  return (data as InquiryRow[]).map(fromInquiryRow)
+}
+
+export function useInquiries() {
+  const { role } = useApp()
+  const { data = [], mutate } = useSWR(role === 'client' ? null : KEY, fetchInquiries, { refreshInterval: 60_000 })
+  return { inquiries: data, mutate }
+}
+
+interface Located {
+  inquiry: Inquiry
+  r: Reservation
+  stay: Stay
+}
+
+/**
+ * The hotel work of a city in one place: the stays still without a hotel, one email to a hotel for many
+ * groups, the hotels' answers group by group, and the hotels to tell when a group went elsewhere.
+ */
+export function InquiriesTab() {
+  const { t, lang, profile, role, reservations, hotels, hotelById, updateReservation } = useApp()
+  const { inquiries, mutate } = useInquiries()
+  const [scope, setScope] = useState<'mine' | 'all'>(role === 'admin' ? 'all' : 'mine')
+  const [city, setCity] = useState<string | null>(null)
+  const [hotelId, setHotelId] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [composing, setComposing] = useState<{ hotel: Hotel; items: OpenStay[] } | null>(null)
+  const [releasing, setReleasing] = useState<{ hotel: Hotel; items: Located[] } | null>(null)
+
+  const can = (r: Reservation, stay: Stay) => canHandleStay(r, stay, profile)
+  const all = useMemo(() => openStays(reservations), [reservations])
+  const visible = scope === 'mine' ? all.filter(({ r, stay }) => can(r, stay)) : all
+
+  // Every inquiry with its booking and stay; ones whose booking or stay is gone are dropped.
+  const located = useMemo(() => {
+    const out: Located[] = []
+    for (const inquiry of inquiries) {
+      const r = reservations.find((x) => x.id === inquiry.reservationId)
+      const stay = r && getStays(r).find((s) => s.id === inquiry.stayId)
+      if (r && stay) out.push({ inquiry, r, stay })
+    }
+    return out
+  }, [inquiries, reservations])
+  const inquiriesOf = (stayId: string) => located.filter((l) => l.inquiry.stayId === stayId)
+
+  // A hotel still holding a group that now has another hotel (taken here or set by hand in the workspace).
+  const mustRelease = (l: Located) =>
+    l.r.status === 'cancelled' ||
+    l.inquiry.status === 'to_release' ||
+    (l.inquiry.status === 'asked' && Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
+  const mine = (l: Located) => scope === 'all' || can(l.r, l.stay)
+  const waiting = located.filter((l) => l.inquiry.status === 'asked' && !mustRelease(l) && mine(l))
+  const toRelease = located.filter((l) => mustRelease(l) && l.inquiry.status !== 'released' && mine(l))
+
+  const cities = useMemo(() => {
+    const map = new Map<string, { open: number; first: string }>()
+    for (const { stay } of visible) {
+      const e = map.get(stay.city) ?? { open: 0, first: stay.checkIn }
+      e.open += 1
+      if (stay.checkIn < e.first) e.first = stay.checkIn
+      map.set(stay.city, e)
+    }
+    return [...map.entries()].sort((a, b) => a[1].first.localeCompare(b[1].first))
+  }, [visible])
+  const current = city && cities.some(([c]) => c === city) ? city : (cities[0]?.[0] ?? null)
+  const rows = visible.filter(({ stay }) => stay.city === current)
+  const cityHotels = hotels.filter((h) => current && h.city.toLowerCase() === current.toLowerCase()).sort(byHotelName)
+  const hotel = cityHotels.find((h) => h.id === hotelId)
+
+  const askedHere = (stayId: string, id: string) =>
+    inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (l.inquiry.status === 'asked' || l.inquiry.status === 'declined'))
+
+  const chooseHotel = (id: string) => {
+    setHotelId(id)
+    // Everything I can work on that this hotel has not been asked about (or turned down) yet.
+    setPicked(new Set(rows.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id)).map(({ stay }) => stay.id)))
+  }
+  const chooseCity = (c: string) => {
+    setCity(c)
+    setHotelId('')
+    setPicked(new Set())
+  }
+  const toggle = (id: string, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+
+  const setStatus = async (ids: number[], status: Inquiry['status']) => {
+    const { error } = await createClient().from('hotel_inquiries').update({ status }).in('id', ids)
+    if (error) {
+      toast.error(t.saveFailed)
+      return false
+    }
+    mutate()
+    return true
+  }
+
+  const accept = async (l: Located) => {
+    const h = hotelById(l.inquiry.hotelId)
+    if (!h) return
+    if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
+    if (!(await setStatus([l.inquiry.id], 'accepted'))) return
+    updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile)))
+    const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && o.inquiry.status === 'asked').length
+    toast.success(t.inqAccepted(l.r.groupName, h.nameEs), { description: others ? t.inqOthersToRelease(others) : undefined })
+  }
+
+  const statusLabel = (l: Located) =>
+    mustRelease(l) && l.inquiry.status !== 'released'
+      ? t.inqStatus.to_release
+      : t.inqStatus[l.inquiry.status]
+
+  return (
+    <section className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 font-serif text-xl font-bold">
+            <Mail className="size-5" aria-hidden="true" />
+            {t.inqTitle}
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground text-pretty">{t.inqDesc}</p>
+        </div>
+        <div className="flex gap-1" role="group" aria-label={t.inqScope}>
+          {(['mine', 'all'] as const).map((s) => (
+            <Button key={s} size="sm" variant={scope === s ? 'default' : 'outline'} aria-pressed={scope === s} onClick={() => setScope(s)}>
+              {s === 'mine' ? t.inqScopeMine : t.inqScopeAll}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {toRelease.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-md border-2 border-destructive/60 bg-destructive/5 p-3">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-destructive">
+            <AlertTriangle className="size-4" aria-hidden="true" />
+            {t.inqToRelease} {toRelease.length}
+          </h3>
+          <p className="text-xs text-muted-foreground">{t.inqToReleaseHint}</p>
+          <ul className="flex flex-col gap-1.5">
+            {byHotel(toRelease).map(([id, items]) => {
+              const h = hotelById(id)
+              return (
+                <li key={id} className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm">
+                  <span className="font-medium">{h?.nameEs ?? id}</span>
+                  <span className="text-xs text-muted-foreground">{items.map((l) => l.r.groupName).join(', ')}</span>
+                  {h && items.every((l) => can(l.r, l.stay)) && (
+                    <Button size="xs" variant="destructive" className="ml-auto" onClick={() => setReleasing({ hotel: h, items })}>
+                      <Mail aria-hidden="true" />
+                      {t.inqReleaseEmail}
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+
+      {cities.length === 0 ? (
+        <p className="rounded-md border bg-card p-4 text-sm text-muted-foreground">{t.inqNothingOpen}</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.city}>
+          {cities.map(([c, info]) => (
+            <Button
+              key={c}
+              size="sm"
+              variant={c === current ? 'default' : 'outline'}
+              aria-pressed={c === current}
+              onClick={() => chooseCity(c)}
+            >
+              {cityLabel(c, lang)}
+              <span className="font-mono text-xs opacity-80">{info.open}</span>
+              <span className="text-[11px] opacity-70">{formatShortDate(info.first, lang)}~</span>
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {current && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex min-w-64 flex-col gap-1">
+              <Label htmlFor="inq-hotel" className="text-xs">
+                {t.inqHotel} · {cityLabel(current, lang)}
+              </Label>
+              <HotelPicker id="inq-hotel" hotels={cityHotels} value={hotelId} onChange={chooseHotel} />
+            </div>
+            {hotel && (
+              <Button disabled={picked.size === 0} onClick={() => setComposing({ hotel, items: rows.filter(({ stay }) => picked.has(stay.id)) })}>
+                <Mail aria-hidden="true" />
+                {t.inqCompose(picked.size)}
+              </Button>
+            )}
+            {hotel && !hotel.contacts.some((c) => c.email) && (
+              <p className="text-xs font-medium text-destructive">{t.inqNoContact}</p>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">{hotel ? t.inqPickHint : t.inqChooseHotel}</p>
+
+          <ul className="flex flex-col divide-y rounded-md border bg-card">
+            {rows.map(({ r, stay }) => {
+              const mineRow = can(r, stay)
+              const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released')
+              const low = hotel && belowStars(hotel, stay)
+              const asked = hotel && askedHere(stay.id, hotel.id)
+              return (
+                <li key={stay.id} className={cn('flex flex-col gap-1 p-2.5 text-sm sm:flex-row sm:items-start sm:gap-3', !mineRow && 'opacity-60')}>
+                  <label className="flex min-w-0 flex-1 items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      disabled={!hotel || !mineRow || Boolean(asked)}
+                      checked={picked.has(stay.id)}
+                      onChange={(e) => toggle(stay.id, e.target.checked)}
+                      aria-label={`${r.groupName} ${stay.checkIn}`}
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-medium">{r.groupName}</span>
+                        <span className="font-mono text-xs text-muted-foreground">{r.id}</span>
+                      </span>
+                      <span className="font-mono text-xs">
+                        {formatShortDate(stay.checkIn, lang)} – {formatShortDate(stay.checkOut, lang)} · {nightsBetween(stay.checkIn, stay.checkOut)}
+                        {t.nightsUnit} · {paxLine(r.rooms)} · {stay.stars}★ · {r.breakfast ? 'AD' : 'SA'}
+                      </span>
+                      {stayPeticiones(stay) && <span className="text-xs text-muted-foreground">{stayPeticiones(stay)}</span>}
+                      {low && <span className="text-xs font-semibold text-destructive">{t.inqBelowStars(hotel.stars, stay.stars)}</span>}
+                      {!mineRow && stay.owner && <span className="text-xs text-muted-foreground">{t.cityOwnerOnly(stay.owner.name)}</span>}
+                      <SpecialDateChip reservation={{ ...r, stays: [stay] }} />
+                    </span>
+                  </label>
+                  {others.length > 0 && (
+                    <span className="flex flex-wrap gap-1 sm:max-w-[45%] sm:justify-end">
+                      {others.map((l) => (
+                        <span
+                          key={l.inquiry.id}
+                          className={cn(
+                            'rounded-sm px-1.5 py-0.5 text-[11px] font-medium',
+                            l.inquiry.status === 'declined' ? 'bg-muted text-muted-foreground line-through' : 'bg-warning/20 text-warning-foreground',
+                          )}
+                        >
+                          {hotelById(l.inquiry.hotelId)?.nameEs ?? l.inquiry.hotelId} · {statusLabel(l)}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">
+          {t.inqWaiting} {waiting.length}
+        </h3>
+        {waiting.length === 0 ? (
+          <p className="rounded-md border bg-card p-3 text-sm text-muted-foreground">{t.inqWaitingEmpty}</p>
+        ) : (
+          byHotel(waiting).map(([id, items]) => (
+            <div key={id} className="flex flex-col rounded-md border bg-card">
+              <p className="flex flex-wrap items-baseline gap-2 border-b px-3 py-2 text-sm">
+                <span className="font-semibold">{hotelById(id)?.nameEs ?? id}</span>
+                <span className="text-xs text-muted-foreground">
+                  {cityLabel(items[0].inquiry.city, lang)} · {t.inqAskedOn(formatShortDate(items[0].inquiry.askedAt.slice(0, 10), lang), items[0].inquiry.askedByName)}
+                </span>
+              </p>
+              <ol className="flex flex-col divide-y">
+                {items.map((l, index) => {
+                  const mineRow = can(l.r, l.stay)
+                  return (
+                    <li key={l.inquiry.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                      <span className="font-mono text-xs text-muted-foreground">{index + 1}.</span>
+                      <span className="font-medium">{l.r.groupName}</span>
+                      <span className="font-mono text-xs">
+                        {formatShortDate(l.stay.checkIn, lang)} – {formatShortDate(l.stay.checkOut, lang)} · {paxLine(l.r.rooms)}
+                      </span>
+                      <span className="ml-auto flex gap-1.5" inert={!mineRow}>
+                        <Button size="xs" onClick={() => accept(l)}>
+                          <Check aria-hidden="true" />
+                          {t.inqYes}
+                        </Button>
+                        <Button size="xs" variant="outline" onClick={() => setStatus([l.inquiry.id], 'declined')}>
+                          <X aria-hidden="true" />
+                          {t.inqNo}
+                        </Button>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+            </div>
+          ))
+        )}
+      </div>
+
+      <DeclinedList located={located.filter((l) => l.inquiry.status === 'declined' && !l.stay.hotelId && mine(l))} onUndo={(id) => setStatus([id], 'asked')} />
+
+      {composing && (
+        <InquiryEmailDialog
+          hotel={composing.hotel}
+          items={composing.items}
+          onClose={() => setComposing(null)}
+          onSent={() => {
+            setComposing(null)
+            setPicked(new Set())
+            mutate()
+          }}
+        />
+      )}
+      {releasing && (
+        <ReleaseEmailDialog
+          hotel={releasing.hotel}
+          items={releasing.items}
+          onClose={() => setReleasing(null)}
+          onSent={async () => {
+            if (await setStatus(releasing.items.map((l) => l.inquiry.id), 'released')) {
+              toast.success(t.inqReleased, { description: releasing.hotel.nameEs })
+              setReleasing(null)
+            }
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+function byHotel(list: Located[]) {
+  const map = new Map<string, Located[]>()
+  for (const l of list) map.set(l.inquiry.hotelId, [...(map.get(l.inquiry.hotelId) ?? []), l])
+  for (const items of map.values()) items.sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
+  return [...map.entries()]
+}
+
+function HotelPicker({ id, hotels, value, onChange }: { id: string; hotels: Hotel[]; value: string; onChange: (id: string) => void }) {
+  const { t } = useApp()
+  const items = hotels.map((h) => ({
+    value: h.id,
+    label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}`,
+  }))
+  return (
+    <Select items={items} value={value} onValueChange={(v) => v && onChange(v as string)}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue placeholder={t.inqChooseHotel} />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+function DeclinedList({ located, onUndo }: { located: Located[]; onUndo: (id: number) => void }) {
+  const { t, lang, hotelById } = useApp()
+  if (!located.length) return null
+  return (
+    <details className="rounded-md border bg-card px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-semibold">
+        {t.inqDeclined} {located.length}
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1">
+        {located.map((l) => (
+          <li key={l.inquiry.id} className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium">{hotelById(l.inquiry.hotelId)?.nameEs ?? l.inquiry.hotelId}</span>
+            <span>{l.r.groupName}</span>
+            <span className="font-mono">{formatShortDate(l.stay.checkIn, lang)}</span>
+            <Button size="xs" variant="ghost" onClick={() => onUndo(l.inquiry.id)}>
+              <Undo2 aria-hidden="true" />
+              {t.inqUndo}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function EmailEditor({
+  hotel,
+  initial,
+  sentLabel,
+  onSent,
+  onClose,
+  title,
+  description,
+}: {
+  hotel: Hotel
+  initial: { subject: string; body: string }
+  sentLabel: string
+  onSent: () => void
+  onClose: () => void
+  title: string
+  description: string
+}) {
+  const { t } = useApp()
+  const [email, setEmail] = useState(initial)
+  const recipients = hotel.contacts.map((c) => c.email).filter(Boolean)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <p className="font-mono text-sm">
+          <span className="mr-2 text-xs text-muted-foreground">Para</span>
+          {recipients.length ? recipients.join(', ') : '—'}
+        </p>
+        <input
+          aria-label="Asunto"
+          value={email.subject}
+          onChange={(e) => setEmail((p) => ({ ...p, subject: e.target.value }))}
+          className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm font-medium outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
+        <Textarea
+          aria-label="Mensaje"
+          rows={16}
+          value={email.body}
+          onChange={(e) => setEmail((p) => ({ ...p, body: e.target.value }))}
+          className="max-h-[50vh] font-mono text-xs leading-relaxed"
+        />
+        <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:flex-wrap sm:justify-end">
+          <OutlookMethodPicker />
+          <Button
+            variant="outline"
+            onClick={async () => {
+              if (await copyText(`${email.subject}\n\n${email.body}`)) toast.success(t.copied)
+              else toast.error(t.copyFailed)
+            }}
+          >
+            <Copy aria-hidden="true" />
+            {t.copy}
+          </Button>
+          <OutlookButton variant="outline" draft={{ to: recipients, subject: email.subject, body: email.body }}>
+            <Send aria-hidden="true" />
+            {t.openMail}
+          </OutlookButton>
+          <Button onClick={onSent}>
+            <Check aria-hidden="true" />
+            {sentLabel}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InquiryEmailDialog({
+  hotel,
+  items,
+  onClose,
+  onSent,
+}: {
+  hotel: Hotel
+  items: OpenStay[]
+  onClose: () => void
+  onSent: () => void
+}) {
+  const { t } = useApp()
+  const agencyRef = useAgencyRef()
+  const initial = buildInquiryEmail(
+    hotel,
+    items.map(({ r, stay }) => ({ r, stay, agency: agencyRef(r.agencyId) })),
+  )
+  const record = async () => {
+    const batch = crypto.randomUUID()
+    const { error } = await createClient()
+      .from('hotel_inquiries')
+      .insert(
+        items.map(({ r, stay }) => ({ batch, hotel_id: hotel.id, reservation_id: r.id, stay_id: stay.id, city: stay.city })),
+      )
+    if (error) return toast.error(error.code === '23505' ? t.inqAlreadyAsked : t.saveFailed)
+    toast.success(t.inqRecorded(items.length), { description: hotel.nameEs })
+    onSent()
+  }
+  return (
+    <EmailEditor
+      hotel={hotel}
+      initial={initial}
+      title={t.inqEmailTitle(hotel.nameEs)}
+      description={t.inqEmailDesc}
+      sentLabel={t.inqMarkSent}
+      onSent={record}
+      onClose={onClose}
+    />
+  )
+}
+
+function ReleaseEmailDialog({
+  hotel,
+  items,
+  onClose,
+  onSent,
+}: {
+  hotel: Hotel
+  items: Located[]
+  onClose: () => void
+  onSent: () => void
+}) {
+  const { t } = useApp()
+  return (
+    <EmailEditor
+      hotel={hotel}
+      initial={buildReleaseEmail(hotel, items)}
+      title={t.inqReleaseTitle(hotel.nameEs)}
+      description={t.inqReleaseDesc}
+      sentLabel={t.inqMarkSent}
+      onSent={onSent}
+      onClose={onClose}
+    />
+  )
+}

@@ -473,3 +473,22 @@ test('city owners: hotel work by city, the booking by its assignee', async () =>
   assert.equal(canHandleStay(r, r.stays![1], { id: 's', role: 'client' }), false)
   assert.deepEqual(otherOwners(r), [{ owner: said, cities: ['Madrid'] }])
 })
+
+test('hotel inquiries: a yes places the group and counts the request as sent', async () => {
+  const { acceptPatch, openStays, belowStars } = await import('@/lib/inquiries')
+  const h = { ...completeHotel, id: 'h1', rates: { twin: 90 } } as Hotel
+  const r = {
+    id: 'R', status: 'pending', groupName: 'G', agencyId: 'a', breakfast: true, requests: '',
+    rooms: { single: 1, twin: 10, triple: 0 },
+    stays: [{ id: 's1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4 }],
+  } as unknown as Reservation
+  assert.equal(openStays([r]).length, 1)
+  const patch = acceptPatch(r, 's1', h, (id) => (id === 'h1' ? h : undefined), { id: 'u', name: 'U' }, '2026-12-15T00:00:00Z')
+  assert.equal(patch.status, 'in_progress')
+  assert.equal(patch.stays?.[0].hotelId, 'h1')
+  assert.deepEqual(patch.negotiation?.s1.steps, ['quoteRequested', 'quoteReceived'])
+  assert.equal(patch.negotiation?.s1.rates?.twin, 90)
+  assert.ok(patch.negotiation?.s1.emailSignature?.startsWith('v2:'))
+  assert.equal(openStays([{ ...r, ...patch } as Reservation]).length, 0)
+  assert.equal(belowStars({ stars: 3 }, { stars: 4 }), true)
+})

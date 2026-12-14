@@ -58,9 +58,8 @@ import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
 import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
+import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 
-/** € per room per night below which a rate is flagged as a likely typo (e.g. the room count). */
-const MIN_PLAUSIBLE_RATE = 25
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
   { key: 'single', label: 'Single' },
@@ -131,25 +130,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
 
   function assignHotel(stayId: string, hotelId: string | undefined) {
     if (!r) return
-    const next = stays.map((s) => (s.id === stayId ? { ...s, hotelId } : s))
-    const current = r.negotiation?.[stayId] ?? { steps: [] }
-    const prevRates = hotelById(stays.find((s) => s.id === stayId)?.hotelId)?.rates ?? {}
-    const typed = ROOM_TYPES.map(({ key }) => current.rates?.[key] ?? current.rate).filter((v): v is number => v != null)
-    // Keep only prices someone actually negotiated. The previous hotel's own prices and prices that look like
-    // room counts (typed into the wrong box) are replaced by the new hotel's prices, or cleared without a hotel.
-    const negotiated =
-      typed.some((v) => v >= MIN_PLAUSIBLE_RATE) &&
-      ROOM_TYPES.some(({ key }) => {
-        const v = current.rates?.[key] ?? current.rate
-        return v != null && v !== prevRates[key]
-      })
-    const hotelRates = hotelById(hotelId)?.rates
-    const freshRates = hotelRates && Object.keys(hotelRates).length ? { ...hotelRates } : undefined
-    const negotiation =
-      negotiated || (typed.length === 0 && !freshRates)
-        ? r.negotiation
-        : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
-    save({ stays: next, hotelId: next[0].hotelId, negotiation }, Boolean(hotelId))
+    save(assignHotelPatch(r, stayId, hotelId, hotelById), Boolean(hotelId))
   }
 
   return (

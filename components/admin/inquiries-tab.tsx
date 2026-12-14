@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { canHandleStay, staffRef } from '@/lib/assignee'
-import { formatShortDate, getStays, nightsBetween } from '@/lib/format'
+import { formatMonth, formatShortDate, getStays, nightsBetween } from '@/lib/format'
 import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
 import { byHotelName } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
@@ -19,6 +19,7 @@ import {
   acceptPatch,
   belowStars,
   blockProofPatch,
+  byMonth,
   unprovenStays,
   buildInquiryEmail,
   buildReleaseEmail,
@@ -69,6 +70,7 @@ export function InquiriesTab() {
   const { inquiries, mutate } = useInquiries()
   const [scope, setScope] = useState<'mine' | 'all'>(role === 'admin' ? 'all' : 'mine')
   const [city, setCity] = useState<string | null>(null)
+  const [month, setMonth] = useState<string | null>(null)
   const [hotelId, setHotelId] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [composing, setComposing] = useState<{ hotel: Hotel; items: OpenStay[] } | null>(null)
@@ -111,22 +113,43 @@ export function InquiriesTab() {
   }, [visible])
   const current = city && cities.some(([c]) => c === city) ? city : (cities[0]?.[0] ?? null)
   const rows = visible.filter(({ stay }) => stay.city === current)
+  const months = byMonth(rows)
+  const currentMonth = month && months.some((m) => m.month === month) ? month : null
+  const shown = currentMonth ? rows.filter(({ stay }) => stay.checkIn.startsWith(currentMonth)) : rows
   const cityHotels = hotels.filter((h) => current && h.city.toLowerCase() === current.toLowerCase()).sort(byHotelName)
   const hotel = cityHotels.find((h) => h.id === hotelId)
+  // Only what is on screen goes into the email.
+  const pickedShown = shown.filter(({ stay }) => picked.has(stay.id))
 
   const askedHere = (stayId: string, id: string) =>
     inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (l.inquiry.status === 'asked' || l.inquiry.status === 'declined'))
 
+  // Groups this hotel can be asked about: mine, and not asked (or turned down) there yet.
+  const eligible = (id: string, items: OpenStay[]) => items.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id))
   const chooseHotel = (id: string) => {
     setHotelId(id)
-    // Everything I can work on that this hotel has not been asked about (or turned down) yet.
-    setPicked(new Set(rows.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id)).map(({ stay }) => stay.id)))
+    setPicked(new Set(eligible(id, shown).map(({ stay }) => stay.id)))
+  }
+  const chooseMonth = (m: string | null) => {
+    setMonth(m)
+    const items = m ? rows.filter(({ stay }) => stay.checkIn.startsWith(m)) : rows
+    if (hotel) setPicked(new Set(eligible(hotel.id, items).map(({ stay }) => stay.id)))
   }
   const chooseCity = (c: string) => {
     setCity(c)
+    setMonth(null)
     setHotelId('')
     setPicked(new Set())
   }
+  const toggleMany = (ids: string[], on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
   const toggle = (id: string, on: boolean) =>
     setPicked((prev) => {
       const next = new Set(prev)
@@ -236,19 +259,68 @@ export function InquiriesTab() {
               <HotelPicker id="inq-hotel" hotels={cityHotels} value={hotelId} onChange={chooseHotel} />
             </div>
             {hotel && (
-              <Button disabled={picked.size === 0} onClick={() => setComposing({ hotel, items: rows.filter(({ stay }) => picked.has(stay.id)) })}>
+              <Button disabled={pickedShown.length === 0} onClick={() => setComposing({ hotel, items: pickedShown })}>
                 <Mail aria-hidden="true" />
-                {t.inqCompose(picked.size)}
+                {t.inqCompose(pickedShown.length)}
               </Button>
             )}
             {hotel && !hotel.contacts.some((c) => c.email) && (
               <p className="text-xs font-medium text-destructive">{t.inqNoContact}</p>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">{hotel ? t.inqPickHint : t.inqChooseHotel}</p>
+          {months.length > 1 && (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.inqMonth}>
+              <Button size="xs" variant={currentMonth === null ? 'default' : 'outline'} aria-pressed={currentMonth === null} onClick={() => chooseMonth(null)}>
+                {t.inqMonthAll}
+                <span className="font-mono opacity-80">{rows.length}</span>
+              </Button>
+              {months.map((m) => (
+                <Button
+                  key={m.month}
+                  size="xs"
+                  variant={currentMonth === m.month ? 'default' : 'outline'}
+                  aria-pressed={currentMonth === m.month}
+                  onClick={() => chooseMonth(m.month)}
+                >
+                  {formatMonth(m.month, lang)}
+                  <span className="font-mono opacity-80">{m.items.length}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {hotel ? t.inqPickHint : t.inqChooseHotel}
+            {hotel && pickedShown.length > 0 && (
+              <Button size="xs" variant="outline" onClick={() => setPicked(new Set())}>
+                {t.inqUnpickAll}
+              </Button>
+            )}
+          </p>
 
           <ul className="flex flex-col divide-y rounded-md border bg-card">
-            {rows.map(({ r, stay }) => {
+            {byMonth(shown).flatMap((group) => {
+              const pickable = hotel ? eligible(hotel.id, group.items).map(({ stay }) => stay.id) : []
+              const pickedHere = pickable.filter((id) => picked.has(id)).length
+              const header = (
+                <li key={`m-${group.month}`} className="flex items-center gap-2 bg-muted/50 px-2.5 py-1.5 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    disabled={pickable.length === 0}
+                    checked={pickable.length > 0 && pickedHere === pickable.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = pickedHere > 0 && pickedHere < pickable.length
+                    }}
+                    onChange={(e) => toggleMany(pickable, e.target.checked)}
+                    aria-label={t.inqPickMonth(formatMonth(group.month, lang))}
+                  />
+                  <span>{formatMonth(group.month, lang)}</span>
+                  <span className="font-mono font-normal text-muted-foreground">
+                    {t.inqMonthCount(group.items.length)}
+                    {hotel ? ` · ${t.inqMonthPicked(pickedHere)}` : ''}
+                  </span>
+                </li>
+              )
+              return [header, ...group.items.map(({ r, stay }) => {
               const mineRow = can(r, stay)
               const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released')
               const low = hotel && belowStars(hotel, stay)
@@ -296,6 +368,7 @@ export function InquiriesTab() {
                   )}
                 </li>
               )
+            })]
             })}
           </ul>
         </div>

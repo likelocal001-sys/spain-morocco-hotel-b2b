@@ -1,7 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { AlertTriangle, Check, Copy, Mail, Send, Undo2, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Check, Copy, FileCheck2, Mail, Send, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -18,6 +18,8 @@ import { cityLabel } from '@/lib/i18n'
 import {
   acceptPatch,
   belowStars,
+  blockProofPatch,
+  unprovenStays,
   buildInquiryEmail,
   buildReleaseEmail,
   fromInquiryRow,
@@ -32,6 +34,7 @@ import type { Hotel, Reservation, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { SpecialDateChip } from './special-dates'
 import { useAgencyRef } from './spanish-email-dialog'
+import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 
 const KEY = 'hotel-inquiries'
 
@@ -342,6 +345,8 @@ export function InquiriesTab() {
         )}
       </div>
 
+      <BlockProofPanel city={current} scope={scope} />
+
       <DeclinedList located={located.filter((l) => l.inquiry.status === 'declined' && !l.stay.hotelId && mine(l))} onUndo={(id) => setStatus([id], 'asked')} />
 
       {composing && (
@@ -560,5 +565,125 @@ function ReleaseEmailDialog({
       onSent={onSent}
       onClose={onClose}
     />
+  )
+}
+
+/**
+ * One confirmation email from a hotel often covers several groups: attach it once and every ticked group
+ * gets "block secured" with that proof.
+ */
+function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' | 'all' }) {
+  const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [target, setTarget] = useState<{ hotelId: string; stayIds: string[] } | null>(null)
+  const [unticked, setUnticked] = useState<Set<string>>(new Set())
+  const [uploading, setUploading] = useState(false)
+  const list = unprovenStays(reservations).filter(
+    ({ r, stay }) => (!city || stay.city === city) && (scope === 'all' || canHandleStay(r, stay, profile)),
+  )
+  if (!list.length) return null
+  const hotels = new Map<string, OpenStay[]>()
+  for (const item of list) hotels.set(item.stay.hotelId!, [...(hotels.get(item.stay.hotelId!) ?? []), item])
+
+  const attach = async (file: File | undefined) => {
+    if (!file || !target) return
+    const problem = validateAttachment(file, 'evidence')
+    if (problem) return toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+    setUploading(true)
+    try {
+      const evidence = await uploadAttachment(file, 'evidence')
+      const record = { at: new Date().toISOString(), byId: profile.id, byName: profile.fullName || profile.email, evidence }
+      const byBooking = new Map<string, string[]>()
+      for (const { r, stay } of list) {
+        if (target.stayIds.includes(stay.id)) byBooking.set(r.id, [...(byBooking.get(r.id) ?? []), stay.id])
+      }
+      for (const [id, stayIds] of byBooking) {
+        const r = reservations.find((x) => x.id === id)
+        if (r) updateReservation(id, blockProofPatch(r, stayIds, record))
+      }
+      toast.success(t.proofAttached(target.stayIds.length), { description: hotelById(target.hotelId)?.nameEs })
+    } catch {
+      toast.error(t.uploadFailed)
+    } finally {
+      setUploading(false)
+      setTarget(null)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+        <FileCheck2 className="size-4" aria-hidden="true" />
+        {t.proofTitle} {list.length}
+      </h3>
+      <p className="text-xs text-muted-foreground">{t.proofDesc}</p>
+      <input
+        ref={fileRef}
+        type="file"
+        className="hidden"
+        aria-label={t.proofUpload}
+        onChange={(e) => {
+          void attach(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+      {[...hotels.entries()].map(([hotelId, items]) => {
+        // Only my own groups can be marked; someone else's stay at the same hotel is shown but left out.
+        const isMine = (r: Reservation, stay: Stay) => canHandleStay(r, stay, profile)
+        const chosen = items.filter(({ r, stay }) => isMine(r, stay) && !unticked.has(stay.id)).map(({ stay }) => stay.id)
+        const anyMine = items.some(({ r, stay }) => isMine(r, stay))
+        return (
+          <div key={hotelId} className="flex flex-col rounded-md border bg-card">
+            <p className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
+              <span className="font-semibold">{hotelById(hotelId)?.nameEs ?? hotelId}</span>
+              {anyMine && (
+                <Button
+                  size="xs"
+                  className="ml-auto"
+                  disabled={uploading || chosen.length === 0}
+                  onClick={() => {
+                    setTarget({ hotelId, stayIds: chosen })
+                    fileRef.current?.click()
+                  }}
+                >
+                  <FileCheck2 aria-hidden="true" />
+                  {t.proofUploadFor(chosen.length)}
+                </Button>
+              )}
+            </p>
+            <ul className="flex flex-col divide-y">
+              {items.map(({ r, stay }) => (
+                <li key={stay.id} className={cn('px-3 py-1.5 text-sm', !isMine(r, stay) && 'opacity-60')}>
+                  <label className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={isMine(r, stay) && !unticked.has(stay.id)}
+                      disabled={!isMine(r, stay)}
+                      onChange={(e) =>
+                        setUnticked((prev) => {
+                          const next = new Set(prev)
+                          if (e.target.checked) next.delete(stay.id)
+                          else next.add(stay.id)
+                          return next
+                        })
+                      }
+                    />
+                    <span className="font-medium">{r.groupName}</span>
+                    <span className="font-mono text-xs">
+                      {formatShortDate(stay.checkIn, lang)} – {formatShortDate(stay.checkOut, lang)} · {paxLine(r.rooms)}
+                    </span>
+                    {!isMine(r, stay) && (
+                      <span className="text-xs text-muted-foreground">
+                        {t.cityOwnerOnly(stay.owner?.name ?? r.assignee?.name ?? t.assigneeNone)}
+                      </span>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })}
+    </div>
   )
 }

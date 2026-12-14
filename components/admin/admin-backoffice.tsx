@@ -33,7 +33,11 @@ export function AdminBackoffice() {
     setPreviewReadOnly(Boolean(id), () => showPreviewBlocked(t.previewBlocked))
     setViewAs(id)
   }
-  const items = [{ value: NONE, label: t.previewNone }, ...staff.map((m) => ({ value: m.id, label: m.fullName || m.email }))]
+  const items = [{ value: NONE, label: t.previewNone }, ...staff.map((m) => ({
+      value: m.id,
+      // Some names repeat (old and new accounts of one person): the email tells them apart.
+      label: m.fullName ? `${m.fullName} · ${m.email}` : m.email,
+    }))]
 
   return (
     <div className="flex flex-col gap-4">
@@ -42,7 +46,7 @@ export function AdminBackoffice() {
           <Eye className="size-4 text-muted-foreground" aria-hidden="true" />
           <span className="text-muted-foreground">{t.previewAs}</span>
           <Select items={items} value={NONE} onValueChange={(v) => v && v !== NONE && choose(v as string)}>
-            <SelectTrigger aria-label={t.previewAs} className="h-8 w-44 text-xs">
+            <SelectTrigger aria-label={t.previewAs} className="h-8 w-72 max-w-full text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

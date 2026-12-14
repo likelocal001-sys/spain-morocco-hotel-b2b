@@ -1092,6 +1092,41 @@ test.describe('staff preview', () => {
 })
 
 test.describe('hotel inquiries', () => {
+  test('groups are listed by month and can be picked month by month', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    for (const [id, inDate, outDate] of [
+      ['E2E-1', '2027-03-10', '2027-03-12'],
+      ['E2E-2', '2027-04-10', '2027-04-12'],
+    ]) {
+      await mock('/__edit', {
+        id,
+        patch: {
+          status: 'pending',
+          assignee: me,
+          stays: [{ id: `${id}-s1`, city: 'Madrid', checkIn: inDate, checkOut: outDate, stars: 4, owner: me }],
+          negotiation: {},
+        },
+      })
+    }
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await expect(page.getByRole('button', { name: '메일 만들기 (2팀)' })).toBeVisible()
+    // Untick a whole month from its heading.
+    await page.getByRole('checkbox', { name: '2027년 3월 모두 선택' }).uncheck()
+    await expect(page.getByRole('button', { name: '메일 만들기 (1팀)' })).toBeVisible()
+    // Show one month only: its groups are picked again.
+    await page.getByRole('button', { name: /^2027년 3월/ }).click()
+    await expect(page.getByRole('checkbox', { name: '2027년 4월 모두 선택' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '메일 만들기 (1팀)' })).toBeVisible()
+    await page.getByRole('button', { name: '메일 만들기 (1팀)' }).click()
+    const body = page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })
+    await expect(body).toHaveValue(/MARZO 2027/)
+    await expect(body).not.toHaveValue(/ABRIL 2027/)
+  })
+
   test('one email asks a hotel about several groups; a yes places the group, the other hotel must be told', async ({ page, context }) => {
     const me = { id: USERS.admin.id, name: 'Ops Uno' }
     for (const id of ['E2E-1', 'E2E-2']) {

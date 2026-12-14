@@ -19,28 +19,53 @@ import {
  * Needs GEMINI_API_KEY in the server environment for the event search; without it only holidays are added.
  * Only city names and dates are sent to Gemini, never booking or customer data.
  */
-export const maxDuration = 60
+export const maxDuration = 300
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta'
 
-/** The newest general "flash" model this key can use, so a retired model name never breaks the search. */
-async function pickModel(key: string) {
-  const preferred = process.env.GEMINI_MODEL
-  if (preferred) return preferred
+class GeminiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** Google's own reason (e.g. "RESOURCE_EXHAUSTED: quota exceeded"), short, for the run log. */
+async function geminiError(res: Response, what: string) {
+  let reason = ''
+  try {
+    const body = (await res.json()) as { error?: { status?: string; message?: string } }
+    reason = [body.error?.status, body.error?.message?.split('\n')[0]?.slice(0, 160)].filter(Boolean).join(': ')
+  } catch {
+    // No JSON body.
+  }
+  return new GeminiError(res.status, `${what} ${res.status}${reason ? ` ${reason}` : ''}`)
+}
+
+/**
+ * Flash models this key can use, best first: GEMINI_MODEL if set, then stable ones newest first, then
+ * previews and lite ones. A model that refuses (no free quota, retired) is skipped for the next one.
+ */
+async function modelsToTry(key: string) {
   const res = await fetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } })
-  if (!res.ok) throw new Error(`models ${res.status}`)
+  if (!res.ok) throw await geminiError(res, 'models')
   const { models = [] } = (await res.json()) as {
     models?: { name: string; supportedGenerationMethods?: string[] }[]
   }
   const names = models
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
     .map((m) => m.name.replace(/^models\//, ''))
-    .filter((n) => /^gemini-[\d.]+-flash(-latest)?$/.test(n))
+    .filter((n) => /^gemini-[\d.]+-flash(-lite)?(-latest|-preview[\w-]*)?$/.test(n))
   const version = (n: string) => Number(n.match(/^gemini-([\d.]+)/)?.[1] ?? 0)
-  names.sort((a, b) => version(b) - version(a) || a.length - b.length)
-  if (!names[0]) throw new Error('no flash model')
-  return names[0]
+  const rank = (n: string) => (n.includes('preview') ? 2 : 0) + (n.includes('lite') ? 1 : 0)
+  names.sort((a, b) => rank(a) - rank(b) || version(b) - version(a) || a.length - b.length)
+  const preferred = process.env.GEMINI_MODEL
+  return [...new Set([...(preferred ? [preferred] : []), ...names])].slice(0, 6)
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function prompt(cities: string[], from: string, to: string) {
   return [
@@ -65,7 +90,7 @@ async function findEvents(key: string, model: string, cities: string[], from: st
       generationConfig: { temperature: 0.1 },
     }),
   })
-  if (!res.ok) throw new Error(`generate ${res.status}`)
+  if (!res.ok) throw await geminiError(res, `${model}`)
   const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
   const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
   return parseEventCandidates(text, cities, from, to)
@@ -112,13 +137,37 @@ export async function POST() {
   const key = process.env.GEMINI_API_KEY
   if (key) {
     try {
-      const model = await pickModel(key)
-      notes.push(model)
-      const results = await Promise.allSettled(EVENT_CITY_GROUPS.map((cities) => findEvents(key, model, cities, from, to)))
-      for (const r of results) {
-        if (r.status === 'fulfilled') events.push(...r.value)
-        else notes.push(String(r.reason?.message ?? r.reason))
+      // The first group finds a model that answers; the rest use it one by one, which stays inside
+      // per-minute limits, and retry once after a pause when the limit is hit anyway.
+      const models = await modelsToTry(key)
+      let model: string | null = null as string | null
+      for (const [i, cities] of EVENT_CITY_GROUPS.entries()) {
+        const choices: string[] = model ? [model] : models
+        for (const m of choices as string[]) {
+          try {
+            events.push(...(await findEvents(key, m, cities, from, to)))
+            model = m
+            break
+          } catch (e) {
+            const err = e as GeminiError
+            if (model && err.status === 429) {
+              await sleep(8000)
+              try {
+                events.push(...(await findEvents(key, m, cities, from, to)))
+                break
+              } catch (again) {
+                notes.push(`#${i + 1} ${(again as Error).message}`)
+                break
+              }
+            }
+            notes.push(`#${i + 1} ${err.message}`)
+            if (![400, 403, 404, 429].includes(err.status)) break
+          }
+        }
+        if (!model) break // No model answers: the rest would fail the same way.
+        await sleep(1500)
       }
+      notes.unshift(model ?? 'no model answered')
     } catch (e) {
       notes.push(String((e as Error).message))
     }

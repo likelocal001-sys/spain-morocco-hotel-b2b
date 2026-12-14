@@ -403,3 +403,47 @@ test('a booking with no assignee within 30 days of check-in is urgent', () => {
   assert.equal(unassignedSoon(r('2027-01-12', { assignee: { id: 'x', name: 'X' } }), today), false)
   assert.equal(unassignedSoon(r('2027-01-12', { status: 'cancelled' }), today), false)
 })
+
+test('special dates: Easter, stays and the model answer', async () => {
+  const { easterSunday, recurringDates, appliesToCity, overlapsStay, specialDatesFor, holidayRows, parseEventCandidates } =
+    await import('@/lib/special-dates')
+  assert.equal(easterSunday(2027), '2027-03-28')
+  assert.equal(easterSunday(2026), '2026-04-05')
+  const santa = recurringDates(2027).find((d) => d.sourceKey.includes('semana-santa'))!
+  assert.deepEqual([santa.startDate, santa.endDate], ['2027-03-21', '2027-03-28'])
+
+  // Regional holidays only for cities in that region; city events only for that city.
+  assert.equal(appliesToCity({ country: 'ES', region: 'ES-AN', city: null }, 'Sevilla'), true)
+  assert.equal(appliesToCity({ country: 'ES', region: 'ES-AN', city: null }, 'Madrid'), false)
+  assert.equal(appliesToCity({ country: 'ES', region: null, city: null }, 'Lisboa'), false)
+  assert.equal(appliesToCity({ country: 'ES', region: null, city: 'Sevilla' }, 'sevilla'), true)
+
+  // The check-out day is not a night.
+  assert.equal(overlapsStay({ startDate: '2027-04-25', endDate: '2027-04-25' }, '2027-04-24', '2027-04-25'), false)
+  assert.equal(overlapsStay({ startDate: '2027-04-25', endDate: '2027-04-25' }, '2027-04-25', '2027-04-26'), true)
+
+  const base = { id: 1, status: 'approved' as const, region: null, impact: 'high' as const, source: 'ai' as const, sourceUrl: null }
+  const final = { ...base, sourceKey: 'a', country: 'ES', city: 'Sevilla', startDate: '2027-04-24', endDate: '2027-04-24', titleKo: '국왕컵 결승', titleEs: 'Final', kind: 'sport' as const }
+  const r = { id: 'R', status: 'pending', city: 'Madrid', checkIn: '2027-04-20', checkOut: '2027-04-22', stays: [
+    { id: 's1', city: 'Madrid', checkIn: '2027-04-20', checkOut: '2027-04-22' },
+    { id: 's2', city: 'Sevilla', checkIn: '2027-04-23', checkOut: '2027-04-25' },
+  ] } as unknown as Reservation
+  assert.deepEqual(specialDatesFor(r, [final]).map((h) => h.stayId), ['s2'])
+  assert.equal(specialDatesFor(r, [{ ...final, status: 'candidate' }]).length, 0)
+  assert.equal(specialDatesFor({ ...r, status: 'cancelled' } as Reservation, [final]).length, 0)
+
+  const rows = holidayRows([
+    { date: '2027-02-28', localName: 'Día de Andalucía', name: '', countryCode: 'ES', global: false, counties: ['ES-AN'] },
+    { date: '2027-10-12', localName: 'Fiesta Nacional', name: '', countryCode: 'ES', global: true, counties: null },
+  ])
+  assert.deepEqual(rows.map((d) => d.region), ['ES-AN', null])
+
+  const text = 'Here: [{"city":"Sevilla","start":"2027-04-24","end":"2027-04-24","title_es":"Final Copa del Rey","title_ko":"국왕컵 결승","kind":"sport","impact":"high","url":"https://rfef.es"},' +
+    '{"city":"Paris","start":"2027-05-01","end":"2027-05-01","title_es":"X"},' +
+    '{"city":"Madrid","start":"2027-05-01","end":"2027-04-01","title_es":"Backwards"},' +
+    '{"city":"Madrid","start":"2029-01-01","end":"2029-01-01","title_es":"Too far"}]'
+  const found = parseEventCandidates(text, ['Sevilla', 'Madrid'], '2026-12-14', '2028-12-31')
+  assert.equal(found.length, 1)
+  assert.equal(found[0].impact, 'high')
+  assert.equal(parseEventCandidates('no json', ['Sevilla'], '2026-12-14', '2028-12-31').length, 0)
+})

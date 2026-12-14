@@ -88,6 +88,9 @@ function initialState() {
       created_at: data.createdAt,
     })),
     commission_settlements: [],
+    special_dates: [],
+    // A fresh run, so the app does not look for holidays on the internet during tests.
+    special_date_runs: [{ id: 1, ran_at: new Date().toISOString(), holidays: 0, candidates: 0, note: null }],
     notifications: [
       { id: 1, user_id: USERS.agency.id, reservation_id: 'E2E-1', kind: 'proof_shared', detail: { group: 'Proof Group', city: 'Madrid', stay: 'E2E-1-s1' }, created_at: new Date().toISOString(), read_at: null },
       { id: 2, user_id: USERS.agency.id, reservation_id: 'E2E-1', kind: 'assigned', detail: { group: 'Proof Group' }, created_at: '2026-12-01T00:00:00Z', read_at: '2026-12-01T01:00:00Z' },
@@ -368,7 +371,7 @@ async function handle(req, res) {
             agency_id: user.role === 'client' ? user.agency_id : item.agency_id,
             created_at: new Date().toISOString(),
           }))
-        : items.map((item) => ({ version: 0, ...item }))
+        : items.map((item) => ({ version: 0, ...(item.id === undefined && { id: Date.now() + Math.random() }), ...item }))
     state[table].push(...added)
     return send(res, 201, added)
   }

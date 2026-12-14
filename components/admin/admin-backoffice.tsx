@@ -10,6 +10,7 @@ import { BillingTab } from './billing-tab'
 import { HotelsTab } from './hotels-tab'
 import { MembersTab } from './members-tab'
 import { PipelineTab } from './pipeline-tab'
+import { SpecialDatesTab, useSpecialDatesAutoCollect } from './special-dates'
 
 export function AdminBackoffice() {
   const { t, members, role, agencies } = useApp()
@@ -26,6 +27,7 @@ export function AdminBackoffice() {
     setFocus({ kind, nonce: Date.now() })
   }
   useUrgentWatcher(open)
+  useSpecialDatesAutoCollect()
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -62,6 +64,9 @@ export function AdminBackoffice() {
               )}
             </TabsTrigger>
           )}
+          <TabsTrigger value="special" className="flex-none px-0.5">
+            {t.tabSpecialDates}
+          </TabsTrigger>
           <TabsTrigger value="attendance" className="flex-none px-0.5">
             {t.tabAttendance}
           </TabsTrigger>
@@ -82,6 +87,9 @@ export function AdminBackoffice() {
             <MembersTab />
           </TabsContent>
         )}
+        <TabsContent value="special">
+          <SpecialDatesTab />
+        </TabsContent>
         <TabsContent value="attendance">
           <AttendanceTab />
         </TabsContent>

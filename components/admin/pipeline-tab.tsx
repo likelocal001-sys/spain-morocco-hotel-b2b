@@ -38,6 +38,7 @@ import { hasPendingProposal, urgentChangeDays } from '@/lib/proposal'
 import { canHandle, needsAssignee } from '@/lib/assignee'
 import { openRequestCount } from '@/lib/request-replies'
 import { AssigneeControl } from './assignee'
+import { SpecialDateChip } from './special-dates'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { ProofStatusChip } from '@/components/client-proof'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
@@ -330,6 +331,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
                   <UrgentChangeChip reservation={r} className="mt-1" />
+                  <SpecialDateChip reservation={r} />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />

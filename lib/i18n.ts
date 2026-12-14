@@ -652,7 +652,7 @@ const ko = {
     `내 도시의 호텔만 처리할 수 있습니다. 여행사 연락, 그룹 체크, 최종 확정은 예약 담당(${name})이 합니다.`,
   cityOwnersTitle: '도시별 담당',
   cityOwnersDesc:
-    '도시마다 담당 직원 한 명이 그 도시의 호텔을 맡습니다. 새 예약은 숙박마다 도시 담당이 자동으로 정해지고, 첫 도시의 담당이 예약 담당(여행사 연락·최종 확정)이 됩니다. 담당을 바꾸면 진행 중인 예약의 그 도시 숙박도 함께 옮겨집니다.',
+    '도시마다 담당 직원 한 명이 그 도시의 호텔을 맡습니다. 새 예약은 숙박마다 도시 담당이 자동으로 정해지고, 그 예약의 도시 담당 중 맡은 예약이 가장 적은 사람이 예약 담당(여행사 연락·최종 확정)이 됩니다. 담당을 바꾸면 진행 중인 예약의 그 도시 숙박도 함께 옮겨집니다.',
   cityOwnersNone: '지정 안 함',
   cityOwnersSaved: (city: string, n: number) => `${city} 담당을 바꿨습니다. 진행 중인 예약 ${n}건에 반영했습니다.`,
   cityOwnersLoad: (name: string, n: number) => `${name} · 숙박 ${n}건`,
@@ -1778,7 +1778,7 @@ const es: Dict = {
     `Solo puede gestionar los hoteles de sus ciudades. El contacto con la agencia, las comprobaciones del grupo y la confirmación final las hace el responsable de la reserva (${name}).`,
   cityOwnersTitle: 'Responsables por ciudad',
   cityOwnersDesc:
-    'Cada ciudad tiene una persona que gestiona sus hoteles. En las reservas nuevas cada estancia recibe el responsable de su ciudad, y el de la primera ciudad es el responsable de la reserva (contacto con la agencia y confirmación final). Al cambiar el responsable, las estancias de esa ciudad en reservas abiertas pasan a la nueva persona.',
+    'Cada ciudad tiene una persona que gestiona sus hoteles. En las reservas nuevas cada estancia recibe el responsable de su ciudad, y entre ellos quien tenga menos reservas abiertas es el responsable de la reserva (contacto con la agencia y confirmación final). Al cambiar el responsable, las estancias de esa ciudad en reservas abiertas pasan a la nueva persona.',
   cityOwnersNone: 'Sin asignar',
   cityOwnersSaved: (city: string, n: number) => `Responsable de ${city} cambiado. Aplicado a ${n} reservas abiertas.`,
   cityOwnersLoad: (name: string, n: number) => `${name} · ${n} estancias`,

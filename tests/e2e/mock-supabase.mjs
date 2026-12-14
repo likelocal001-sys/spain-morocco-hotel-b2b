@@ -67,7 +67,11 @@ function initialState() {
     reservation('E2E-3', { groupName: 'Conflict Group', createdAt: '2026-12-01T07:00:00.000Z' }),
   ]
   return {
-    profiles: Object.values(USERS).map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
+    profiles: [
+      ...Object.values(USERS),
+      // A staff member who never signs in during tests: the manager previews their screen.
+      { id: '33333333-3333-4333-8333-333333333333', email: 'said@test.local', full_name: 'Said', role: 'staff', agency_id: null },
+    ].map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
     agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test', billing: null, billing_pending: null, billing_log: [] }],
     hotels: [
       { id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' },

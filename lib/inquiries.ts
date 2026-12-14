@@ -138,7 +138,6 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
     '',
     ...lines,
     '',
-    'Cada grupo debe alojarse completo en el mismo hotel (no podemos dividir un grupo entre dos hoteles).',
     items.length > 1
       ? 'Les rogamos que nos indiquen, para cada grupo (por su número), si pueden confirmarlo y en qué condiciones.'
       : 'Les rogamos que nos indiquen si pueden confirmarlo y en qué condiciones.',

@@ -1153,7 +1153,7 @@ test.describe('hotel inquiries', () => {
       const body = dialog.getByRole('textbox', { name: 'Mensaje' })
       await expect(body).toHaveValue(/1\. Claim Group/)
       await expect(body).toHaveValue(/2\. Proof Group/)
-      await expect(body).toHaveValue(/no podemos dividir un grupo/)
+      await expect(body).not.toHaveValue(/dividir un grupo/)
       await expect(body).toHaveValue(/=== MARZO 2027 \(2 grupos\) ===/)
       await dialog.getByRole('button', { name: '발송 완료 기록' }).click()
       await expect(dialog).toHaveCount(0)

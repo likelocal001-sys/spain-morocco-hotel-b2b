@@ -1070,7 +1070,7 @@ test.describe('staff preview', () => {
     await signIn(context, 'admin')
     await page.goto('/')
     await page.getByRole('combobox', { name: '직원 화면으로 보기' }).click()
-    await page.getByRole('option', { name: 'Said' }).click()
+    await page.getByRole('option', { name: /^Said · / }).click()
     await expect(page.getByText('Said 님의 화면 미리보기 중')).toBeVisible()
     // Staff have no manager tabs.
     await expect(page.getByRole('tab', { name: /회원 관리/ })).toHaveCount(0)

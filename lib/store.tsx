@@ -370,6 +370,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
         no_hotel: t.cbNoHotel,
         hotel_incomplete: t.cbHotelIncomplete,
         no_block_proof: t.cbNoBlockProof,
+        no_invoice: t.cbNoInvoice,
         agency_not_checked: t.cbAgencyNotChecked,
         pending_change: t.cbPendingChange,
         open_room_change: t.cbOpenRoomChange,

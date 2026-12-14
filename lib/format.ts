@@ -1,4 +1,4 @@
-import type { BookingSnapshot, Lang, Reservation, RoomCounts, RoomType, Stay, StayNegotiation } from './types'
+import type { BookingSnapshot, Lang, NegotiationStep, Reservation, RoomCounts, RoomType, Stay, StayNegotiation } from './types'
 
 export function toISODate(date: Date) {
   const y = date.getFullYear()
@@ -79,7 +79,11 @@ export function getStays(r: Reservation): Stay[] {
   ]
 }
 
-export const NEGOTIATION_STEP_COUNT = 5
+/** The steps every stay needs (the counter-offer is optional). */
+export const REQUIRED_STEPS: NegotiationStep[] = ['quoteRequested', 'quoteReceived', 'optionHeld', 'invoiceReceived']
+export const NEGOTIATION_STEP_COUNT = REQUIRED_STEPS.length
+/** Required steps a stay has done. */
+export const requiredDone = (n: StayNegotiation | undefined) => REQUIRED_STEPS.filter((s) => n?.steps.includes(s)).length
 export const GROUP_CHECK_COUNT = 4
 
 export function snapshotOf(r: Reservation): BookingSnapshot {
@@ -102,7 +106,7 @@ export function negotiationProgress(r: Reservation) {
   const stays = getStays(r)
   const total = stays.length * NEGOTIATION_STEP_COUNT + GROUP_CHECK_COUNT
   const done =
-    stays.reduce((sum, s) => sum + (r.negotiation?.[s.id]?.steps.length ?? 0), 0) + (r.groupChecks?.length ?? 0)
+    stays.reduce((sum, s) => sum + requiredDone(r.negotiation?.[s.id]), 0) + (r.groupChecks?.length ?? 0)
   return { done, total, percent: Math.round((done / total) * 100) }
 }
 
@@ -115,12 +119,27 @@ export function isBlockProven(r: Reservation, stayId: string) {
   return isBlockSecured(r, stayId) && Boolean(r.negotiation?.[stayId]?.checks?.optionHeld?.evidence)
 }
 
+/** The hotel's invoice was received and attached (the agency can open it). */
+export function hasInvoice(r: Reservation, stayId: string) {
+  const n = r.negotiation?.[stayId]
+  return Boolean(n?.steps.includes('invoiceReceived') && n.checks?.invoiceReceived?.evidence?.path)
+}
+
 export function blockProgress(r: Reservation) {
   const stays = getStays(r)
   const secured = stays.filter((s) => isBlockSecured(r, s.id)).length
   const proven = stays.filter((s) => isBlockProven(r, s.id)).length
-  // `ready`: every block is secured with evidence, so the reservation may be finalised.
-  return { secured, proven, total: stays.length, all: secured === stays.length, ready: proven === stays.length }
+  const invoiced = stays.filter((s) => hasInvoice(r, s.id)).length
+  // `ready`: every block is secured with evidence and every hotel's invoice is attached,
+  // so the reservation may be finalised.
+  return {
+    secured,
+    proven,
+    invoiced,
+    total: stays.length,
+    all: secured === stays.length,
+    ready: proven === stays.length && invoiced === stays.length,
+  }
 }
 
 const RATE_TYPES = ['single', 'twin', 'triple'] as const

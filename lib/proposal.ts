@@ -161,13 +161,18 @@ export function approveProposal(r: Reservation, rev: Revision, by: { id: string;
   for (const stay of getStays(after)) {
     const n = negotiation[stay.id]
     if (!n || !changed.has(stay.id)) continue
+    // The hotel's invoice was for the old details: a new one is needed.
+    const checks = { ...n.checks }
+    delete checks.invoiceReceived
+    const steps = n.steps.filter((x) => x !== 'invoiceReceived')
     if (resecure.has(stay.id)) {
-      const checks = { ...n.checks }
       delete checks.optionHeld
-      negotiation[stay.id] = { ...n, steps: n.steps.filter((x) => x !== 'optionHeld'), checks }
+      negotiation[stay.id] = { ...n, steps: steps.filter((x) => x !== 'optionHeld'), checks }
     } else if (stay.hotelId && proofs[stay.hotelId]?.evidence && n.steps.includes('optionHeld')) {
       // Same hotel, new details: the hotel's confirmation of the change is now the block's proof.
-      negotiation[stay.id] = { ...n, checks: { ...n.checks, optionHeld: proofs[stay.hotelId] as CheckRecord } }
+      negotiation[stay.id] = { ...n, steps, checks: { ...checks, optionHeld: proofs[stay.hotelId] as CheckRecord } }
+    } else {
+      negotiation[stay.id] = { ...n, steps, checks }
     }
   }
   const priced = repriceStays({ ...after, negotiation })

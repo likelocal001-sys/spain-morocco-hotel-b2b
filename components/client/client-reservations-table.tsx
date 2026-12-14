@@ -9,6 +9,7 @@ import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
 import { ConfirmDepartureButton, DepartureCheckChip } from '@/components/departure-check'
 import { ProofChip, ProofReviewDialog } from '@/components/client-proof'
+import { HotelInvoicesButton } from '@/components/hotel-invoices'
 import { useState } from 'react'
 import type { DocumentKind } from '@/components/document-dialog'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
@@ -159,6 +160,7 @@ export function ClientReservationsTable({
                     <Wallet aria-hidden="true" />
                     {t.paymentNotice}
                   </Button>
+                  <HotelInvoicesButton reservation={r} />
                   {confirmed && (
                     <Button
                       size="xs"

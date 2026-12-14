@@ -487,9 +487,17 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         ) : (
                           <span
                             className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
-                            title={blockProgress(r).all ? t.evidenceBlocksHint : t.allBlocksHint}
+                            title={
+                              !blockProgress(r).all
+                                ? t.allBlocksHint
+                                : blockProgress(r).proven < blockProgress(r).total
+                                  ? t.evidenceBlocksHint
+                                  : t.invoicesBlockHint
+                            }
                           >
-                            {t.blocksStatus} {blockProgress(r).secured}/{blockProgress(r).total}
+                            {blockProgress(r).all && blockProgress(r).proven === blockProgress(r).total
+                              ? `${t.invoicesStatus} ${blockProgress(r).invoiced}/${blockProgress(r).total}`
+                              : `${t.blocksStatus} ${blockProgress(r).secured}/${blockProgress(r).total}`}
                           </span>
                         ))}
                       {r.status === 'confirmed' && hasOpenCancelRequest(r) && (

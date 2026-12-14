@@ -43,7 +43,11 @@ export type KnownCity =
   | 'Meknes'
   | 'Ouarzazate'
 export type City = KnownCity | (string & {})
-export type NegotiationStep = 'quoteRequested' | 'quoteReceived' | 'counterOffer' | 'termsAgreed' | 'optionHeld'
+/**
+ * Hotel work on a stay. `termsAgreed` is no longer shown (the hotel's yes sets the rates) but old
+ * bookings may still carry it; `counterOffer` is optional; `invoiceReceived` needs the hotel's invoice.
+ */
+export type NegotiationStep = 'quoteRequested' | 'quoteReceived' | 'counterOffer' | 'termsAgreed' | 'optionHeld' | 'invoiceReceived'
 export type GroupCheck = 'roomingChecked' | 'requestsShared' | 'paymentInformed' | 'voucherSent'
 
 /** Who ticked a checklist item and when, plus the proof file for items that require one. */

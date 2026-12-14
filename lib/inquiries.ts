@@ -201,10 +201,17 @@ export function assignHotelPatch(
     })
   const hotelRates = hotelById(hotelId)?.rates
   const freshRates = hotelRates && Object.keys(hotelRates).length ? { ...hotelRates } : undefined
-  const negotiation =
+  let negotiation =
     negotiated || (typed.length === 0 && !freshRates)
       ? r.negotiation
       : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
+  // An invoice belongs to the hotel that sent it.
+  const before = negotiation?.[stayId]
+  if (before?.checks?.invoiceReceived && stays.find((s) => s.id === stayId)?.hotelId !== hotelId) {
+    const checks = { ...before.checks }
+    delete checks.invoiceReceived
+    negotiation = { ...negotiation, [stayId]: { ...before, steps: before.steps.filter((x) => x !== 'invoiceReceived'), checks } }
+  }
   return { stays: next, hotelId: next[0].hotelId, negotiation }
 }
 

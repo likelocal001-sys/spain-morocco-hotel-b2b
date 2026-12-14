@@ -19,7 +19,9 @@ import {
   getStays,
   isBlockSecured,
   negotiationProgress,
+  NEGOTIATION_STEP_COUNT,
   nightsBetween,
+  requiredDone,
   totalRooms,
 } from '@/lib/format'
 import {
@@ -29,6 +31,7 @@ import {
   GROUP_CHECKS,
   NEGOTIATION_STEP_LABELS,
   NEGOTIATION_STEPS,
+  OPTIONAL_STEPS,
   cityLabel,
 } from '@/lib/i18n'
 import { HotelMapButton, HotelMapEmbed, RouteLink } from '@/components/hotel-map'
@@ -312,7 +315,11 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               </Button>
             ) : (
               <p className="flex items-center justify-center rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground sm:order-first sm:mr-auto">
-                {blocks.all ? t.evidenceBlocksHint : `${t.allBlocksHint} (${blocks.secured}/${blocks.total})`}
+                {!blocks.all
+                  ? `${t.allBlocksHint} (${blocks.secured}/${blocks.total})`
+                  : blocks.proven < blocks.total
+                    ? t.evidenceBlocksHint
+                    : `${t.invoicesBlockHint} (${blocks.invoiced}/${blocks.total})`}
               </p>
             ))}
         </div>
@@ -361,7 +368,7 @@ function StayCard({
       label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}`,
     })),
   ]
-  const done = negotiation.steps.length
+  const done = requiredDone(negotiation)
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
   const estimate = perNight > 0 ? perNight * nights : undefined
@@ -437,7 +444,7 @@ function StayCard({
             {secured ? t.blockSecured : t.blockPending}
           </span>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-            {done}/{NEGOTIATION_STEPS.length}
+            {done}/{NEGOTIATION_STEP_COUNT}
           </span>
           <ChevronDown
             className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')}
@@ -649,7 +656,7 @@ function StayCard({
                 <CheckItem
                   key={step}
                   index={i + 1}
-                  label={NEGOTIATION_STEP_LABELS[step][lang]}
+                  label={`${NEGOTIATION_STEP_LABELS[step][lang]}${OPTIONAL_STEPS.includes(step) ? ` (${t.optional})` : ''}`}
                   checked={checked}
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}

@@ -1055,6 +1055,49 @@ test.describe('city owners', () => {
   })
 })
 
+test.describe('hotel invoice', () => {
+  test('staff must attach the hotel invoice; the agency can open it', async ({ page, context, browser }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    const block = { at: '2026-12-02T10:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno', evidence: { name: 'b.png', size: 68, path: 'evidence/e2e-hotel.png' } }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+        negotiation: { 'E2E-2-s1': { steps: ['quoteRequested', 'quoteReceived', 'optionHeld'], checks: { optionHeld: block } } },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    // Block proven but no invoice yet: the booking cannot be finalised.
+    const row = page.getByRole('row').filter({ hasText: 'E2E-2' })
+    await expect(row.getByText('인보이스 0/1')).toBeVisible()
+    await row.getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByText('단가 재협상 (선택)')).toBeVisible()
+    await expect(dialog.getByText('3/4')).toBeVisible()
+    await dialog.getByLabel(/호텔 인보이스 수령 · /).setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+    await expect(dialog.getByText('4/4')).toBeVisible()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.evidence?.path)
+      .toMatch(/^evidence\//)
+
+    // The agency opens it.
+    const agencyContext = await browser.newContext()
+    await signIn(agencyContext, 'agency')
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    await agency.getByRole('button', { name: /인보이스 1\/1/ }).click()
+    const download = agency.waitForEvent('download')
+    await agency.getByRole('dialog').getByRole('button', { name: '인보이스 보기' }).click()
+    // The stand-in storage serves one sample file; the download itself is what matters here.
+    expect(await download).toBeTruthy()
+    await agencyContext.close()
+  })
+})
+
 test.describe('staff preview', () => {
   test("a manager sees a staff member's screen read only", async ({ page, context }) => {
     const said = { id: '33333333-3333-4333-8333-333333333333', name: 'Said' }

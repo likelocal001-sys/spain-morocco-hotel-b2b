@@ -6,6 +6,7 @@ const ko = {
   cbNoHotel: '호텔이 지정되지 않은 구간',
   cbHotelIncomplete: '정보 미완성 호텔',
   cbNoBlockProof: '블럭 확정 캡처가 없는 구간',
+  cbNoInvoice: '호텔 인보이스가 없는 구간',
   cbAgencyNotChecked: '여행사가 확정 메일을 확인하지 않은 구간',
   cbPendingChange: '승인 대기 중인 여행사 변경 요청',
   cbOpenRoomChange: '처리 중인 객실 변경',
@@ -629,6 +630,14 @@ const ko = {
     finalAmountHint: '협상 단가 × 객실 × 박수 자동 합산 · 필요 시 수정',
     finalComplete: '최종 완료',
     blocksStatus: '블럭 확정',
+    invoicesStatus: '인보이스',
+    invoicesBlockHint: '모든 호텔의 인보이스를 올려야 최종 완료할 수 있습니다',
+    optional: '선택',
+    hotelInvoiceTitle: '호텔 인보이스',
+    hotelInvoiceDesc: '호텔이 보낸 인보이스입니다. 파일을 눌러 열어 보세요.',
+    invoiceNone: '아직 호텔 인보이스가 없습니다.',
+    invoiceOpen: '인보이스 보기',
+    invoiceButton: '인보이스',
     allBlocksHint: '모든 호텔 블럭 확정 후 최종 완료 가능',
     blockSecured: '블럭 확정',
     blockPending: '협상 중',
@@ -1187,6 +1196,7 @@ const es: Dict = {
   cbNoHotel: 'Estancia sin hotel',
   cbHotelIncomplete: 'Hotel con ficha incompleta',
   cbNoBlockProof: 'Estancia sin captura del bloqueo',
+  cbNoInvoice: 'Estancia sin factura del hotel',
   cbAgencyNotChecked: 'Confirmación no revisada por la agencia',
   cbPendingChange: 'Cambio de la agencia pendiente de aprobar',
   cbOpenRoomChange: 'Cambio de habitaciones abierto',
@@ -1812,6 +1822,14 @@ const es: Dict = {
     finalAmountHint: 'Suma automática: tarifa × habitaciones × noches · editable',
     finalComplete: 'Finalizar',
     blocksStatus: 'Bloqueos',
+    invoicesStatus: 'Facturas',
+    invoicesBlockHint: 'Suba la factura de cada hotel para poder finalizar',
+    optional: 'opcional',
+    hotelInvoiceTitle: 'Facturas de hotel',
+    hotelInvoiceDesc: 'Facturas enviadas por los hoteles. Pulse un archivo para abrirlo.',
+    invoiceNone: 'Aún no hay facturas de hotel.',
+    invoiceOpen: 'Ver factura',
+    invoiceButton: 'Facturas',
     allBlocksHint: 'Finalizar cuando todos los hoteles tengan bloqueo',
     blockSecured: 'Bloqueado',
     blockPending: 'En negociación',
@@ -2429,13 +2447,10 @@ export function cityLabel(city: City, lang: Lang) {
   return name.localeCompare(en, 'en', { sensitivity: 'base' }) === 0 ? name : `${name} (${en})`
 }
 
-export const NEGOTIATION_STEPS: NegotiationStep[] = [
-  'quoteRequested',
-  'quoteReceived',
-  'counterOffer',
-  'termsAgreed',
-  'optionHeld',
-]
+/** The steps shown on a stay, in order. */
+export const NEGOTIATION_STEPS: NegotiationStep[] = ['quoteRequested', 'quoteReceived', 'counterOffer', 'optionHeld', 'invoiceReceived']
+/** Steps that may be skipped: they do not count towards progress. */
+export const OPTIONAL_STEPS: NegotiationStep[] = ['counterOffer']
 
 export const NEGOTIATION_STEP_LABELS: Record<NegotiationStep, Record<Lang, string>> = {
   quoteRequested: { ko: '견적 요청 발송', es: 'Solicitud de cotización enviada' },
@@ -2443,11 +2458,13 @@ export const NEGOTIATION_STEP_LABELS: Record<NegotiationStep, Record<Lang, strin
   counterOffer: { ko: '단가 재협상', es: 'Contraoferta enviada' },
   termsAgreed: { ko: '조건 합의', es: 'Condiciones acordadas' },
   optionHeld: { ko: '객실 블록 확보', es: 'Bloqueo de habitaciones' },
+  invoiceReceived: { ko: '호텔 인보이스 수령', es: 'Factura del hotel recibida' },
 }
 
 /** Steps that can only be ticked by attaching a screenshot of the email that proves them. */
 export const EVIDENCE_STEP_HINTS: Partial<Record<NegotiationStep, Record<Lang, string>>> = {
   optionHeld: { ko: '호텔 블럭 확정 메일 캡처', es: 'Captura del correo de bloqueo del hotel' },
+  invoiceReceived: { ko: '호텔이 보낸 인보이스 (고객사도 볼 수 있습니다)', es: 'Factura enviada por el hotel (la agencia también la verá)' },
 }
 
 export const EVIDENCE_GROUP_HINTS: Partial<Record<GroupCheck, Record<Lang, string>>> = {

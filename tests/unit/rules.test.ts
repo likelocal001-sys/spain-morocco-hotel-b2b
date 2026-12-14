@@ -531,3 +531,41 @@ test('staff preview lets reads through and stops every write', async () => {
   assert.equal(blocked, 1)
   setPreviewReadOnly(false)
 })
+
+test('a booking is final only with every hotel invoice; the counter-offer is optional', async () => {
+  const { blockProgress, negotiationProgress, hasInvoice } = await import('../../lib/format')
+  const file = { name: 'x.pdf', size: 1, path: 'evidence/x.pdf' }
+  const rec = (path?: string) => ({ at: '2027-01-01T00:00:00Z', byId: 'u', byName: 'U', ...(path ? { evidence: { ...file, path } } : {}) })
+  const base = {
+    id: 'R',
+    stays: [{ id: 's1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h' }],
+    negotiation: { s1: { steps: ['quoteRequested', 'quoteReceived', 'optionHeld'], checks: { optionHeld: rec('evidence/b.png') } } },
+  } as unknown as Reservation
+  assert.equal(blockProgress(base).ready, false)
+  assert.equal(hasInvoice(base, 's1'), false)
+  const withInvoice = {
+    ...base,
+    negotiation: { s1: { steps: ['quoteRequested', 'quoteReceived', 'optionHeld', 'invoiceReceived'], checks: { optionHeld: rec('evidence/b.png'), invoiceReceived: rec('evidence/i.pdf') } } },
+  } as unknown as Reservation
+  assert.equal(blockProgress(withInvoice).ready, true)
+  // Ticked without its file does not count.
+  const noFile = { ...withInvoice, negotiation: { s1: { ...withInvoice.negotiation!.s1, checks: { optionHeld: rec('evidence/b.png'), invoiceReceived: rec() } } } } as Reservation
+  assert.equal(blockProgress(noFile).ready, false)
+  // An optional counter-offer adds nothing to the progress.
+  const counter = { ...withInvoice, negotiation: { s1: { ...withInvoice.negotiation!.s1, steps: [...withInvoice.negotiation!.s1.steps, 'counterOffer'] } } } as Reservation
+  assert.equal(negotiationProgress(counter).done, negotiationProgress(withInvoice).done)
+})
+
+test("a hotel's invoice goes when the stay moves to another hotel", async () => {
+  const { assignHotelPatch } = await import('../../lib/inquiries')
+  const r = {
+    id: 'R',
+    stays: [{ id: 's1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h1' }],
+    negotiation: { s1: { steps: ['invoiceReceived'], checks: { invoiceReceived: { at: 'x', byId: 'u', byName: 'U', evidence: { name: 'i', size: 1, path: 'evidence/i.pdf' } } } } },
+  } as unknown as Reservation
+  const patch = assignHotelPatch(r, 's1', 'h2', () => undefined)
+  assert.deepEqual(patch.negotiation?.s1.steps, [])
+  assert.equal(patch.negotiation?.s1.checks?.invoiceReceived, undefined)
+  // Same hotel again: kept.
+  assert.deepEqual(assignHotelPatch(r, 's1', 'h1', () => undefined).negotiation?.s1.steps, ['invoiceReceived'])
+})

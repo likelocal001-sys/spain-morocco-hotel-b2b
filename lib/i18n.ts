@@ -656,6 +656,11 @@ const ko = {
   cityOwnersNone: '지정 안 함',
   cityOwnersSaved: (city: string, n: number) => `${city} 담당을 바꿨습니다. 진행 중인 예약 ${n}건에 반영했습니다.`,
   cityOwnersLoad: (name: string, n: number) => `${name} · 숙박 ${n}건`,
+  proofTitle: '블록 확정 증빙 일괄 첨부',
+  proofDesc: '호텔이 여러 팀을 한 메일로 확정해 줬다면, 그 메일 캡처(PDF·이미지) 하나로 체크한 팀 모두를 "블록 확보"로 처리합니다. 메일에 없는 팀은 체크를 해제하세요.',
+  proofUpload: '호텔 확정 메일 파일',
+  proofUploadFor: (n: number) => `확정 메일 올리기 (${n}팀)`,
+  proofAttached: (n: number) => `${n}팀에 블록 확정 증빙을 붙였습니다.`,
   tabInquiries: '호텔 문의',
   inqTitle: '호텔 문의 · 내 도시 예약하기',
   inqDesc:
@@ -1822,6 +1827,11 @@ const es: Dict = {
   cityOwnersNone: 'Sin asignar',
   cityOwnersSaved: (city: string, n: number) => `Responsable de ${city} cambiado. Aplicado a ${n} reservas abiertas.`,
   cityOwnersLoad: (name: string, n: number) => `${name} · ${n} estancias`,
+  proofTitle: 'Prueba de bloqueo para varios grupos',
+  proofDesc: 'Si el hotel confirmó varios grupos en un solo email, una captura (PDF o imagen) sirve para marcar todos los grupos seleccionados como "bloqueo asegurado". Desmarque los que no aparezcan en el email.',
+  proofUpload: 'Email de confirmación del hotel',
+  proofUploadFor: (n: number) => `Subir confirmación (${n} grupos)`,
+  proofAttached: (n: number) => `Prueba de bloqueo añadida a ${n} grupos.`,
   tabInquiries: 'Consultas a hoteles',
   inqTitle: 'Consultas a hoteles · reservar mis ciudades',
   inqDesc:

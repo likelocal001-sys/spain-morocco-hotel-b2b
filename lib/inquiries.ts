@@ -9,12 +9,13 @@ import {
   dayMonth,
   groupStaysByHotel,
   hotelEmailSubject,
+  monthAbbr,
   paxLine,
   requestSignature,
   stayPeticiones,
   type AgencyRef,
 } from './hotel-emails'
-import type { Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
+import type { CheckRecord, Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
 
 export type InquiryStatus = 'asked' | 'accepted' | 'declined' | 'to_release' | 'released'
 
@@ -80,29 +81,58 @@ export interface InquiryItem {
   agency: AgencyRef
 }
 
-/** One email asking a hotel about several groups, one numbered line per group, as the team writes them. */
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
+
+/** "MARZO 2027": the month heading of an ISO date, as hotels read it. */
+export const monthHeading = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1] ?? ''} ${iso.slice(0, 4)}`
+
+/** Items in date order, split by month of arrival. */
+export function byMonth<T extends { stay: Pick<Stay, 'checkIn'> }>(items: T[]) {
+  const sorted = [...items].sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
+  const months: { month: string; items: T[] }[] = []
+  for (const item of sorted) {
+    const month = item.stay.checkIn.slice(0, 7)
+    const last = months.at(-1)
+    if (last?.month === month) last.items.push(item)
+    else months.push({ month, items: [item] })
+  }
+  return months
+}
+
+/**
+ * One email asking a hotel about several groups: by month of arrival (a heading per month), one numbered
+ * line per group in date order, numbers running on across months so the hotel can answer "1, 3 y 5 sí".
+ */
 export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
-  const first = items[0]
+  const months = byMonth(items)
+  const first = months[0].items[0]
   const stars = [...new Set(items.map((i) => i.stay.stars))]
-  const subject = hotelEmailSubject(
-    first.stay.city,
-    first.stay.checkIn,
+  const subject = [
+    cityName(first.stay.city, 'es'),
+    months.map((m) => monthAbbr(`${m.month}-01`).toUpperCase()).join('-'),
     hotel.nameEs,
-    items.map((i) => i.r.groupName),
-  )
-  const lines = items.flatMap(({ r, stay, agency }, index) => {
-    const notes = [stayPeticiones(stay), r.requests?.trim()].filter(Boolean).join('; ')
-    return [
-      `${index + 1}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
-      `    Agencia: ${agencyLabel(agency)}${notes ? `     Observaciones: ${notes}` : ''}`,
-    ]
-  })
+    items.length === 1 ? first.r.groupName : `${items.length} GRUPOS`,
+  ].join(' / ')
+  let n = 0
+  const lines = months.flatMap(({ month, items: monthItems }, m) => [
+    ...(m > 0 ? [''] : []),
+    `=== ${monthHeading(`${month}-01`)} (${monthItems.length} grupo${monthItems.length === 1 ? '' : 's'}) ===`,
+    '',
+    ...monthItems.flatMap(({ r, stay, agency }) => {
+      n += 1
+      const notes = [stayPeticiones(stay), r.requests?.trim()].filter(Boolean).join('; ')
+      return [
+        `${n}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
+        `    Agencia: ${agencyLabel(agency)}${notes ? `     Observaciones: ${notes}` : ''}`,
+      ]
+    }),
+  ])
   const body = [
     'Buenos dias,',
     '',
     items.length === 1
       ? 'Solicitamos disponibilidad y cotizacion del siguiente grupo:'
-      : `Solicitamos disponibilidad y cotizacion de los siguientes ${items.length} grupos:`,
+      : `Solicitamos disponibilidad y cotizacion de los siguientes ${items.length} grupos${months.length > 1 ? `, ordenados por mes de llegada` : ''}:`,
     '',
     `HTL en ${cityName(first.stay.city, 'es')}${stars.length === 1 ? ` ${stars[0]}*` : ''}`,
     '',
@@ -217,3 +247,32 @@ export function acceptPatch(
 
 /** Inquiries still waiting for the hotel's answer. */
 export const isWaiting = (i: Pick<Inquiry, 'status'>) => i.status === 'asked'
+
+/**
+ * The hotel's block confirmation, one file for several groups: each stay gets "block secured" with the
+ * same proof, recorded as the person attaching it.
+ */
+export function blockProofPatch(r: Reservation, stayIds: string[], record: CheckRecord): Partial<Reservation> {
+  const negotiation = { ...r.negotiation }
+  for (const id of stayIds) {
+    const current: StayNegotiation = negotiation[id] ?? { steps: [] }
+    negotiation[id] = {
+      ...current,
+      steps: [...new Set<NegotiationStep>([...current.steps, 'optionHeld'])],
+      checks: { ...current.checks, optionHeld: record },
+    }
+  }
+  return { negotiation, ...(r.status === 'pending' ? { status: 'in_progress' as const } : {}) }
+}
+
+/** Stays placed with a hotel whose block is not yet proven by the hotel's email. */
+export function unprovenStays(reservations: Reservation[]): OpenStay[] {
+  return reservations
+    .filter((r) => r.status === 'pending' || r.status === 'in_progress')
+    .flatMap((r) =>
+      getStays(r)
+        .filter((s) => s.hotelId && !r.negotiation?.[s.id]?.checks?.optionHeld?.evidence)
+        .map((stay) => ({ r, stay })),
+    )
+    .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
+}

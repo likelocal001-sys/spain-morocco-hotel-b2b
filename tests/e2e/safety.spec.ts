@@ -1083,13 +1083,17 @@ test.describe('hotel inquiries', () => {
       await expect(body).toHaveValue(/1\. Claim Group/)
       await expect(body).toHaveValue(/2\. Proof Group/)
       await expect(body).toHaveValue(/no podemos dividir un grupo/)
+      await expect(body).toHaveValue(/=== MARZO 2027 \(2 grupos\) ===/)
       await dialog.getByRole('button', { name: '발송 완료 기록' }).click()
       await expect(dialog).toHaveCount(0)
     }
     await expect(page.getByRole('heading', { name: '답변 대기 4' })).toBeVisible()
 
     // Hotel Prueba takes Claim Group: Hotel Segundo must be told to let it go.
-    const prueba = page.locator('div.rounded-md.border').filter({ has: page.getByText('Hotel Prueba', { exact: true }) }).last()
+    const prueba = page
+      .locator('div.rounded-md.border')
+      .filter({ has: page.getByText('Hotel Prueba', { exact: true }) })
+      .filter({ has: page.getByRole('button', { name: '가능' }) })
     await prueba.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '가능' }).click()
     await expect(page.getByText('Claim Group → Hotel Prueba 배정했습니다.')).toBeVisible()
     await expect(page.getByRole('heading', { name: /취소 알림 필요 1/ })).toBeVisible()
@@ -1098,5 +1102,17 @@ test.describe('hotel inquiries', () => {
     await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()
     await expect(page.getByRole('heading', { name: /취소 알림 필요/ })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '답변 대기 2' })).toBeVisible()
+
+    // The hotel's confirmation email, attached once for the groups it covers.
+    // Conflict Group is also with Hotel Prueba but is someone else's: shown, left out.
+    const proof = page.locator('div.rounded-md.border').filter({ has: page.getByRole('button', { name: /확정 메일 올리기/ }) })
+    await expect(proof.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('checkbox')).toBeDisabled()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: '확정 메일 올리기 (1팀)' }).click()
+    await (await chooser).setFiles({ name: 'confirmacion.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+    await expect(page.getByText('1팀에 블록 확정 증빙을 붙였습니다.')).toBeVisible()
+    // Only the other person's group is left, so there is nothing for me to upload.
+    await expect(page.getByRole('heading', { name: '블록 확정 증빙 일괄 첨부 1' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /확정 메일 올리기/ })).toHaveCount(0)
   })
 })

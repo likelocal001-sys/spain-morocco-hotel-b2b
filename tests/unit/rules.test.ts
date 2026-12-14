@@ -492,3 +492,19 @@ test('hotel inquiries: a yes places the group and counts the request as sent', a
   assert.equal(openStays([{ ...r, ...patch } as Reservation]).length, 0)
   assert.equal(belowStars({ stars: 3 }, { stars: 4 }), true)
 })
+
+test('hotel inquiries: the email is split by month of arrival, numbers running on', async () => {
+  const { buildInquiryEmail } = await import('@/lib/inquiries')
+  const h = { ...completeHotel, id: 'h1', nameEs: 'Hotel Uno' } as Hotel
+  const item = (id: string, checkIn: string, checkOut: string) => ({
+    r: { id, groupName: id, breakfast: true, requests: '', rooms: { single: 1, twin: 10, triple: 0 } } as unknown as Reservation,
+    stay: { id: `${id}-s`, city: 'Madrid', checkIn, checkOut, stars: 4 },
+    agency: { name: 'Agencia' },
+  })
+  const { subject, body } = buildInquiryEmail(h, [item('C', '2027-04-02', '2027-04-04'), item('A', '2027-03-10', '2027-03-12'), item('B', '2027-03-20', '2027-03-21')])
+  assert.equal(subject, 'Madrid / MAR-APR / Hotel Uno / 3 GRUPOS')
+  const marzo = body.indexOf('=== MARZO 2027 (2 grupos) ===')
+  const abril = body.indexOf('=== ABRIL 2027 (1 grupo) ===')
+  assert.ok(marzo > 0 && abril > marzo)
+  assert.ok(body.indexOf('1. A ') > marzo && body.indexOf('2. B ') > marzo && body.indexOf('3. C ') > abril)
+})

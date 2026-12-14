@@ -94,7 +94,7 @@ export function BillingTab() {
           <h2 id="by-hotel" className="border-b px-4 py-3 text-sm font-semibold">
             {t.byHotel}
           </h2>
-          <Table className="min-w-[560px]">
+          <Table className="min-w-[480px] [&_th]:whitespace-normal [&_th]:align-bottom [&_th]:leading-tight">
             <TableHeader>
               <TableRow className="bg-muted/50 hover:bg-muted/50">
                 <TableHead className="pl-4">{t.hotelNameEs}</TableHead>
@@ -109,7 +109,7 @@ export function BillingTab() {
                 const agg = byHotel.get(h.id) ?? empty()
                 return (
                   <TableRow key={h.id}>
-                    <TableCell className="pl-4">
+                    <TableCell className="pl-4 whitespace-normal">
                       <p className="text-sm font-medium">{h.nameEs}</p>
                       <Bar value={agg.fee} max={maxHotelFee} />
                     </TableCell>
@@ -161,7 +161,7 @@ export function BillingTab() {
           {monthRows.length === 0 ? (
             <p className="px-4 py-12 text-center text-sm text-muted-foreground">{t.noData}</p>
           ) : (
-            <Table className="min-w-[520px]">
+            <Table className="min-w-[440px] [&_th]:whitespace-normal [&_th]:align-bottom [&_th]:leading-tight">
               <TableHeader>
                 <TableRow className="bg-muted/50 hover:bg-muted/50">
                   <TableHead className="pl-4">{t.month}</TableHead>

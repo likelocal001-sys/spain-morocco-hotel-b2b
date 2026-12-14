@@ -19,6 +19,11 @@ export interface OutlookDraft {
   to: string[]
   subject: string
   body: string
+  /**
+   * The staff member's own mailbox. Sent as `login_hint`, so when Outlook asks to sign in, Microsoft
+   * picks this account instead of an old one remembered by the browser.
+   */
+  account?: string
 }
 
 function query(params: Record<string, string>) {
@@ -28,17 +33,18 @@ function query(params: Record<string, string>) {
     .join('&')
 }
 
-function build(method: OutlookMethod, to: string, subject: string, body: string) {
+function build(method: OutlookMethod, to: string, subject: string, body: string, account: string) {
+  const login_hint = account
   switch (method) {
     case 'mailtouri': {
       // The form Outlook itself registers as the browser's handler for email links.
       const mailto = `mailto:${to}?${query({ subject, body })}`
-      return `${OUTLOOK_COMPOSE}?${query({ mailtouri: mailto })}`
+      return `${OUTLOOK_COMPOSE}?${query({ login_hint, mailtouri: mailto })}`
     }
     case 'mailbox0':
-      return `${OUTLOOK_HOST}/mail/0/deeplink/compose?${query({ to, subject, body })}`
+      return `${OUTLOOK_HOST}/mail/0/deeplink/compose?${query({ login_hint, to, subject, body })}`
     default:
-      return `${OUTLOOK_COMPOSE}?${query({ to, subject, body })}`
+      return `${OUTLOOK_COMPOSE}?${query({ login_hint, to, subject, body })}`
   }
 }
 
@@ -49,9 +55,10 @@ function build(method: OutlookMethod, to: string, subject: string, body: string)
 export function outlookCompose(draft: OutlookDraft, method: OutlookMethod = 'deeplink'): { url: string; bodyIncluded: boolean } {
   const to = draft.to.map((x) => x.trim()).filter(Boolean).join(',')
   const body = draft.body.replace(/\r\n/g, '\n')
-  const full = build(method, to, draft.subject, body)
+  const account = draft.account?.trim() ?? ''
+  const full = build(method, to, draft.subject, body, account)
   if (full.length <= OUTLOOK_MAX_URL) return { url: full, bodyIncluded: true }
-  return { url: build(method, to, draft.subject, ''), bodyIncluded: false }
+  return { url: build(method, to, draft.subject, '', account), bodyIncluded: false }
 }
 
 const KEY = 'outlook-method'

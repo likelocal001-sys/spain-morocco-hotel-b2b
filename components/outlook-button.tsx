@@ -48,7 +48,7 @@ export function OutlookButton({
       type="button"
       {...props}
       onClick={() => {
-        const { url, bodyIncluded } = outlookCompose(draft, savedOutlookMethod())
+        const { url, bodyIncluded } = outlookCompose({ account: profile.email, ...draft }, savedOutlookMethod())
         // Started inside the click so the browser allows it.
         void copyText(draft.body).then((ok) => {
           if (!ok) toast.error(t.copyFailed)

@@ -386,6 +386,13 @@ test('Outlook compose link: prefilled draft, body left out when the link would b
   const box0 = new URL(outlookCompose(draft, 'mailbox0').url)
   assert.equal(box0.pathname, '/mail/0/deeplink/compose')
   assert.equal(box0.searchParams.get('body'), 'Hola\n& adiós')
+
+  // The staff member's own mailbox goes along as the sign-in hint, in every way of opening.
+  for (const method of ['deeplink', 'mailtouri', 'mailbox0'] as const) {
+    const u = new URL(outlookCompose({ ...draft, account: 'reservas6@toneurasia.com' }, method).url)
+    assert.equal(u.searchParams.get('login_hint'), 'reservas6@toneurasia.com')
+  }
+  assert.equal(new URL(outlookCompose(draft).url).searchParams.get('login_hint'), null)
 })
 
 test('a booking with no assignee within 30 days of check-in is urgent', () => {

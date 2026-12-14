@@ -149,6 +149,8 @@ export interface Stay {
   hotelId?: string
   requestTags?: RequestTag[]
   requestNote?: string
+  /** The owner of this stay's city, who handles its hotel. Filled in by the server. */
+  owner?: StaffRef
 }
 
 /** Must-keep requests that apply to some nights of the trip, not to a particular stay. */

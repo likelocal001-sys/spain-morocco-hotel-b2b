@@ -1019,3 +1019,38 @@ test.describe('special dates', () => {
     await expect(rowOf(page, 'E2E-1')).toContainText('국왕컵 결승 테스트')
   })
 })
+
+test.describe('city owners', () => {
+  test('a city owner works on their stay only; the booking stays with its assignee', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    const said = { id: '33333333-3333-4333-8333-333333333333', name: 'Said' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        assignee: said,
+        stays: [
+          { id: 'E2E-2-s1', city: 'Toledo', checkIn: '2027-03-08', checkOut: '2027-03-10', stars: 4, owner: said },
+          { id: 'E2E-2-s2', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me },
+        ],
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await expect(rowOf(page, 'E2E-2')).toContainText('Said')
+    await page.getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(/내 도시의 호텔만 처리할 수 있습니다/)).toBeVisible()
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByText('Said 님의 도시입니다 · 읽기 전용')).toHaveCount(1)
+    await expect(dialog.getByRole('button', { name: '최종 완료' })).toHaveCount(0)
+  })
+
+  test('a manager sets who owns a city', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: /회원 관리/ }).click()
+    await page.getByRole('combobox', { name: /도시 담당 · 마드리드/ }).click()
+    await page.getByRole('option', { name: 'Ops Uno' }).click()
+    await expect(page.getByText(/마드리드.*담당을 바꿨습니다/)).toBeVisible()
+  })
+})

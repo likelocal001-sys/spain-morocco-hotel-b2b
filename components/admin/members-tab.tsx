@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import useSWR, { useSWRConfig } from 'swr'
 import { createClient } from '@/lib/supabase/client'
+import { CityOwnersPanel } from './city-owners'
 import { ConfirmAction } from './confirm-action'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -389,6 +390,8 @@ export function MembersTab() {
           }}
         />
       )}
+
+      <CityOwnersPanel />
 
       <AgencyBillingReview />
 

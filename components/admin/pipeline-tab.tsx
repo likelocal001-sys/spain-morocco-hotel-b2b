@@ -35,9 +35,9 @@ import { ConditionsBadge } from './special-conditions-panel'
 import { CancelRequestBadge, CancelRequestDialog, hasOpenCancelRequest } from './cancel-request-dialog'
 import { UrgentChangeChip, hasUnseenRevision, type UrgentFocus } from './urgent-alerts'
 import { hasPendingProposal, urgentChangeDays } from '@/lib/proposal'
-import { canHandle, needsAssignee } from '@/lib/assignee'
+import { canHandle, canWork, needsAssignee } from '@/lib/assignee'
 import { openRequestCount } from '@/lib/request-replies'
-import { AssigneeControl } from './assignee'
+import { AssigneeControl, StayOwnersLine } from './assignee'
 import { SpecialDateChip } from './special-dates'
 import { RoomChangeBadge, RoomChangeDialog } from './room-change-dialog'
 import { ProofStatusChip } from '@/components/client-proof'
@@ -109,7 +109,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const cancelReqCount = byAgency.filter(hasOpenCancelRequest).length
   const revisionCount = byAgency.filter(hasUnseenRevision).length
   const roomCount = byAgency.filter(hasOpenRoomChange).length
-  const mineCount = byAgency.filter((r) => r.status !== 'cancelled' && r.assignee?.id === profile.id).length
+  const mineCount = byAgency.filter((r) => r.status !== 'cancelled' && canWork(r, profile)).length
   const unassignedCount = byAgency.filter(needsAssignee).length
 
   const rows = byAgency
@@ -119,7 +119,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
     .filter((r) => !onlyCancelReq || hasOpenCancelRequest(r))
     .filter((r) => !onlyRevision || hasUnseenRevision(r))
     .filter((r) => !onlyRoom || hasOpenRoomChange(r))
-    .filter((r) => !onlyMine || r.assignee?.id === profile.id)
+    .filter((r) => !onlyMine || canWork(r, profile))
     .filter((r) => !onlyUnassigned || needsAssignee(r))
     .filter((r) => {
       const q = query.trim().toLowerCase()
@@ -330,6 +330,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <DepartureCheckChip reservation={r} />
                   <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
+                  <StayOwnersLine reservation={r} />
                   <UrgentChangeChip reservation={r} className="mt-1" />
                   <SpecialDateChip reservation={r} />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />

@@ -1,0 +1,219 @@
+// Asking hotels for blocks in bulk: a city owner picks a hotel and the open stays of that city, and one email
+// asks for all of them. A group always stays whole in one hotel, so the hotel answers per group (yes / no).
+// The same stay may be asked of several hotels at once (high season); once one hotel takes it, the other
+// hotels still holding it must be told to release it.
+import { cityName } from './i18n'
+import { getStays } from './format'
+import {
+  agencyLabel,
+  dayMonth,
+  groupStaysByHotel,
+  hotelEmailSubject,
+  paxLine,
+  requestSignature,
+  stayPeticiones,
+  type AgencyRef,
+} from './hotel-emails'
+import type { Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
+
+export type InquiryStatus = 'asked' | 'accepted' | 'declined' | 'to_release' | 'released'
+
+export interface Inquiry {
+  id: number
+  /** Inquiries sent in the same email share a batch. */
+  batch: string
+  hotelId: string
+  reservationId: string
+  stayId: string
+  city: string
+  status: InquiryStatus
+  askedAt: string
+  askedByName: string
+  answeredAt?: string | null
+}
+
+export interface InquiryRow {
+  id: number
+  batch: string
+  hotel_id: string
+  reservation_id: string
+  stay_id: string
+  city: string
+  status: InquiryStatus
+  asked_at: string
+  asked_by_name: string
+  answered_at: string | null
+}
+
+export const fromInquiryRow = (r: InquiryRow): Inquiry => ({
+  id: r.id,
+  batch: r.batch,
+  hotelId: r.hotel_id,
+  reservationId: r.reservation_id,
+  stayId: r.stay_id,
+  city: r.city,
+  status: r.status,
+  askedAt: r.asked_at,
+  askedByName: r.asked_by_name,
+  answeredAt: r.answered_at,
+})
+
+export interface OpenStay {
+  r: Reservation
+  stay: Stay
+}
+
+/** Stays still without a hotel in bookings being worked on, earliest first. */
+export function openStays(reservations: Reservation[]): OpenStay[] {
+  return reservations
+    .filter((r) => r.status === 'pending' || r.status === 'in_progress')
+    .flatMap((r) => getStays(r).filter((s) => !s.hotelId).map((stay) => ({ r, stay })))
+    .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn) || a.r.groupName.localeCompare(b.r.groupName))
+}
+
+/** The hotel is below the stars the agency asked for. */
+export const belowStars = (hotel: Pick<Hotel, 'stars'>, stay: Pick<Stay, 'stars'>) => hotel.stars < stay.stars
+
+export interface InquiryItem {
+  r: Reservation
+  stay: Stay
+  agency: AgencyRef
+}
+
+/** One email asking a hotel about several groups, one numbered line per group, as the team writes them. */
+export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
+  const first = items[0]
+  const stars = [...new Set(items.map((i) => i.stay.stars))]
+  const subject = hotelEmailSubject(
+    first.stay.city,
+    first.stay.checkIn,
+    hotel.nameEs,
+    items.map((i) => i.r.groupName),
+  )
+  const lines = items.flatMap(({ r, stay, agency }, index) => {
+    const notes = [stayPeticiones(stay), r.requests?.trim()].filter(Boolean).join('; ')
+    return [
+      `${index + 1}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
+      `    Agencia: ${agencyLabel(agency)}${notes ? `     Observaciones: ${notes}` : ''}`,
+    ]
+  })
+  const body = [
+    'Buenos dias,',
+    '',
+    items.length === 1
+      ? 'Solicitamos disponibilidad y cotizacion del siguiente grupo:'
+      : `Solicitamos disponibilidad y cotizacion de los siguientes ${items.length} grupos:`,
+    '',
+    `HTL en ${cityName(first.stay.city, 'es')}${stars.length === 1 ? ` ${stars[0]}*` : ''}`,
+    '',
+    ...lines,
+    '',
+    'Cada grupo debe alojarse completo en el mismo hotel (no podemos dividir un grupo entre dos hoteles).',
+    items.length > 1
+      ? 'Les rogamos que nos indiquen, para cada grupo (por su número), si pueden confirmarlo y en qué condiciones.'
+      : 'Les rogamos que nos indiquen si pueden confirmarlo y en qué condiciones.',
+    'Para cualquier comunicación, les rogamos que indiquen como referencia el nombre del grupo.',
+    '',
+    'Quedamos a la espera de su respuesta.',
+    '',
+    'Atentamente,',
+    '',
+    '',
+    '',
+  ].join('\n')
+  return { subject, body }
+}
+
+/** Tells a hotel it can let go of groups we asked about and placed elsewhere. */
+export function buildReleaseEmail(hotel: Hotel, items: { r: Reservation; stay: Stay }[]) {
+  const first = items[0]
+  const subject = `${hotelEmailSubject(first.stay.city, first.stay.checkIn, hotel.nameEs, items.map((i) => i.r.groupName))} / ANULACION SOLICITUD`
+  const body = [
+    'Buenos dias,',
+    '',
+    'Muchas gracias por su respuesta. Les informamos de que ya no necesitamos disponibilidad para los siguientes grupos, por lo que pueden liberar cualquier bloqueo provisional:',
+    '',
+    ...items.map(({ r, stay }) => `- ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}`),
+    '',
+    'Esperamos poder trabajar con ustedes en próximas ocasiones.',
+    '',
+    'Atentamente,',
+    '',
+    '',
+    '',
+  ].join('\n')
+  return { subject, body }
+}
+
+/** € per room per night below which a rate is flagged as a likely typo (e.g. the room count). */
+export const MIN_PLAUSIBLE_RATE = 25
+const RATE_TYPES: RoomType[] = ['single', 'twin', 'triple']
+
+/**
+ * The booking with a hotel on one stay. Prices someone actually negotiated are kept; the previous hotel's own
+ * prices and prices that look like room counts are replaced by the new hotel's prices (or cleared).
+ */
+export function assignHotelPatch(
+  r: Reservation,
+  stayId: string,
+  hotelId: string | undefined,
+  hotelById: (id?: string) => Hotel | undefined,
+): Pick<Reservation, 'stays' | 'hotelId' | 'negotiation'> {
+  const stays = getStays(r)
+  const next = stays.map((s) => (s.id === stayId ? { ...s, hotelId } : s))
+  const current = r.negotiation?.[stayId] ?? { steps: [] }
+  const prevRates = hotelById(stays.find((s) => s.id === stayId)?.hotelId)?.rates ?? {}
+  const typed = RATE_TYPES.map((key) => current.rates?.[key] ?? current.rate).filter((v): v is number => v != null)
+  const negotiated =
+    typed.some((v) => v >= MIN_PLAUSIBLE_RATE) &&
+    RATE_TYPES.some((key) => {
+      const v = current.rates?.[key] ?? current.rate
+      return v != null && v !== prevRates[key]
+    })
+  const hotelRates = hotelById(hotelId)?.rates
+  const freshRates = hotelRates && Object.keys(hotelRates).length ? { ...hotelRates } : undefined
+  const negotiation =
+    negotiated || (typed.length === 0 && !freshRates)
+      ? r.negotiation
+      : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
+  return { stays: next, hotelId: next[0].hotelId, negotiation }
+}
+
+/**
+ * The hotel said yes to this group: the stay gets the hotel, the request and the answer are ticked (by the
+ * person recording it) and the request email counts as sent, so the workspace carries on from there.
+ */
+export function acceptPatch(
+  r: Reservation,
+  stayId: string,
+  hotel: Hotel,
+  hotelById: (id?: string) => Hotel | undefined,
+  by: StaffRef,
+  at = new Date().toISOString(),
+): Partial<Reservation> {
+  const base = assignHotelPatch(r, stayId, hotel.id, hotelById)
+  const withHotel = { ...r, ...base } as Reservation
+  const group = groupStaysByHotel(getStays(withHotel), (id) => (id === hotel.id ? hotel : hotelById(id))).find(
+    (g) => g.hotel?.id === hotel.id && g.stays.some((s) => s.id === stayId),
+  )
+  const current: StayNegotiation = base.negotiation?.[stayId] ?? { steps: [] }
+  const record = { at, byId: by.id, byName: by.name }
+  const add: NegotiationStep[] = ['quoteRequested', 'quoteReceived']
+  const steps = [...new Set([...current.steps, ...add])]
+  const checks = { ...current.checks }
+  for (const step of add) if (!checks[step]) checks[step] = record
+  const negotiation = {
+    ...base.negotiation,
+    [stayId]: {
+      ...current,
+      steps,
+      checks,
+      emailSentAt: current.emailSentAt ?? at,
+      emailSignature: group ? requestSignature(withHotel, group) : current.emailSignature,
+    },
+  }
+  return { ...base, negotiation, ...(r.status === 'pending' ? { status: 'in_progress' as const } : {}) }
+}
+
+/** Inquiries still waiting for the hotel's answer. */
+export const isWaiting = (i: Pick<Inquiry, 'status'>) => i.status === 'asked'

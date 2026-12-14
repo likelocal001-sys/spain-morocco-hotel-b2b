@@ -1054,3 +1054,49 @@ test.describe('city owners', () => {
     await expect(page.getByText(/마드리드.*담당을 바꿨습니다/)).toBeVisible()
   })
 })
+
+test.describe('hotel inquiries', () => {
+  test('one email asks a hotel about several groups; a yes places the group, the other hotel must be told', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    for (const id of ['E2E-1', 'E2E-2']) {
+      await mock('/__edit', {
+        id,
+        patch: {
+          status: 'pending',
+          assignee: me,
+          stays: [{ id: `${id}-s1`, city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+          negotiation: {},
+        },
+      })
+    }
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+
+    // Ask both hotels about both groups.
+    for (const name of [/Hotel Prueba/, /Hotel Segundo/]) {
+      await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+      await page.getByRole('option', { name }).click()
+      await page.getByRole('button', { name: '메일 만들기 (2팀)' }).click()
+      const dialog = page.getByRole('dialog')
+      const body = dialog.getByRole('textbox', { name: 'Mensaje' })
+      await expect(body).toHaveValue(/1\. Claim Group/)
+      await expect(body).toHaveValue(/2\. Proof Group/)
+      await expect(body).toHaveValue(/no podemos dividir un grupo/)
+      await dialog.getByRole('button', { name: '발송 완료 기록' }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+    await expect(page.getByRole('heading', { name: '답변 대기 4' })).toBeVisible()
+
+    // Hotel Prueba takes Claim Group: Hotel Segundo must be told to let it go.
+    const prueba = page.locator('div.rounded-md.border').filter({ has: page.getByText('Hotel Prueba', { exact: true }) }).last()
+    await prueba.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '가능' }).click()
+    await expect(page.getByText('Claim Group → Hotel Prueba 배정했습니다.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /취소 알림 필요 1/ })).toBeVisible()
+    await page.getByRole('button', { name: '취소 알림 메일' }).click()
+    await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })).toHaveValue(/- Claim Group/)
+    await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()
+    await expect(page.getByRole('heading', { name: /취소 알림 필요/ })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '답변 대기 2' })).toBeVisible()
+  })
+})

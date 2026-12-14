@@ -90,6 +90,7 @@ function initialState() {
     commission_settlements: [],
     special_dates: [],
     city_owners: [],
+    hotel_inquiries: [],
     // A fresh run, so the app does not look for holidays on the internet during tests.
     special_date_runs: [{ id: 1, ran_at: new Date().toISOString(), holidays: 0, candidates: 0, note: null }],
     notifications: [
@@ -159,10 +160,11 @@ function filtersOf(url) {
   for (const [key, value] of url.searchParams) {
     if (['select', 'order', 'limit', 'offset'].includes(key)) continue
     if (value.startsWith('eq.')) out.push([key, value.slice(3)])
+    if (value.startsWith('in.(')) out.push([key, value.slice(4, -1).split(',').map((v) => v.replace(/^"|"$/g, ''))])
   }
   return out
 }
-const matches = (row, filters) => filters.every(([k, v]) => String(row[k]) === v)
+const matches = (row, filters) => filters.every(([k, v]) => (Array.isArray(v) ? v.includes(String(row[k])) : String(row[k]) === v))
 
 function rowWithData(row) {
   return { ...row, data: { ...row.data, status: row.status } }
@@ -378,7 +380,17 @@ async function handle(req, res) {
             agency_id: user.role === 'client' ? user.agency_id : item.agency_id,
             created_at: new Date().toISOString(),
           }))
-        : items.map((item) => ({ version: 0, ...(item.id === undefined && { id: Date.now() + Math.random() }), ...item }))
+        : table === 'hotel_inquiries'
+          ? items.map((item, i) => ({
+              ...item,
+              // Stamped by the server, like the database trigger.
+              id: Date.now() + i,
+              status: 'asked',
+              asked_at: new Date().toISOString(),
+              asked_by_name: user.full_name,
+              answered_at: null,
+            }))
+          : items.map((item) => ({ version: 0, ...(item.id === undefined && { id: Date.now() + Math.random() }), ...item }))
     state[table].push(...added)
     return send(res, 201, added)
   }

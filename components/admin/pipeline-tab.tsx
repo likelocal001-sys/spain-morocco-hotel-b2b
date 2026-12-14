@@ -286,7 +286,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
       {rows.length === 0 ? (
         <p className="px-4 py-12 text-center text-sm text-muted-foreground">{t.noResults}</p>
       ) : (
-        <Table className="min-w-[1180px]">
+        <Table className="min-w-[1040px] [&_th]:whitespace-normal [&_th]:align-bottom [&_th]:leading-tight">
           <TableHeader>
             <TableRow className="bg-muted/50 hover:bg-muted/50">
               <TableHead className="pl-4">{t.colId}</TableHead>
@@ -316,7 +316,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                 >
                   <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
                   <TableCell className="text-xs">{agencyName(r.agencyId)}</TableCell>
-                  <TableCell className="min-w-[236px] max-w-[280px] whitespace-normal">
+                  <TableCell className="min-w-[220px] max-w-[260px] whitespace-normal">
                     <button
                       type="button"
                       onClick={() => setWorkspaceId(r.id)}
@@ -412,12 +412,16 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     {formatEUR(r.finalAmount, lang)}
                   </TableCell>
                   <TableCell className="pr-4">
-                    <div className="flex items-center justify-end gap-1">
+                    {/* Stacked (main action above the icons) so the column stays narrow in both languages. */}
+                    <div className="flex items-start justify-end gap-1">
                       {/* Only the assignee can act on a booking; others see the buttons but cannot use them. */}
                       <div
                         inert={!canHandle(r, profile)}
                         title={canHandle(r, profile) ? undefined : r.assignee ? t.assigneeOnly : t.assigneeFirst}
-                        className={cn('flex items-center gap-1', !canHandle(r, profile) && r.status !== 'cancelled' && 'opacity-40')}
+                        className={cn(
+                          'flex max-w-[10rem] flex-wrap items-center justify-end gap-1 text-right leading-tight whitespace-normal',
+                          !canHandle(r, profile) && r.status !== 'cancelled' && 'opacity-40',
+                        )}
                       >
                       {r.status === 'pending' && (
                         <Button
@@ -482,7 +486,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                           </Button>
                         ) : (
                           <span
-                            className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground tabular-nums"
+                            className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums"
                             title={blockProgress(r).all ? t.evidenceBlocksHint : t.allBlocksHint}
                           >
                             {t.blocksStatus} {blockProgress(r).secured}/{blockProgress(r).total}

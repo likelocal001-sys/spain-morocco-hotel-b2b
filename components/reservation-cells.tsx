@@ -155,7 +155,7 @@ export function HotelCell({
         const isBooked = showBooked && booked(stay.id, hotel)
         return (
           <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
-            <div className="flex min-w-0 items-baseline gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               <span className="shrink-0 text-xs font-medium">{cityLabel(stay.city, lang)}</span>
               <span className="font-mono text-[10px] text-muted-foreground">
                 {nightsBetween(stay.checkIn, stay.checkOut)}

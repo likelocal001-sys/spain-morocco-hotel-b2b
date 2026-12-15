@@ -27,7 +27,7 @@ import { canonicalCity, resolveCity, suggestCities } from '@/lib/city-match'
 import { useCitiesInUse } from '@/components/city-input'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { AttachedFile, RequestTag, RoomCounts } from '@/lib/types'
+import type { AttachedFile, OrderFlight, RequestTag, RoomCounts, ScheduleDay } from '@/lib/types'
 import { uploadAttachment } from '@/lib/attachments'
 import type { StayDraft } from '@/components/client/stay-editor'
 
@@ -42,6 +42,9 @@ interface ImportItem {
   evidence: Evidence[]
   stars: number
   warnings: OrderWarning[]
+  /** SCHEDULE table and flights of the sheet, saved with the booking for operations. */
+  schedule: ScheduleDay[]
+  flights: OrderFlight[]
   duplicate: boolean
   /** Set after ordering. */
   result?: { id: string } | { failed: true }
@@ -452,6 +455,8 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
             excelNights: o.nights,
             area: o.area,
             evidence: o.evidence,
+            schedule: o.schedule,
+            flights: o.flights,
             stars: o.stays[0]?.stars ?? 4,
             // A city typed another way than one already in use is no longer unknown.
             warnings: o.warnings.filter((w) => w.code !== 'unknownCity' || !resolveCity(w.value, citiesInUse)),
@@ -482,7 +487,13 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     for (const item of included) {
       const built = buildBookingInput(item.form, t, citiesInUse)
       if ('error' in built) continue
-      const created = await addReservation(attached ? { ...built.input, orderFile: attached, orderSheet: item.sheet } : built.input)
+      const fromSheet = {
+        ...(item.schedule.length ? { schedule: item.schedule } : {}),
+        ...(item.flights.length ? { flights: item.flights } : {}),
+      }
+      const created = await addReservation(
+        attached ? { ...built.input, ...fromSheet, orderFile: attached, orderSheet: item.sheet } : { ...built.input, ...fromSheet },
+      )
       if (created) ok++
       patch(item.key, { result: created ? { id: created.id } : { failed: true } })
     }

@@ -14,6 +14,17 @@ async function seed() {
       status: 'pending',
       assignee: { id: other.id, name: 'bouguidou said' },
       requests: `Barcelona: ${LONG}`,
+      flights: [
+        { date: '2027-01-13', route: 'ICN / BCN', flight: 'TW 407', time: '11:05 / 19:00' },
+        { date: '2027-01-20', route: 'BCN / ICN', flight: 'TW 408', time: '21:00 / 16:25+1' },
+      ],
+      schedule: cities.map((city, i) => ({
+        day: i + 1,
+        date: `2027-01-${String(13 + i).padStart(2, '0')}`,
+        route: `${city.toUpperCase()} - SITGES CS - MONTSERRAT CS(성가족성당, 구엘공원, 알함브라 궁전) & OUT - BCN/ICN ${LONG}`,
+        time: i === 0 ? '11:05 / 19:00' : undefined,
+        marks: ['성가족성당, 구엘공원, 알함브라 궁전'],
+      })),
       stays: cities.map((city, i) => ({
         id: `E2E-1-s${i}`,
         city,
@@ -57,6 +68,11 @@ for (const lang of ['ko', 'es']) {
       await page.waitForTimeout(500)
       expect(await page.evaluate(cutOff), await tabs.nth(i).innerText()).toEqual([])
     }
+    // The order schedule opened under a booking.
+    await tabs.first().click()
+    await page.getByRole('button', { name: /수배서 일정|Itinerario/ }).first().click()
+    await expect(page.getByRole('region').filter({ hasText: 'DAY 7' }).or(page.getByRole('region').filter({ hasText: 'DÍA 7' }))).toBeVisible()
+    expect(await page.evaluate(cutOff), 'schedule').toEqual([])
   })
 
   test(`agency screen fits a 1280px window (${lang})`, async ({ page, context }) => {

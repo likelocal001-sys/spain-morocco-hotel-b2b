@@ -1,4 +1,4 @@
-import type { SpecialCondition } from './types'
+import type { OrderFlight, ScheduleDay, SpecialCondition } from './types'
 import { CITY_INFO } from './i18n'
 
 /**
@@ -9,6 +9,8 @@ import { CITY_INFO } from './i18n'
 export type GridValue = string | number | Date | null
 /** Rows × columns, merged cells already filled with the master cell's value. */
 export type Grid = GridValue[][]
+/** Red text runs inside cells, keyed "row:col" (0-based grid indexes). */
+export type GridMarks = Record<string, string[]>
 
 export interface ParsedStay {
   city: string
@@ -34,6 +36,10 @@ export interface ParsedOrder {
   evidence: Evidence[]
   /** Problems the agency should look at before ordering. */
   warnings: OrderWarning[]
+  /** SCHEDULE table, day by day (empty when the sheet has none). */
+  schedule: ScheduleDay[]
+  /** 항공 스케줄 lines. */
+  flights: OrderFlight[]
 }
 
 export interface ExcelNight {
@@ -342,7 +348,75 @@ export function readHotelText(raw: string): {
   return { stars: valid, starsSnippet, conditions, snippets }
 }
 
-export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = []): ParsedOrder {
+const TIME = /\d{1,2}:\d{2}/
+
+/** SCHEDULE rows: "DAY n" | date | route | … | flight times. Merged cells repeat, so each text is taken once. */
+export function readSchedule(grid: Grid, year: number, marks: GridMarks = {}): ScheduleDay[] {
+  const days: ScheduleDay[] = []
+  for (let r = 0; r < grid.length; r++) {
+    const row = grid[r]
+    const c = row.findIndex((v) => /^DAY\s*\d+$/i.test(text(v)))
+    if (c < 0) continue
+    const day = Number(text(row[c]).replace(/\D/g, ''))
+    let date: string | undefined
+    let route = ''
+    let routeCol = -1
+    let time: string | undefined
+    for (let k = c + 1; k < row.length; k++) {
+      const v = row[k]
+      const t = text(v)
+      if (!t) continue
+      if (!route && !date) {
+        const d = readDate(v, year)
+        if (d) {
+          date = d
+          continue
+        }
+      }
+      if (t === text(row[k - 1])) continue
+      if (!route && !(v instanceof Date) && !(TIME.test(t) && t.length < 20)) {
+        route = t.replace(/\s+/g, ' ')
+        routeCol = k
+      } else if (TIME.test(t) && t !== route) {
+        time = t
+        if (route) break
+      }
+    }
+    if (!route && !date) continue
+    const red = routeCol >= 0 ? (marks[`${r}:${routeCol}`] ?? []).map((m) => m.trim()).filter(Boolean) : []
+    days.push({ day, ...(date ? { date } : {}), route, ...(time ? { time } : {}), ...(red.length ? { marks: red } : {}) })
+  }
+  return days
+}
+
+/** 항공 스케줄 rows: label | date | "ICN / BCN" | "TW 407" | "11:05 / 19:00". */
+export function readFlights(grid: Grid, year: number): OrderFlight[] {
+  const flights: OrderFlight[] = []
+  for (const row of grid) {
+    const c = row.findIndex((v) => /^(항공\s*스케[줄쥴]|항공|FLIGHTS?|AIR)$/i.test(text(v)))
+    if (c < 0) continue
+    let date: string | undefined
+    let route = ''
+    let flight: string | undefined
+    let time: string | undefined
+    let last = ''
+    for (let k = c + 1; k < row.length; k++) {
+      const v = row[k]
+      const t = text(v)
+      if (!t || t === last) continue
+      last = t
+      const d = !date && !route ? readDate(v, year) : undefined
+      if (d) date = d
+      else if (!route && /[A-Z]{3}\s*\/\s*[A-Z]{3}/i.test(t)) route = t.replace(/\s+/g, ' ')
+      else if (!flight && /^[A-Z0-9]{2}\s*\d{2,4}$/i.test(t)) flight = t
+      else if (!time && TIME.test(t)) time = t
+    }
+    if (route) flights.push({ ...(date ? { date } : {}), route, ...(flight ? { flight } : {}), ...(time ? { time } : {}) })
+  }
+  return flights
+}
+
+export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [], marks: GridMarks = {}): ParsedOrder {
   const warnings: OrderWarning[] = []
 
   // Group name: "<FROM prefix>-<REF>", e.g. FROM "TON / …" + REF "100113" → "TON-100113".
@@ -503,13 +577,16 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [])
   const evidence: Evidence[] = conditions.map((c) => evidenceFor(c.id, snippets[c.id]))
   if (starsSnippet) evidence.push(evidenceFor('stars', starsSnippet))
 
-  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence }
+  const schedule = readSchedule(grid, year, marks)
+  const flights = readFlights(grid, year)
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights }
 }
 
 /** Grid for one exceljs worksheet. Merged cells repeat the master value. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
+export function worksheetGrid(ws: any): { grid: Grid; merges: string[]; marks: GridMarks } {
   const grid: Grid = []
+  const marks: GridMarks = {}
   for (let r = 1; r <= ws.rowCount; r++) {
     const row: GridValue[] = []
     for (let c = 1; c <= ws.columnCount; c++) {
@@ -518,7 +595,12 @@ export function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
       let v = master.value
       if (v && typeof v === 'object' && !(v instanceof Date)) {
         if ('result' in v) v = v.result
-        else if ('richText' in v) v = v.richText.map((p: { text: string }) => p.text).join('')
+        else if ('richText' in v) {
+          const runs = v.richText as { text: string; font?: { color?: { argb?: string } } }[]
+          const red = runs.filter((p) => isRed(p.font?.color?.argb)).map((p) => p.text)
+          if (red.length) marks[`${r - 1}:${c - 1}`] = red
+          v = runs.map((p) => p.text).join('')
+        }
         else if ('text' in v) v = v.text
         else v = null
       }
@@ -527,7 +609,14 @@ export function worksheetGrid(ws: any): { grid: Grid; merges: string[] } {
     grid.push(row)
   }
   const merges: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : []
-  return { grid, merges }
+  return { grid, merges, marks }
+}
+
+/** ARGB colour that reads as red (e.g. FFFF0000, FFC00000). */
+function isRed(argb?: string) {
+  if (!argb || !/^[0-9A-F]{8}$/i.test(argb)) return false
+  const [r, g, b] = [2, 4, 6].map((i) => parseInt(argb.slice(i, i + 2), 16))
+  return r >= 170 && g <= 90 && b <= 90
 }
 
 export interface ParsedWorkbook {
@@ -548,8 +637,8 @@ export async function parseOrderWorkbook(file: File): Promise<ParsedWorkbook> {
   for (const ws of sheets) {
     if (ws.state && ws.state !== 'visible') continue
     try {
-      const { grid, merges } = worksheetGrid(ws)
-      orders.push(parseOrderGrid(grid, ws.name, merges))
+      const { grid, merges, marks } = worksheetGrid(ws)
+      orders.push(parseOrderGrid(grid, ws.name, merges, marks))
     } catch (e) {
       if (e instanceof OrderParseError) failed.push({ sheet: ws.name, code: e.code })
       else throw e

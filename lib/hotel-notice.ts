@@ -1,6 +1,6 @@
 import { HOTEL_CLIENT } from './hotel-emails'
 import { CITY_INFO, isKnownCity } from './i18n'
-import type { Hotel } from './types'
+import type { Hotel, Reservation } from './types'
 
 /** The company that signed the authorisation letter and is invoiced by the hotels. */
 export const CLIENT_LEGAL_NAME = 'TON EURASIA S.L.'
@@ -87,4 +87,36 @@ export function noticeGroups(hotels: Hotel[]): NoticeGroup[] {
       }
     })
     .sort((a, b) => a.cities[0].localeCompare(b.cities[0]) || a.hotels[0].nameEs.localeCompare(b.hotels[0].nameEs))
+}
+
+/**
+ * Departure months ("2027-01") of the groups each hotel hosts: the stay's confirmed hotel, or a hotel
+ * that was asked about the stay. A group counts in the month it departs with every hotel of its trip,
+ * also the nights that run into the next month. Cancelled bookings do not count. Lets the team notify
+ * the hotels of a month's departures first.
+ */
+export function hotelMonths(reservations: Reservation[], inquiries: { hotelId: string; stayId: string }[]) {
+  const stayMonth = new Map<string, string>()
+  const months = new Map<string, Set<string>>()
+  const add = (hotelId: string, month: string) => {
+    const set = months.get(hotelId) ?? new Set<string>()
+    set.add(month)
+    months.set(hotelId, set)
+  }
+  for (const r of reservations) {
+    if (r.status === 'cancelled') continue
+    const stays = r.stays ?? []
+    const departure = [r.checkIn, ...stays.map((s) => s.checkIn)].filter(Boolean).sort()[0]
+    if (!departure) continue
+    const month = departure.slice(0, 7)
+    for (const stay of stays) {
+      stayMonth.set(stay.id, month)
+      if (stay.hotelId) add(stay.hotelId, month)
+    }
+  }
+  for (const q of inquiries) {
+    const month = stayMonth.get(q.stayId)
+    if (month) add(q.hotelId, month)
+  }
+  return months
 }

@@ -31,6 +31,15 @@ test('hotel notice: one prefilled Outlook email per hotel, marked sent for the w
   expect(body).not.toMatch(/Marruecos|Maroc|Tanger/)
   await popup.close()
 
+  // Month filter: only the hotel of the March group.
+  await dialog.getByRole('combobox', { name: '예약이 있는 달' }).click()
+  await page.getByRole('option', { name: '2027년 3월 · 1' }).click()
+  await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 0 / 1')
+  await expect(dialog.getByRole('button', { name: '보냄 표시' })).toHaveCount(1)
+  await dialog.getByRole('combobox', { name: '예약이 있는 달' }).click()
+  await page.getByRole('option', { name: '전체 월' }).click()
+  await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 0 / 2')
+
   await dialog.getByRole('button', { name: '보냄 표시' }).first().click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 1 / 2')
   await dialog.getByRole('button', { name: '보냄 표시' }).click()

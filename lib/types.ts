@@ -282,6 +282,8 @@ export interface Reservation {
   flights?: OrderFlight[]
   /** Operations' choice of how the group reaches each stay (stay id → mode), over the automatic guess. */
   legModes?: Record<string, TransportMode>
+  /** Mode of each move read from the agency's product page (stay id → mode), used when the order says nothing. */
+  urlLegModes?: Record<string, TransportMode>
   /**
    * 출확: the agency's status sheet marks the departure as confirmed. The head count is final, so the
    * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 30 days out.

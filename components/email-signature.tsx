@@ -15,12 +15,16 @@ export const COMPANY_LINE =
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** The Outlook signature of one team member (HTML with inline styles, as email clients need). */
-export function signatureHtml({ name, phone, email, origin }: { name: string; phone: string; email: string; origin: string }) {
+/**
+ * The Outlook signature of one team member (HTML with inline styles, as email clients need).
+ * Text only: a remote logo image next to a short text is a classic spam signal (SpamAssassin
+ * HTML_IMAGE_ONLY), and first emails to hotels must reach the inbox.
+ */
+export function signatureHtml({ name, phone, email }: { name: string; phone: string; email: string }) {
   const contact = [phone.trim() && `Tel. ${esc(phone.trim())}`, email && esc(email)].filter(Boolean).join(' · ')
   return [
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.45;color:#1d1b18">',
-    `<img src="${origin}/brand/likelocal-email.png" alt="Like Local" width="110" height="29" style="display:block;margin:0 0 6px;border:0">`,
+    '<div style="font-family:Georgia,\'Times New Roman\',serif;font-size:17px;font-weight:bold;margin:0 0 4px">Like Local</div>',
     `<b>${esc(name)}</b><br>`,
     `Like Local · Reservas de grupos para ${HOTEL_CLIENT}<br>`,
     contact ? `<span style="color:#5f5a52">${contact}</span>` : '',
@@ -43,10 +47,8 @@ export function EmailSignatureButton() {
   const [name, setName] = useState(profile.fullName ?? '')
   const [phone, setPhone] = useState('')
   const [copied, setCopied] = useState(false)
-  const [origin, setOrigin] = useState('')
 
   useEffect(() => {
-    setOrigin(window.location.origin)
     try {
       setPhone(localStorage.getItem(phoneKey(profile.id)) ?? '')
     } catch {
@@ -62,7 +64,7 @@ export function EmailSignatureButton() {
       // ignore
     }
   }
-  const data = { name: name.trim() || profile.email, phone, email: profile.email, origin }
+  const data = { name: name.trim() || profile.email, phone, email: profile.email }
   const html = signatureHtml(data)
 
   async function copy() {

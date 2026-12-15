@@ -11,12 +11,12 @@ import type { City, Reservation, TransportMode } from './types'
  *  2. the order's SCHEDULE (수배서) for that day: an airport pair ("BCN/GRX"), or a train / ferry / flight
  *     word; a day with a route and none of those is a coach day;
  *  3. the agency's product page (상품 URL), read into `urlLegModes`;
- *  4. nothing: the move is shown as not checked yet.
+ *  4. nothing says train, ferry or flight: coach (the usual tour day).
  */
 
 export const TRANSPORT_MODES: TransportMode[] = ['bus', 'plane', 'train', 'ferry']
 
-export type LegSource = 'manual' | 'order' | 'url'
+export type LegSource = 'manual' | 'order' | 'url' | 'default'
 
 /** Mode named in the order's schedule text for a move between `from` and `to`, if any. */
 export function modeFromScheduleText(route: string, from: City, to: City): TransportMode | undefined {
@@ -41,9 +41,8 @@ export interface Leg {
   to: City
   /** Day of the move (check-in of the stay reached). */
   date: string
-  /** Undefined while neither the order nor the product page says how the group moves. */
-  mode?: TransportMode
-  source?: LegSource
+  mode: TransportMode
+  source: LegSource
   /** True when operations chose the mode by hand. */
   manual: boolean
 }
@@ -66,14 +65,14 @@ export function stayLegs(r: Reservation): Record<string, Leg> {
     const manual = r.legModes?.[stay.id]
     const order = manual ? undefined : modeFromOrder(r, prev.city, stay.city, stay.checkIn)
     const url = manual || order ? undefined : r.urlLegModes?.[stay.id]
-    const mode = manual ?? order ?? url
+    const mode = manual ?? order ?? url ?? 'bus'
     legs[stay.id] = {
       stayId: stay.id,
       from: prev.city,
       to: stay.city,
       date: stay.checkIn,
       mode,
-      source: manual ? 'manual' : order ? 'order' : url ? 'url' : undefined,
+      source: manual ? 'manual' : order ? 'order' : url ? 'url' : 'default',
       manual: Boolean(manual),
     }
   }

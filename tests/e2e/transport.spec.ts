@@ -52,9 +52,10 @@ test('operations see the order schedule and the move into each city, and can cha
   // Arrival and departure flights around the cities.
   await expect(row.locator('[data-flight=arrival]')).toContainText('ICN → MAD · KE 913 · 03.10 19:00')
   await expect(row.locator('[data-flight=departure]')).toContainText('CMN → ICN · EK 752 · 03.15 21:00')
-  // Madrid (arrival flight) ✈, Barcelona 🚆, Granada ✈ (BCN/GRX), Tanger ⛴, Fes ⛴ (out of Tanger).
+  // Madrid 🚌 (airport to the first hotel; the flight is the line above), Barcelona 🚆, Granada ✈ (BCN/GRX),
+  // Tanger ⛴, Fes ⛴ (out of Tanger).
   const icon = (city: string) => row.getByRole('img', { name: new RegExp(`^${city} .*도착 ·`) })
-  await expect(icon('마드리드')).toHaveAttribute('data-mode', 'plane')
+  await expect(icon('마드리드')).toHaveAttribute('data-mode', 'bus')
   await expect(icon('바르셀로나')).toHaveAttribute('data-mode', 'train')
   await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
   await expect(icon('탕헤르')).toHaveAttribute('data-mode', 'ferry')

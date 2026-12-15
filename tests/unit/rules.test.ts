@@ -607,3 +607,24 @@ test('hotel notice: Spain and Portugal only, one email per address, sent once ev
     ],
   )
 })
+
+test('hotel notice months: every hotel of a group counts in its departure month, cancelled bookings ignored', async () => {
+  const { hotelMonths } = await import('@/lib/hotel-notice')
+  const r = (id: string, status: string, stays: { id: string; checkIn: string; hotelId?: string }[]) => ({ id, status, stays }) as never
+  const months = hotelMonths(
+    [
+      r('R1', 'in_progress', [
+        { id: 's1', checkIn: '2027-01-30', hotelId: 'A' },
+        { id: 's2', checkIn: '2027-01-31' },
+        { id: 's5', checkIn: '2027-02-02', hotelId: 'F' },
+      ]),
+      r('R2', 'cancelled', [{ id: 's3', checkIn: '2027-01-10', hotelId: 'C' }]),
+      r('R3', 'pending', [{ id: 's4', checkIn: '2027-03-02', hotelId: 'A' }]),
+    ],
+    [{ hotelId: 'B', stayId: 's2' }, { hotelId: 'D', stayId: 's3' }, { hotelId: 'E', stayId: 'gone' }],
+  )
+  assert.deepEqual(
+    Object.fromEntries([...months].map(([k, v]) => [k, [...v].sort()])),
+    { A: ['2027-01', '2027-03'], B: ['2027-01'], F: ['2027-01'] },
+  )
+})

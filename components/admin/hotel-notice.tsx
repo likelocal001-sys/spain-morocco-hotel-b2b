@@ -9,12 +9,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { formatDate } from '@/lib/format'
-import { NOTICE_ATTACHMENT, NOTICE_SUBJECT, buildNoticeEmail, noticeGroups, type NoticeGroup } from '@/lib/hotel-notice'
+import { formatDate, formatMonth } from '@/lib/format'
+import { NOTICE_ATTACHMENT, NOTICE_SUBJECT, buildNoticeEmail, hotelMonths, noticeGroups, type NoticeGroup } from '@/lib/hotel-notice'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { CITY_OWNERS_KEY, fetchCityOwners } from './city-owners'
+import { useInquiries } from './inquiries-tab'
 
 /** One-off notice to every hotel (Like Local now books for TON TOUR), one email per hotel, tracked so nobody sends twice. */
 export function HotelNoticeButton() {
@@ -37,11 +38,15 @@ export function HotelNoticeButton() {
 }
 
 function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose: () => void }) {
-  const { t, lang, profile, saveHotel } = useApp()
+  const { t, lang, profile, saveHotel, reservations } = useApp()
+  const { inquiries } = useInquiries()
   const { data: owners = {} } = useSWR(CITY_OWNERS_KEY, fetchCityOwners)
   const [onlyPending, setOnlyPending] = useState(true)
   const [onlyMine, setOnlyMine] = useState(false)
   const [city, setCity] = useState('all')
+  // Month of the groups: notify the hotels of the next departures first.
+  const [month, setMonth] = useState('all')
+  const months = useMemo(() => hotelMonths(reservations, inquiries), [reservations, inquiries])
   // Groups whose draft was opened in this session: they get the [sent] button highlighted.
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const body = useMemo(() => buildNoticeEmail(), [])
@@ -49,13 +54,19 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
 
   const cities = [...new Set(groups.flatMap((g) => g.cities))].sort()
   const cityItems = [{ value: 'all', label: t.allCities }, ...cities.map((c) => ({ value: c, label: cityLabel(c, lang) }))]
-  const rows = groups.filter(
+  const monthKeys = [...new Set([...months.values()].flatMap((s) => [...s]))].sort()
+  const monthItems = [
+    { value: 'all', label: t.monthAll },
+    ...monthKeys.map((m) => ({ value: m, label: `${formatMonth(m, lang)} · ${groups.filter((g) => months.get(g.key)?.has(m)).length}` })),
+  ]
+  const inMonth = month === 'all' ? groups : groups.filter((g) => months.get(g.key)?.has(month))
+  const rows = inMonth.filter(
     (g) =>
       (!onlyPending || !g.sent) &&
       (city === 'all' || g.cities.includes(city)) &&
       (!onlyMine || g.cities.some((c) => owners[c] === profile.id)),
   )
-  const sentCount = groups.filter((g) => g.sent).length
+  const sentCount = inMonth.filter((g) => g.sent).length
 
   const mark = (g: NoticeGroup, on: boolean) => {
     const notice = on ? { sentAt: new Date().toISOString(), sentBy: profile.fullName || profile.email } : undefined
@@ -81,6 +92,18 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
           <pre className="mt-1 font-sans text-xs whitespace-pre-wrap">{body.trimEnd()}</pre>
         </details>
         <div className="flex flex-wrap items-center gap-3">
+          <Select items={monthItems} value={month} onValueChange={(v) => v && setMonth(v as string)}>
+            <SelectTrigger className="w-44" aria-label={t.noticeMonth}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {monthItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select items={cityItems} value={city} onValueChange={(v) => v && setCity(v as string)}>
             <SelectTrigger className="w-44" aria-label={t.city}>
               <SelectValue />
@@ -104,7 +127,7 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
             </Label>
           )}
           <span className="ml-auto text-xs text-muted-foreground" data-testid="notice-progress">
-            {t.noticeProgress(sentCount, groups.length)}
+            {t.noticeProgress(sentCount, inMonth.length)}
           </span>
         </div>
         <ul className="-mx-1 min-h-0 flex-1 divide-y overflow-y-auto rounded-md border">

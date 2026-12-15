@@ -163,7 +163,8 @@ function dayModes(reservation: Reservation, day: ScheduleDay, legs: Record<strin
   const flights = reservation.flights ?? []
   const pair = /\b[A-Z]{3}\s*\/\s*[A-Z]{3}\b/.test(day.route.toUpperCase())
   const arrival = day.date ? flights[0]?.date === day.date : false
-  if (arrival || (!flights.length && day.day === 1 && pair)) return ['plane']
+  // Arrival day: the flight, then the bus from the airport to the first hotel.
+  if (arrival || (!flights.length && day.day === 1 && pair)) return ['plane', 'bus']
   const modes: TransportMode[] = []
   const leg = Object.values(legs).find((l) => l.date === day.date)
   if (leg) modes.push(leg.mode)

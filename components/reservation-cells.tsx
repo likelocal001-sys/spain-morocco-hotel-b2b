@@ -169,12 +169,12 @@ export function HotelCell({
               {legs[stay.id] ? (
                 <LegIcon reservation={reservation} leg={legs[stay.id]} editable={editTransport} />
               ) : (
-                index === 0 &&
-                arrival && (
+                // First night: the group is taken from the airport to the hotel by bus (the flight is on the line above).
+                index === 0 && (
                   <TransportIcon
-                    mode="plane"
+                    mode="bus"
                     className="self-center"
-                    title={t.transportInto.replace('{city}', cityLabel(stay.city, lang)).replace('{mode}', modeLabel('plane'))}
+                    title={t.transportInto.replace('{city}', cityLabel(stay.city, lang)).replace('{mode}', modeLabel('bus'))}
                   />
                 )
               )}

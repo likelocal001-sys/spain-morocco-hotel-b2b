@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { findTransferCandidates, stayRates, type TransferCandidate } from '@/lib/transfer'
 import type { Hotel, Reservation } from '@/lib/types'
 import { OutlookButton } from '@/components/outlook-button'
-import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, type HotelGroup } from './spanish-email-dialog'
+import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, useAgencyRef, type HotelGroup } from './spanish-email-dialog'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
 
@@ -76,7 +76,8 @@ function TransferCandidates({
   onMarkTransferred: (c: TransferCandidate) => void
   onOpenConfirmed: (r: Reservation) => void
 }) {
-  const { t, lang, profile, reservations, hotelById, agencyName } = useApp()
+  const { t, lang, reservations, hotelById, agencyName } = useApp()
+  const agencyRef = useAgencyRef()
   const [open, setOpen] = useState(true)
   const hotel = group.hotel!
   const candidates = findTransferCandidates(source, hotel, group.stays, reservations, hotelById)
@@ -89,7 +90,7 @@ function TransferCandidates({
     .join(' · ')
 
   const row = (c: TransferCandidate) => {
-    const email = buildTransferEmail(source, group, c.reservation, c.stay, c.unusedNights, profile?.fullName)
+    const email = buildTransferEmail(source, group, c.reservation, c.stay, c.unusedNights, agencyRef(c.reservation.agencyId).billing)
     const recipients = (hotel.contacts ?? []).map((x) => x.email).filter(Boolean)
     const done = transferredTo === c.reservation.id
     return (
@@ -216,7 +217,8 @@ export function CancelRequestDialog({
   /** Opens the confirmation editor of another (confirmed) booking to switch its hotel. */
   onOpenConfirmed: (r: Reservation) => void
 }) {
-  const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
+  const { t, lang, reservations, hotelById, updateReservation } = useApp()
+  const agencyRef = useAgencyRef()
   const r = reservations.find((x) => x.id === reservationId)
   const [rejecting, setRejecting] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
@@ -301,7 +303,7 @@ export function CancelRequestDialog({
           ) : (
             <ul className="flex flex-col gap-2">
               {groups.map((g) => {
-                const email = buildCancellationEmail(r, g, profile?.fullName)
+                const email = buildCancellationEmail(r, g, agencyRef(r.agencyId).billing)
                 const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
                             const done = Boolean(notified[g.key])
                 return (

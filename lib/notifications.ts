@@ -31,6 +31,7 @@ const TITLES: Record<string, TitleKey> = {
   proof_ok: 'nProofOk',
   proof_issue: 'nProofIssue',
   voucher_ready: 'nVoucherReady',
+  invoice_shared: 'nInvoiceShared',
   request_declined: 'nRequestDeclined',
   request_retry: 'nRequestRetry',
   request_ok: 'nRequestOk',

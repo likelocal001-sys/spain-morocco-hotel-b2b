@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import type { Lang } from '@/lib/types'
 import { BrandLogo } from '@/components/brand-logo'
 import { NotificationBell } from '@/components/notification-bell'
+import { EmailSignatureButton } from '@/components/email-signature'
 
 export const LANG_OPTIONS: { value: Lang; label: string }[] = [
   { value: 'es', label: 'Español' },
@@ -84,6 +85,7 @@ export function AppHeader() {
               </p>
               <p className="max-w-44 truncate text-[11px] text-muted-foreground">{profile.email}</p>
             </div>
+            {role !== 'client' && <EmailSignatureButton />}
             <button
               type="button"
               onClick={signOut}

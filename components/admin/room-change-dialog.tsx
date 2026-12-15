@@ -13,7 +13,7 @@ import type { CheckRecord, Reservation } from '@/lib/types'
 import { urgentChangeDays } from '@/lib/proposal'
 import { CheckItem } from './check-item'
 import { OutlookButton } from '@/components/outlook-button'
-import { buildRoomChangeEmail, groupStaysByHotel } from './spanish-email-dialog'
+import { buildRoomChangeEmail, groupStaysByHotel, useAgencyRef } from './spanish-email-dialog'
 import { UrgentChangeChip } from './urgent-alerts'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
@@ -35,7 +35,8 @@ export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Rese
 }
 
 export function RoomChangeDialog({ reservationId, onClose }: { reservationId: string; onClose: () => void }) {
-  const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
+  const { t, lang, reservations, hotelById, updateReservation } = useApp()
+  const agencyRef = useAgencyRef()
   const r = reservations.find((x) => x.id === reservationId)
   if (!r?.roomChange) return null
   const change = r.roomChange
@@ -121,7 +122,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           )}
           <ul className="flex flex-col gap-2">
             {groups.map((g) => {
-              const email = buildRoomChangeEmail(r, g, change.from, change.to, profile?.fullName)
+              const email = buildRoomChangeEmail(r, g, change.from, change.to, agencyRef(r.agencyId).billing)
               const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
               const done = Boolean(updated[g.key])
               const proven = done && Boolean(evidence[g.key]?.evidence)

@@ -1,5 +1,6 @@
 // Emails to hotels (Spanish), short: on behalf of TON TOUR, the booking by its group name only, the two fixed
-// lines on invoicing / no commission, and the Like Local signature.
+// lines on invoicing / no commission with the registered invoicing details, and a closing before the team
+// member's Outlook signature.
 import { cityName, REQUEST_TAG_LABELS } from './i18n'
 import { formatDate, nightsBetween, totalRooms } from './format'
 import { formatBusinessNo } from './agency-billing'
@@ -73,9 +74,17 @@ export const PAYMENT_LINES = [
   'Tarifas netas, sin comisión para Like Local.',
 ]
 
-/** Closing and signature of every hotel email: the team member's name, then Like Local for TON TOUR. */
-export function signatureLines(sender?: string | null) {
-  return ['Un cordial saludo,', ...(sender?.trim() ? [sender.trim()] : []), `Like Local · Reservas de grupos para ${HOTEL_CLIENT}`]
+/**
+ * Closing of every hotel email. Each team member's Outlook signature (name, phone, Like Local for TON TOUR,
+ * company line) follows it, so the body only says goodbye and leaves a few empty lines before it.
+ */
+export function signatureLines() {
+  return ['Un cordial saludo,', '', '', '']
+}
+
+/** The two fixed lines, then the invoicing details registered for the agency (as checked by operations). */
+export function paymentBlock(billing?: AgencyBilling) {
+  return [...PAYMENT_LINES, ...(billing ? ['', ...billingLines({ name: billing.legalName, billing })] : [])]
 }
 
 export function roomPartsOf(rooms: RoomCounts) {
@@ -112,7 +121,7 @@ export function hotelEmailSubject(city: string, checkIn: string, hotelName: stri
 }
 
 /** Spanish email asking a hotel for availability and a quote for the group (the operations team's own wording). */
-export function buildSpanishEmail(r: Reservation, group: HotelGroup, sender?: string | null) {
+export function buildSpanishEmail(r: Reservation, group: HotelGroup, billing?: AgencyBilling) {
   const { hotel, stays } = group
   const first = stays[0]
   const notes = [
@@ -136,9 +145,9 @@ export function buildSpanishEmail(r: Reservation, group: HotelGroup, sender?: st
     '',
     'Quedamos atentos a su respuesta.',
     '',
-    ...PAYMENT_LINES,
+    ...paymentBlock(billing),
     '',
-    ...signatureLines(sender),
+    ...signatureLines(),
   ].join('\n')
 
   return { subject, body }
@@ -220,7 +229,7 @@ export function legacyRequestEmail(r: Reservation, group: HotelGroup) {
 }
 
 /** Spanish email releasing the group's rooms at one hotel. */
-export function buildCancellationEmail(r: Reservation, group: HotelGroup, sender?: string | null) {
+export function buildCancellationEmail(r: Reservation, group: HotelGroup, billing?: AgencyBilling) {
   const { stays } = group
   const first = stays[0]
   const subject = `${hotelEmailSubject(first.city, first.checkIn, group.hotel?.nameEs, [r.groupName])} / CANCELACION`
@@ -235,9 +244,9 @@ export function buildCancellationEmail(r: Reservation, group: HotelGroup, sender
     '',
     'Les agradeceríamos que nos confirmaran la cancelación y nos indicaran si se aplica algún gasto.',
     '',
-    ...PAYMENT_LINES,
+    ...paymentBlock(billing),
     '',
-    ...signatureLines(sender),
+    ...signatureLines(),
   ].join('\n')
   return { subject, body }
 }
@@ -249,7 +258,7 @@ export function buildTransferEmail(
   target: Reservation,
   stay: Stay,
   unusedNights: string[],
-  sender?: string | null,
+  billing?: AgencyBilling,
 ) {
   const { stays } = group
   const roomParts = roomPartsOf(target.rooms)
@@ -279,15 +288,15 @@ export function buildTransferEmail(
     '',
     'Les agradeceríamos que nos confirmaran el cambio.',
     '',
-    ...PAYMENT_LINES,
+    ...paymentBlock(billing),
     '',
-    ...signatureLines(sender),
+    ...signatureLines(),
   ].join('\n')
   return { subject, body }
 }
 
 /** Spanish email asking a hotel to change the number of rooms held for a group. */
-export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, sender?: string | null) {
+export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, billing?: AgencyBilling) {
   const { stays } = group
   const label: Record<keyof RoomCounts, string> = { single: 'Individuales', twin: 'Dobles (twin)', triple: 'Triples' }
   const line = (k: keyof RoomCounts) => {
@@ -313,9 +322,9 @@ export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: Ro
     '',
     'Les agradeceríamos que nos confirmaran el cambio.',
     '',
-    ...PAYMENT_LINES,
+    ...paymentBlock(billing),
     '',
-    ...signatureLines(sender),
+    ...signatureLines(),
   ].join('\n')
   return { subject, body }
 }

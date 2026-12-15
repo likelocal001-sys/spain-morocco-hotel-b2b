@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Copy, FileCheck2, Mail, Send, Undo2, X } from 'lu
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
+import { useAgencyRef } from './spanish-email-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -585,11 +586,12 @@ function InquiryEmailDialog({
   onClose: () => void
   onSent: () => void
 }) {
-  const { t, profile } = useApp()
+  const { t } = useApp()
+  const agencyRef = useAgencyRef()
   const initial = buildInquiryEmail(
     hotel,
     items.map(({ r, stay }) => ({ r, stay })),
-    profile?.fullName,
+    items[0] && agencyRef(items[0].r.agencyId).billing,
   )
   const record = async () => {
     const batch = crypto.randomUUID()
@@ -626,11 +628,11 @@ function ReleaseEmailDialog({
   onClose: () => void
   onSent: () => void
 }) {
-  const { t, profile } = useApp()
+  const { t } = useApp()
   return (
     <EmailEditor
       hotel={hotel}
-      initial={buildReleaseEmail(hotel, items, profile?.fullName)}
+      initial={buildReleaseEmail(hotel, items)}
       title={t.inqReleaseTitle(hotel.nameEs)}
       description={t.inqReleaseDesc}
       sentLabel={t.inqMarkSent}

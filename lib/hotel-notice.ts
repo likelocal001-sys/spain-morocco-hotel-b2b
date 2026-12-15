@@ -90,12 +90,20 @@ export function noticeGroups(hotels: Hotel[]): NoticeGroup[] {
 }
 
 /**
- * Departure months ("2027-01") of the groups each hotel hosts: the stay's confirmed hotel, or a hotel
- * that was asked about the stay. A group counts in the month it departs with every hotel of its trip,
- * also the nights that run into the next month. Cancelled bookings do not count. Lets the team notify
- * the hotels of a month's departures first.
+ * Departure months ("2027-01") of the groups each hotel may host. A group counts in the month it
+ * departs, with every night of its trip (also nights that run into the next month). For each stay:
+ * its confirmed hotel and the hotels asked about it; while the stay has no confirmed hotel, also
+ * every hotel of its city with the stars the group asked for, because those are the hotels the team
+ * will ask. Cancelled bookings do
+ * not count. Lets the team notify the hotels of a month's departures first.
  */
-export function hotelMonths(reservations: Reservation[], inquiries: { hotelId: string; stayId: string }[]) {
+export function hotelMonths(
+  reservations: Reservation[],
+  inquiries: { hotelId: string; stayId: string }[],
+  hotels: Pick<Hotel, 'id' | 'city' | 'stars'>[] = [],
+) {
+  const byCity = new Map<string, Pick<Hotel, 'id' | 'stars'>[]>()
+  for (const h of hotels) byCity.set(h.city, [...(byCity.get(h.city) ?? []), h])
   const stayMonth = new Map<string, string>()
   const months = new Map<string, Set<string>>()
   const add = (hotelId: string, month: string) => {
@@ -112,6 +120,7 @@ export function hotelMonths(reservations: Reservation[], inquiries: { hotelId: s
     for (const stay of stays) {
       stayMonth.set(stay.id, month)
       if (stay.hotelId) add(stay.hotelId, month)
+      else for (const h of byCity.get(stay.city) ?? []) if (!stay.stars || h.stars === stay.stars) add(h.id, month)
     }
   }
   for (const q of inquiries) {

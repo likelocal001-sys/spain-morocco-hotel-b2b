@@ -1154,6 +1154,13 @@ test.describe('hotel inquiries', () => {
     await signIn(context, 'admin')
     await page.goto('/')
     await page.getByRole('tab', { name: '호텔 문의' }).click()
+    // Star filter: only the 5★ hotel is offered, then all again.
+    const starGroup = page.getByRole('group', { name: '호텔 등급' })
+    await starGroup.getByRole('button', { name: /^5★/ }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await expect(page.getByRole('option')).toHaveText([/Hotel Segundo · 5★/])
+    await page.keyboard.press('Escape')
+    await starGroup.getByRole('button', { name: /^전체 등급/ }).click()
     await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
     await page.getByRole('option', { name: /Hotel Prueba/ }).click()
     await expect(page.getByRole('button', { name: '메일 만들기 (2팀)' })).toBeVisible()

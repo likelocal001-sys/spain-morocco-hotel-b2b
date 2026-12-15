@@ -38,7 +38,7 @@ export function HotelNoticeButton() {
 }
 
 function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose: () => void }) {
-  const { t, lang, profile, saveHotel, reservations } = useApp()
+  const { t, lang, profile, saveHotel, reservations, hotels } = useApp()
   const { inquiries } = useInquiries()
   const { data: owners = {} } = useSWR(CITY_OWNERS_KEY, fetchCityOwners)
   const [onlyPending, setOnlyPending] = useState(true)
@@ -46,7 +46,7 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
   const [city, setCity] = useState('all')
   // Month of the groups: notify the hotels of the next departures first.
   const [month, setMonth] = useState('all')
-  const months = useMemo(() => hotelMonths(reservations, inquiries), [reservations, inquiries])
+  const months = useMemo(() => hotelMonths(reservations, inquiries, hotels), [reservations, inquiries, hotels])
   // Groups whose draft was opened in this session: they get the [sent] button highlighted.
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const body = useMemo(() => buildNoticeEmail(), [])

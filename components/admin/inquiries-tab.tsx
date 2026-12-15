@@ -72,6 +72,8 @@ export function InquiriesTab() {
   const [city, setCity] = useState<string | null>(null)
   const [month, setMonth] = useState<string | null>(null)
   const [hotelId, setHotelId] = useState('')
+  // Star rating of the hotels offered in the picker (kept when switching city).
+  const [stars, setStars] = useState<number | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [composing, setComposing] = useState<{ hotel: Hotel; items: OpenStay[] } | null>(null)
   const [releasing, setReleasing] = useState<{ hotel: Hotel; items: Located[] } | null>(null)
@@ -118,6 +120,10 @@ export function InquiriesTab() {
   const shown = currentMonth ? rows.filter(({ stay }) => stay.checkIn.startsWith(currentMonth)) : rows
   const cityHotels = hotels.filter((h) => current && h.city.toLowerCase() === current.toLowerCase()).sort(byHotelName)
   const hotel = cityHotels.find((h) => h.id === hotelId)
+  const starCounts = [...new Set(cityHotels.map((h) => h.stars))].sort((a, b) => b - a).map((s) => [s, cityHotels.filter((h) => h.stars === s).length] as const)
+  const currentStars = stars !== null && starCounts.some(([s]) => s === stars) ? stars : null
+  // The chosen hotel stays in the list even if it has other stars.
+  const pickerHotels = currentStars === null ? cityHotels : cityHotels.filter((h) => h.stars === currentStars || h.id === hotelId)
   // Only what is on screen goes into the email.
   const pickedShown = shown.filter(({ stay }) => picked.has(stay.id))
 
@@ -256,8 +262,22 @@ export function InquiriesTab() {
               <Label htmlFor="inq-hotel" className="text-xs">
                 {t.inqHotel} · {cityLabel(current, lang)}
               </Label>
-              <HotelPicker id="inq-hotel" hotels={cityHotels} value={hotelId} onChange={chooseHotel} />
+              <HotelPicker id="inq-hotel" hotels={pickerHotels} value={hotelId} onChange={chooseHotel} />
             </div>
+            {starCounts.length > 1 && (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.inqStars}>
+                <Button size="sm" variant={currentStars === null ? 'default' : 'outline'} aria-pressed={currentStars === null} onClick={() => setStars(null)}>
+                  {t.inqStarsAll}
+                  <span className="font-mono text-xs opacity-80">{cityHotels.length}</span>
+                </Button>
+                {starCounts.map(([s, n]) => (
+                  <Button key={s} size="sm" variant={currentStars === s ? 'default' : 'outline'} aria-pressed={currentStars === s} onClick={() => setStars(s)}>
+                    {s}★
+                    <span className="font-mono text-xs opacity-80">{n}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
             {hotel && (
               <Button disabled={pickedShown.length === 0} onClick={() => setComposing({ hotel, items: pickedShown })}>
                 <Mail aria-hidden="true" />

@@ -5,15 +5,16 @@
 import { cityName } from './i18n'
 import { getStays } from './format'
 import {
-  agencyLabel,
+  HOTEL_CLIENT,
+  PAYMENT_LINES,
   dayMonth,
   groupStaysByHotel,
   hotelEmailSubject,
   monthAbbr,
   paxLine,
   requestSignature,
+  signatureLines,
   stayPeticiones,
-  type AgencyRef,
 } from './hotel-emails'
 import type { CheckRecord, Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
 
@@ -78,7 +79,6 @@ export const belowStars = (hotel: Pick<Hotel, 'stars'>, stay: Pick<Stay, 'stars'
 export interface InquiryItem {
   r: Reservation
   stay: Stay
-  agency: AgencyRef
 }
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE']
@@ -103,7 +103,7 @@ export function byMonth<T extends { stay: Pick<Stay, 'checkIn'> }>(items: T[]) {
  * One email asking a hotel about several groups: by month of arrival (a heading per month), one numbered
  * line per group in date order, numbers running on across months so the hotel can answer "1, 3 y 5 sí".
  */
-export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
+export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], sender?: string | null) {
   const months = byMonth(items)
   const first = months[0].items[0]
   const stars = [...new Set(items.map((i) => i.stay.stars))]
@@ -118,21 +118,21 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
     ...(m > 0 ? [''] : []),
     `=== ${monthHeading(`${month}-01`)} (${monthItems.length} grupo${monthItems.length === 1 ? '' : 's'}) ===`,
     '',
-    ...monthItems.flatMap(({ r, stay, agency }) => {
+    ...monthItems.flatMap(({ r, stay }) => {
       n += 1
       const notes = [stayPeticiones(stay), r.requests?.trim()].filter(Boolean).join('; ')
       return [
         `${n}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
-        `    Agencia: ${agencyLabel(agency)}${notes ? `     Observaciones: ${notes}` : ''}`,
+        ...(notes ? [`    Observaciones: ${notes}`] : []),
       ]
     }),
   ])
   const body = [
-    'Buenos dias,',
+    'Estimados:',
     '',
     items.length === 1
-      ? 'Solicitamos disponibilidad y cotizacion del siguiente grupo:'
-      : `Solicitamos disponibilidad y cotizacion de los siguientes ${items.length} grupos${months.length > 1 ? `, ordenados por mes de llegada` : ''}:`,
+      ? `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para el siguiente grupo:`
+      : `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para los siguientes ${items.length} grupos${months.length > 1 ? `, ordenados por mes de llegada` : ''}:`,
     '',
     `HTL en ${cityName(first.stay.city, 'es')}${stars.length === 1 ? ` ${stars[0]}*` : ''}`,
     '',
@@ -141,24 +141,22 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[]) {
     items.length > 1
       ? 'Les rogamos que nos indiquen, para cada grupo (por su número), si pueden confirmarlo y en qué condiciones.'
       : 'Les rogamos que nos indiquen si pueden confirmarlo y en qué condiciones.',
-    'Para cualquier comunicación, les rogamos que indiquen como referencia el nombre del grupo.',
     '',
-    'Quedamos a la espera de su respuesta.',
+    'Quedamos atentos a su respuesta.',
     '',
-    'Atentamente,',
+    ...PAYMENT_LINES,
     '',
-    '',
-    '',
+    ...signatureLines(sender),
   ].join('\n')
   return { subject, body }
 }
 
 /** Tells a hotel it can let go of groups we asked about and placed elsewhere. */
-export function buildReleaseEmail(hotel: Hotel, items: { r: Reservation; stay: Stay }[]) {
+export function buildReleaseEmail(hotel: Hotel, items: { r: Reservation; stay: Stay }[], sender?: string | null) {
   const first = items[0]
   const subject = `${hotelEmailSubject(first.stay.city, first.stay.checkIn, hotel.nameEs, items.map((i) => i.r.groupName))} / ANULACION SOLICITUD`
   const body = [
-    'Buenos dias,',
+    'Estimados:',
     '',
     'Muchas gracias por su respuesta. Les informamos de que ya no necesitamos disponibilidad para los siguientes grupos, por lo que pueden liberar cualquier bloqueo provisional:',
     '',
@@ -166,10 +164,7 @@ export function buildReleaseEmail(hotel: Hotel, items: { r: Reservation; stay: S
     '',
     'Esperamos poder trabajar con ustedes en próximas ocasiones.',
     '',
-    'Atentamente,',
-    '',
-    '',
-    '',
+    ...signatureLines(sender),
   ].join('\n')
   return { subject, body }
 }

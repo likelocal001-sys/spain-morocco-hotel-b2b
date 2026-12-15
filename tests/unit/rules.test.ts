@@ -594,10 +594,13 @@ test('hotel notice: Spain and Portugal only, one email per address, sent once ev
     h('C', 'Madrid', ['c@c.es'], { sentAt: '2026-12-15T10:00:00Z', sentBy: 'Said' }),
     h('D', 'Tanger', ['d@d.ma']),
     h('E', 'Madrid', ['not an email']),
+    h('F', 'Fatima', ['grupos@lusanova.pt']),
+    h('G', 'Fatima', ['g@g.pt', 'grupos@lusanova.pt']),
   ])
   assert.deepEqual(
     groups.map((g) => [g.hotels.map((x: { id: string }) => x.id), g.emails, g.sent]),
     [
+      [['G'], ['g@g.pt'], false],
       [['A', 'B'], ['central@chain.pt', 'b@b.pt'], false],
       [['C'], ['c@c.es'], true],
     ],

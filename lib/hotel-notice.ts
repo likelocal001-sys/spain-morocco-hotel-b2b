@@ -35,8 +35,19 @@ export function buildNoticeEmail() {
 /** The letter covers Spain and Portugal; hotels in a known city elsewhere get no notice. */
 export const noticeApplies = (h: Hotel) => !isKnownCity(h.city) || ['ES', 'PT'].includes(CITY_INFO[h.city].country)
 
+/**
+ * Wholesalers (tour operators that resell many hotels) are not the hotel itself: the notice goes
+ * to the hotel's own address, and a shared wholesaler address would otherwise merge dozens of
+ * unrelated hotels into one email.
+ */
+export const WHOLESALER_DOMAINS = ['lusanova.pt']
+
 export const hotelEmails = (h: Hotel) => [
-  ...new Set((h.contacts ?? []).map((c) => c.email?.trim().toLowerCase() ?? '').filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))),
+  ...new Set(
+    (h.contacts ?? [])
+      .map((c) => c.email?.trim().toLowerCase() ?? '')
+      .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && !WHOLESALER_DOMAINS.includes(e.split('@')[1])),
+  ),
 ]
 
 export interface NoticeGroup {

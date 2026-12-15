@@ -92,3 +92,41 @@ test('the agency sees the same icons but cannot change them, and no schedule pan
   await expect(row.getByRole('button', { name: /도착 ·/ })).toHaveCount(0)
   await expect(row.getByRole('button', { name: /수배서 일정/ })).toHaveCount(0)
 })
+
+test('links the agency wrote open in a new window, also for a team member who is not handling the booking', async ({ page, context }) => {
+  await context.route('https://tour.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Tour page</h1>' }))
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      groupName: 'TON 0401 LINK',
+      // Someone else handles it: the workspace is locked for this user.
+      assignee: { id: '33333333-3333-4333-8333-333333333333', name: 'Said' },
+      productUrl: '- 스페인 9일 https://tour.example/package/1',
+      requests: '식당 안내: https://tour.example/dinner.',
+      stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, requestNote: '호텔 위치 https://tour.example/map 참고' }],
+    },
+  })
+  await signIn(context, 'admin')
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'TON 0401 LINK' }).first()
+  // In the list itself.
+  const note = row.getByRole('link', { name: 'https://tour.example/map', exact: true })
+  const [popup] = await Promise.all([context.waitForEvent('page'), note.click()])
+  await expect(popup).toHaveURL('https://tour.example/map')
+  await popup.close()
+  await expect(row.getByRole('link', { name: /프랑스어 번역으로 열기: https:\/\/tour.example\/map/ })).toHaveAttribute(
+    'href',
+    'https://translate.google.com/translate?sl=auto&tl=fr&hl=fr&u=https%3A%2F%2Ftour.example%2Fmap',
+  )
+
+  // In the booking's workspace, above the assignee lock.
+  await row.getByRole('button', { name: 'TON 0401 LINK' }).click()
+  const dialog = page.getByRole('dialog')
+  for (const url of ['https://tour.example/package/1', 'https://tour.example/dinner', 'https://tour.example/map']) {
+    const link = dialog.getByRole('link', { name: url, exact: true })
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.first().click()])
+    await expect(tab).toHaveURL(url)
+    await tab.close()
+  }
+})
+

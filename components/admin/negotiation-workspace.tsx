@@ -1,6 +1,6 @@
 'use client'
 
-import { ProductUrlText } from '@/components/product-url'
+import { LinkedText, ProductUrlText } from '@/components/product-url'
 import { useState } from 'react'
 import { BadgeCheck, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, Mail, Phone } from 'lucide-react'
 import { toast } from 'sonner'
@@ -108,6 +108,10 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   const openRequests = openRequestCount(r)
   const unsentRequests = unsentRequestCount(r)
   const openConds = openConditions(r, hotelById).length
+  // Per-city request notes with a web address, listed at the top where every team member can open them.
+  const linkNotes = stays
+    .filter((s) => /https?:\/\//i.test(s.requestNote ?? ''))
+    .map((s) => ({ key: s.id, label: cityLabel(s.city, lang), text: (s.requestNote ?? '').trim() }))
 
   function toggleStay(stayId: string) {
     setOpenIds((prev) => {
@@ -157,6 +161,35 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
           </DialogDescription>
           {canHandle(r, profile) && <AssigneeControl reservation={r} />}
         </DialogHeader>
+        {/* Read-only information, outside the assignee lock: its links open for everyone who sees the booking. */}
+        {r.productUrl?.trim() && (
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm">
+            <span className="text-xs font-semibold text-muted-foreground">{t.productUrl}</span>
+            <ProductUrlText value={r.productUrl} />
+          </p>
+        )}
+
+        {r.requests.trim() && (
+          <div className="flex flex-col gap-1 rounded-lg border border-warning/60 bg-warning/10 px-3 py-2.5">
+            <span className="text-xs font-semibold text-warning-foreground">{t.agencyFreeRequests}</span>
+            <p className="text-sm whitespace-pre-wrap">
+              <LinkedText value={r.requests} />
+            </p>
+          </div>
+        )}
+        {linkNotes.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-lg border px-3 py-2 text-sm">
+            <span className="text-xs font-semibold text-muted-foreground">{t.agencyLinks}</span>
+            <ul className="flex flex-col gap-0.5">
+              {linkNotes.map((n) => (
+                <li key={n.key} className="text-xs">
+                  <span className="mr-1.5 font-medium">{n.label}</span>
+                  <LinkedText value={n.text} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <HandleGuard reservation={r} allow={canWork(r, profile)}>
         <div inert={!canHandle(r, profile)} className="contents">
 
@@ -169,19 +202,6 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
 
         <SpecialConditionsPanel reservation={r} onSave={(patch) => save(patch, true)} />
 
-        {r.productUrl?.trim() && (
-          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm">
-            <span className="text-xs font-semibold text-muted-foreground">{t.productUrl}</span>
-            <ProductUrlText value={r.productUrl} />
-          </p>
-        )}
-
-        {r.requests.trim() && (
-          <div className="flex flex-col gap-1 rounded-lg border border-warning/60 bg-warning/10 px-3 py-2.5">
-            <span className="text-xs font-semibold text-warning-foreground">{t.agencyFreeRequests}</span>
-            <p className="text-sm whitespace-pre-wrap">{r.requests}</p>
-          </div>
-        )}
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-xs">
@@ -453,6 +473,12 @@ function StayCard({
         </span>
       </button>
 
+      {/* The agency's requests are read-only: outside the locked part so their links can be opened. */}
+      {open && (
+        <div className="px-4 pb-3">
+          <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
+        </div>
+      )}
       {open && (
       <div id={`${fieldId}-body`} inert={locked} className={cn('flex flex-col gap-3 px-4 pb-4', locked && 'opacity-60')}>
       {locked && (
@@ -461,7 +487,6 @@ function StayCard({
           {t.cityOwnerOnly(stay.owner?.name ?? reservation.assignee?.name ?? t.assigneeNone)}
         </p>
       )}
-      <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
       <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} disabled={!hotel} />
 
       <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">

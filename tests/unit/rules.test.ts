@@ -180,47 +180,42 @@ test('agency billing details: required fields, Latin letters, Korean business nu
   assert.equal(billingStatus({ billing: ok, billingPending: { ...ok, at: 'x', byId: 'u' } }), 'pending', 'an update waits for a check')
 })
 
-test('hotel emails: agency named, group name only, request in the team\'s wording, no Morocco in the signature', async () => {
+test('hotel emails: on behalf of TON TOUR, group name only, fixed payment lines, Like Local signature', async () => {
   const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
     '@/lib/hotel-emails'
   )
+  const { buildInquiryEmail, buildReleaseEmail } = await import('@/lib/inquiries')
   const r = booking({ id: 'SPM-2611-108', groupName: 'TON 1001 13 ML' })
   const group = { key: 'h1', hotel: completeHotel, stays: r.stays! }
-  const agency = { name: 'Agencia Test' }
+  const me = 'Yasmine Benyahya'
   const mails = [
-    buildSpanishEmail(r, group, agency),
-    buildCancellationEmail(r, group, agency),
-    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, agency),
-    buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'KCT 0108 LM' }), r.stays![0], [], { source: agency, target: agency }),
+    buildSpanishEmail(r, group, me),
+    buildCancellationEmail(r, group, me),
+    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, me),
+    buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'KCT 0108 LM' }), r.stays![0], [], me),
+    buildInquiryEmail(completeHotel as Hotel, [{ r, stay: r.stays![0] }], me),
   ]
+  const fixed = 'Facturación y pago: directamente TON TOUR, como siempre.\nTarifas netas, sin comisión para Like Local.'
+  const signature = 'Un cordial saludo,\nYasmine Benyahya\nLike Local · Reservas de grupos para TON TOUR'
   for (const mail of mails) {
     const all = `${mail.subject}\n${mail.body}`
     assert.doesNotMatch(all, /SPM-/, 'our booking code never goes to a hotel')
-    assert.match(all, /Agencia Test/, 'the agency is named')
-    assert.doesNotMatch(all, /Datos de facturación/, 'no invoicing details before operations checked them')
+    assert.match(mail.body, /^Estimados:\n\nDe parte de TON TOUR/, 'on behalf of TON TOUR, first line')
+    assert.ok(mail.body.endsWith(`${fixed}\n\n${signature}`), 'fixed lines, then the signature')
+    assert.doesNotMatch(all, /Marruecos|SPAIN HOTEL DESK|EURASIA|Datos de facturación|Agencia/, 'nothing else about who we are')
   }
-  const [request, , roomChange, transfer] = mails
-  // Availability request: the operations team's own short wording.
+  const [request, , , transfer] = mails
+  // Availability request: the operations team's own short line per group.
   assert.equal(request.subject, `${r.stays![0].city} / ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(r.stays![0].checkIn.slice(5, 7)) - 1]} / ${completeHotel.nameEs} / TON 1001 13 ML`)
-  assert.match(request.body, /^Buenos dias,\n\nSolicitamos disponibilidad y cotizacion del siguiente grupo de la agencia Agencia Test:/)
+  assert.match(request.body, /^Estimados:\n\nDe parte de TON TOUR, les solicitamos cotización para el siguiente grupo:/)
   assert.match(request.body, /TON 1001 13 ML {5}IN: \d\d\/[A-Z][a-z]{2} {5}OUT: \d\d\/[A-Z][a-z]{2} {5}REG: (AD|SA) {5}PAX: /)
-  assert.match(request.body, /referencia el nombre del grupo: «TON 1001 13 ML»/)
-  assert.match(request.body, /Atentamente,\n\n\n$/, 'the Outlook signature follows after a gap')
-  for (const mail of mails) assert.doesNotMatch(mail.body, /Marruecos|SPAIN HOTEL DESK/, 'the signature never mentions Morocco')
-  assert.match(roomChange.body, /paga directamente al hotel/)
-  assert.match(transfer.body, /El pago lo realizará directamente/)
   assert.match(transfer.subject, /TON 1001 13 ML → KCT 0108 LM/)
-
-  // Checked details: the legal name is used and the invoicing block is included where the email carries it.
-  const verified = {
-    name: 'Agencia Test',
-    billing: { legalName: 'TEST TRAVEL CO., LTD.', taxId: '1234567891', address: '1 Jongno\nSeoul, Korea', phone: '+82 2 1234 5678', billingEmail: 'bill@test.kr' },
-  }
-  assert.match(buildSpanishEmail(r, group, verified).body, /de la agencia TEST TRAVEL CO\., LTD\.:/)
-  const cancel = buildCancellationEmail(r, group, verified).body
-  assert.match(cancel, /Datos de facturación de la agencia/)
-  assert.match(cancel, /N\.º de registro de empresa \(Corea del Sur\): 123-45-67891/)
-  assert.match(cancel, /Dirección fiscal: 1 Jongno, Seoul, Korea/)
+  // The release note is a thank-you: signature only, no payment lines.
+  const release = buildReleaseEmail(completeHotel as Hotel, [{ r, stay: r.stays![0] }], me).body
+  assert.ok(release.endsWith(signature))
+  assert.doesNotMatch(release, /Facturación/)
+  // Without a name (unknown sender) the signature still says Like Local for TON TOUR.
+  assert.ok(buildSpanishEmail(r, group).body.endsWith('Un cordial saludo,\nLike Local · Reservas de grupos para TON TOUR'))
 
   // Helpers: month, day/month, rooms, and a subject without the group when several groups share one email.
   const { dayMonth, paxLine, hotelEmailSubject } = await import('@/lib/hotel-emails')
@@ -349,15 +344,14 @@ test('product link from the order file stays out of every hotel email', async ()
   const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail } = await import('@/lib/hotel-emails')
   const r = booking({ id: 'SPM-2611-108', groupName: 'TON 1001 13 ML', productUrl: 'https://www.modetour.com/package/105918757' })
   const group = { key: 'h1', hotel: completeHotel, stays: r.stays! }
-  const agency = { name: 'Agencia Test' }
   for (const mail of [
-    buildSpanishEmail(r, group, agency),
-    buildCancellationEmail(r, group, agency),
-    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, agency),
+    buildSpanishEmail(r, group),
+    buildCancellationEmail(r, group),
+    buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }),
   ]) {
     assert.doesNotMatch(mail.body, /modetour|https?:\/\//)
   }
-  assert.doesNotMatch(buildSpanishEmail(r, group, agency).body, /Observaciones/, 'nothing else to note')
+  assert.doesNotMatch(buildSpanishEmail(r, group).body, /Observaciones/, 'nothing else to note')
 })
 
 test('Outlook compose link: prefilled draft, body left out when the link would be too long', async () => {

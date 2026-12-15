@@ -1,5 +1,5 @@
-// Emails to hotels (Spanish). We book on behalf of the agency: every email says so, asks for the agency's own
-// rates, says the agency pays the hotel directly, and refers to the booking only by the agency's group name.
+// Emails to hotels (Spanish), short: on behalf of TON TOUR, the booking by its group name only, the two fixed
+// lines on invoicing / no commission, and the Like Local signature.
 import { cityName, REQUEST_TAG_LABELS } from './i18n'
 import { formatDate, nightsBetween, totalRooms } from './format'
 import { formatBusinessNo } from './agency-billing'
@@ -61,25 +61,22 @@ export function groupStaysByHotel(stays: Stay[], hotelById: (id?: string) => Hot
   return groups
 }
 
-/** Who we book for: the hotel must know it is the agency's booking, at the agency's own rates, paid by the agency. */
-export function onBehalfLines(agency: string) {
-  return [
-    `Gestionamos esta reserva en nombre y por cuenta de nuestro cliente, la agencia de viajes ${agency}. Actuamos únicamente como gestores de la reserva: les rogamos que apliquen a este grupo las mismas tarifas y condiciones que aplicarían directamente a ${agency}, sin ningún recargo por nuestra intervención.`,
-    '',
-    `El pago lo realizará directamente ${agency} al hotel; nosotros no intervenimos en el cobro. Por ello, les rogamos que emitan la factura y las instrucciones de pago a nombre de ${agency}.`,
-  ]
-}
-
-/** How the hotel should refer to the booking: the group name the agency gave it (never our internal code). */
-export function referenceLine(groupName: string) {
-  return `Para cualquier comunicación sobre esta reserva, les rogamos que indiquen como referencia el nombre del grupo: «${groupName}».`
-}
-
 /**
- * Closing of every hotel email. The team's Outlook signature (logo, team, mailbox) follows it, so the body
- * only says goodbye and leaves a few empty lines before the signature.
+ * Like Local works as TON TOUR's outsourced booking team. Hotels deal with TON TOUR as before: it is invoiced
+ * and pays the hotel directly, and Like Local takes no commission from the hotel.
  */
-const SIGNATURE = ['Atentamente,', '', '', '']
+export const HOTEL_CLIENT = 'TON TOUR'
+
+/** Two fixed lines at the end of every email that asks a hotel for rooms or changes a booking. */
+export const PAYMENT_LINES = [
+  `Facturación y pago: directamente ${HOTEL_CLIENT}, como siempre.`,
+  'Tarifas netas, sin comisión para Like Local.',
+]
+
+/** Closing and signature of every hotel email: the team member's name, then Like Local for TON TOUR. */
+export function signatureLines(sender?: string | null) {
+  return ['Un cordial saludo,', ...(sender?.trim() ? [sender.trim()] : []), `Like Local · Reservas de grupos para ${HOTEL_CLIENT}`]
+}
 
 export function roomPartsOf(rooms: RoomCounts) {
   return [
@@ -115,9 +112,8 @@ export function hotelEmailSubject(city: string, checkIn: string, hotelName: stri
 }
 
 /** Spanish email asking a hotel for availability and a quote for the group (the operations team's own wording). */
-export function buildSpanishEmail(r: Reservation, group: HotelGroup, ref: AgencyRef) {
+export function buildSpanishEmail(r: Reservation, group: HotelGroup, sender?: string | null) {
   const { hotel, stays } = group
-  const agency = agencyLabel(ref)
   const first = stays[0]
   const notes = [
     ...stays.map(stayPeticiones).filter(Boolean),
@@ -126,9 +122,9 @@ export function buildSpanishEmail(r: Reservation, group: HotelGroup, ref: Agency
 
   const subject = hotelEmailSubject(first.city, first.checkIn, hotel?.nameEs, [r.groupName])
   const body = [
-    'Buenos dias,',
+    'Estimados:',
     '',
-    `Solicitamos disponibilidad y cotizacion del siguiente grupo de la agencia ${agency}:`,
+    `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para el siguiente grupo:`,
     '',
     `HTL en ${cityName(first.city, 'es')} ${first.stars}*`,
     '',
@@ -138,11 +134,11 @@ export function buildSpanishEmail(r: Reservation, group: HotelGroup, ref: Agency
     ),
     ...(notes.length ? ['', `Observaciones: ${notes.join('; ')}`] : []),
     '',
-    referenceLine(r.groupName),
+    'Quedamos atentos a su respuesta.',
     '',
-    'Quedamos a la espera de su respuesta.',
+    ...PAYMENT_LINES,
     '',
-    ...SIGNATURE,
+    ...signatureLines(sender),
   ].join('\n')
 
   return { subject, body }
@@ -224,30 +220,24 @@ export function legacyRequestEmail(r: Reservation, group: HotelGroup) {
 }
 
 /** Spanish email releasing the group's rooms at one hotel. */
-export function buildCancellationEmail(r: Reservation, group: HotelGroup, ref: AgencyRef) {
-  const { hotel, stays } = group
-  const agency = agencyLabel(ref)
+export function buildCancellationEmail(r: Reservation, group: HotelGroup, sender?: string | null) {
+  const { stays } = group
   const first = stays[0]
-  const subject = `Cancelación de reserva de grupo – ${r.groupName} (${formatDate(first.checkIn, 'es')}) – Agencia ${agency}`
+  const subject = `${hotelEmailSubject(first.city, first.checkIn, group.hotel?.nameEs, [r.groupName])} / CANCELACION`
   const body = [
-    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    'Estimados:',
     '',
-    `Les escribimos en nombre de nuestro cliente, la agencia de viajes ${agency}, que ha cancelado la siguiente reserva de grupo. Les rogamos que liberen las habitaciones bloqueadas u opcionadas para esta reserva:`,
+    `De parte de ${HOTEL_CLIENT}, les informamos de que se cancela el siguiente grupo. Les rogamos que liberen las habitaciones:`,
     '',
-    `• Grupo: ${r.groupName}`,
-    `• Agencia de viajes (cliente): ${agency}`,
-    `• Ciudad: ${cityName(first.city, 'es')}`,
-    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
-    `• Habitaciones: ${totalRooms(r.rooms)}`,
+    `Grupo: ${r.groupName}`,
+    ...stays.map((s) => `Fechas: ${stayDates(s)}`),
+    `Habitaciones: ${totalRooms(r.rooms)}`,
     '',
-    `Les agradeceríamos que nos confirmaran la cancelación por escrito y nos indicaran si se aplica algún gasto; en ese caso, la factura debe emitirse a nombre de ${agency}, que realiza los pagos directamente al hotel.`,
-    ...(ref.billing ? ['', ...billingLines(ref)] : []),
+    'Les agradeceríamos que nos confirmaran la cancelación y nos indicaran si se aplica algún gasto.',
     '',
-    referenceLine(r.groupName),
+    ...PAYMENT_LINES,
     '',
-    'Disculpen las molestias y muchas gracias por su colaboración.',
-    '',
-    ...SIGNATURE,
+    ...signatureLines(sender),
   ].join('\n')
   return { subject, body }
 }
@@ -259,88 +249,73 @@ export function buildTransferEmail(
   target: Reservation,
   stay: Stay,
   unusedNights: string[],
-  refs: { source: AgencyRef; target: AgencyRef },
+  sender?: string | null,
 ) {
-  const { hotel, stays } = group
-  const agencies = { source: agencyLabel(refs.source), target: agencyLabel(refs.target) }
+  const { stays } = group
   const roomParts = roomPartsOf(target.rooms)
   const subject = `Cambio de grupo en reserva – ${source.groupName} → ${target.groupName}`
   const body = [
-    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    'Estimados:',
     '',
-    `El grupo «${source.groupName}» de la agencia de viajes ${agencies.source} ha sido cancelado. En lugar de liberar las habitaciones, les rogamos que mantengan el bloqueo y lo asignen al siguiente grupo:`,
+    `De parte de ${HOTEL_CLIENT}: el grupo «${source.groupName}» se cancela. En lugar de liberar las habitaciones, les rogamos que mantengan el bloqueo para el siguiente grupo:`,
     '',
-    '• Reserva anterior:',
-    `   Grupo: ${source.groupName}`,
-    `   Agencia de viajes (cliente): ${agencies.source}`,
+    `Grupo anterior: ${source.groupName}`,
     ...stays.map((s) => `   ${stayDates(s)}`),
     `   Habitaciones: ${totalRooms(source.rooms)}`,
     '',
-    '• Nueva reserva:',
-    `   Grupo: ${target.groupName}`,
-    `   Agencia de viajes (cliente): ${agencies.target}`,
+    `Nuevo grupo: ${target.groupName}`,
     `   ${stayDates(stay)}`,
     `   Habitaciones: ${roomParts.join(', ')} — total ${totalRooms(target.rooms)}`,
     `   Régimen: ${target.breakfast ? 'alojamiento y desayuno' : 'solo alojamiento'}`,
-    ...(stayPeticiones(stay) ? [`   Peticiones especiales: ${stayPeticiones(stay)}`] : []),
+    ...(stayPeticiones(stay) ? [`   Observaciones: ${stayPeticiones(stay)}`] : []),
     ...(unusedNights.length
-      ? ['', `• Noches del bloqueo anterior que ya no necesitamos y pueden liberar: ${unusedNights.map((d) => formatDate(d, 'es')).join(', ')}`]
+      ? ['', `Noches que ya no necesitamos y pueden liberar: ${unusedNights.map((d) => formatDate(d, 'es')).join(', ')}`]
       : []),
     ...(totalRooms(target.rooms) < totalRooms(source.rooms)
-      ? [`• Pueden liberar ${totalRooms(source.rooms) - totalRooms(target.rooms)} habitaciones del bloqueo.`]
+      ? [`Pueden liberar ${totalRooms(source.rooms) - totalRooms(target.rooms)} habitaciones del bloqueo.`]
       : totalRooms(target.rooms) > totalRooms(source.rooms)
-        ? [`• Necesitaríamos ${totalRooms(target.rooms) - totalRooms(source.rooms)} habitaciones adicionales; les agradeceríamos que confirmaran disponibilidad.`]
+        ? [`Necesitaríamos ${totalRooms(target.rooms) - totalRooms(source.rooms)} habitaciones adicionales; les agradeceríamos que confirmaran disponibilidad.`]
         : []),
     '',
-    ...onBehalfLines(agencies.target),
-    ...(refs.target.billing ? ['', ...billingLines(refs.target)] : []),
+    'Les agradeceríamos que nos confirmaran el cambio.',
     '',
-    `Les agradeceríamos que nos confirmaran el cambio y la tarifa aplicable a ${agencies.target}.`,
+    ...PAYMENT_LINES,
     '',
-    referenceLine(target.groupName),
-    '',
-    ...SIGNATURE,
+    ...signatureLines(sender),
   ].join('\n')
   return { subject, body }
 }
 
 /** Spanish email asking a hotel to change the number of rooms held for a group. */
-export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, ref: AgencyRef) {
-  const { hotel, stays } = group
-  const agency = agencyLabel(ref)
-  const label: Record<keyof RoomCounts, [string, string]> = {
-    single: ['individual', 'individuales'],
-    twin: ['doble (twin)', 'dobles (twin)'],
-    triple: ['triple', 'triples'],
-  }
+export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: RoomCounts, to: RoomCounts, sender?: string | null) {
+  const { stays } = group
+  const label: Record<keyof RoomCounts, string> = { single: 'Individuales', twin: 'Dobles (twin)', triple: 'Triples' }
   const line = (k: keyof RoomCounts) => {
     const a = from[k] ?? 0
     const b = to[k] ?? 0
-    if (a === b) return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${b} (sin cambios)`
+    if (a === b) return `${label[k]}: ${b} (sin cambios)`
     const diff = b - a
-    return `• ${label[k][1].charAt(0).toUpperCase() + label[k][1].slice(1)}: ${a} → ${b} (${diff > 0 ? `añadir ${diff}` : `liberar ${-diff}`})`
+    return `${label[k]}: ${a} → ${b} (${diff > 0 ? `añadir ${diff}` : `liberar ${-diff}`})`
   }
   const total = (x: RoomCounts) => (x.single ?? 0) + (x.twin ?? 0) + (x.triple ?? 0)
-  const subject = `Modificación de habitaciones – ${r.groupName} (${formatDate(stays[0].checkIn, 'es')}) – Agencia ${agency}`
+  const subject = `${hotelEmailSubject(stays[0].city, stays[0].checkIn, group.hotel?.nameEs, [r.groupName])} / CAMBIO HABITACIONES`
   const body = [
-    `Estimado equipo comercial${hotel ? ` de ${hotel.nameEs}` : ''}:`,
+    'Estimados:',
     '',
-    `Les escribimos en nombre de nuestro cliente, la agencia de viajes ${agency}, para modificar el número de habitaciones de la siguiente reserva de grupo:`,
+    `De parte de ${HOTEL_CLIENT}, les pedimos modificar las habitaciones del siguiente grupo:`,
     '',
-    `• Grupo: ${r.groupName}`,
-    `• Agencia de viajes (cliente): ${agency}`,
-    ...stays.map((s, i) => `• ${stays.length > 1 ? `Estancia ${i + 1}: ` : 'Fechas: '}${stayDates(s)}`),
+    `Grupo: ${r.groupName}`,
+    ...stays.map((s) => `Fechas: ${stayDates(s)}`),
     '',
-    'Nueva distribución:',
     ...(['twin', 'single', 'triple'] as const).filter((k) => (from[k] ?? 0) || (to[k] ?? 0)).map(line),
-    `• Total: ${total(from)} → ${total(to)} habitaciones`,
+    `Total: ${total(from)} → ${total(to)} habitaciones`,
     ...(to.triple && !from.triple ? ['', 'Para la habitación triple, les rogamos que confirmen si es triple real o doble con cama supletoria.'] : []),
     '',
-    `Les agradeceríamos que nos confirmaran el cambio y si afecta a la tarifa o a las condiciones de cancelación. Les recordamos que se aplican las tarifas y condiciones de ${agency}, que paga directamente al hotel.`,
+    'Les agradeceríamos que nos confirmaran el cambio.',
     '',
-    referenceLine(r.groupName),
+    ...PAYMENT_LINES,
     '',
-    ...SIGNATURE,
+    ...signatureLines(sender),
   ].join('\n')
   return { subject, body }
 }

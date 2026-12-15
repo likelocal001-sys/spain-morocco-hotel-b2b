@@ -70,11 +70,11 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
   const [groupIndex, setGroupIndex] = useState(0)
   const group = groups[groupIndex] ?? groups[0]
   const hotel = group.hotel
-  const [email, setEmail] = useState(() => buildSpanishEmail(reservation, group, agency))
+  const [email, setEmail] = useState(() => buildSpanishEmail(reservation, group, profile?.fullName))
 
   function selectGroup(index: number) {
     setGroupIndex(index)
-    setEmail(buildSpanishEmail(reservation, groups[index], agency))
+    setEmail(buildSpanishEmail(reservation, groups[index], profile?.fullName))
   }
 
   const recipients = (hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)

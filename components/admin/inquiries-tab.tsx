@@ -34,7 +34,6 @@ import { createClient } from '@/lib/supabase/client'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { SpecialDateChip } from './special-dates'
-import { useAgencyRef } from './spanish-email-dialog'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 
 const KEY = 'hotel-inquiries'
@@ -586,11 +585,11 @@ function InquiryEmailDialog({
   onClose: () => void
   onSent: () => void
 }) {
-  const { t } = useApp()
-  const agencyRef = useAgencyRef()
+  const { t, profile } = useApp()
   const initial = buildInquiryEmail(
     hotel,
-    items.map(({ r, stay }) => ({ r, stay, agency: agencyRef(r.agencyId) })),
+    items.map(({ r, stay }) => ({ r, stay })),
+    profile?.fullName,
   )
   const record = async () => {
     const batch = crypto.randomUUID()
@@ -627,11 +626,11 @@ function ReleaseEmailDialog({
   onClose: () => void
   onSent: () => void
 }) {
-  const { t } = useApp()
+  const { t, profile } = useApp()
   return (
     <EmailEditor
       hotel={hotel}
-      initial={buildReleaseEmail(hotel, items)}
+      initial={buildReleaseEmail(hotel, items, profile?.fullName)}
       title={t.inqReleaseTitle(hotel.nameEs)}
       description={t.inqReleaseDesc}
       sentLabel={t.inqMarkSent}

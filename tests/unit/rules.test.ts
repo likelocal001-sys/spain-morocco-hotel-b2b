@@ -583,3 +583,23 @@ test("a hotel's invoice goes when the stay moves to another hotel", async () => 
   // Same hotel again: kept.
   assert.deepEqual(assignHotelPatch(r, 's1', 'h1', () => undefined).negotiation?.s1.steps, ['invoiceReceived'])
 })
+
+test('hotel notice: Spain and Portugal only, one email per address, sent once every hotel of it is marked', async () => {
+  const { noticeGroups } = await import('@/lib/hotel-notice')
+  const h = (id: string, city: string, emails: string[], notice?: { sentAt: string; sentBy: string }) =>
+    ({ id, nameEs: id, city, stars: 4, contacts: emails.map((email, i) => ({ id: `${id}${i}`, name: '', email, phone: '' })), feeRate: 0, busParking: true, notes: '', notice }) as never
+  const groups = noticeGroups([
+    h('A', 'Lisboa', ['central@chain.pt']),
+    h('B', 'Porto', ['Central@chain.pt ', 'b@b.pt']),
+    h('C', 'Madrid', ['c@c.es'], { sentAt: '2026-12-15T10:00:00Z', sentBy: 'Said' }),
+    h('D', 'Tanger', ['d@d.ma']),
+    h('E', 'Madrid', ['not an email']),
+  ])
+  assert.deepEqual(
+    groups.map((g) => [g.hotels.map((x: { id: string }) => x.id), g.emails, g.sent]),
+    [
+      [['A', 'B'], ['central@chain.pt', 'b@b.pt'], false],
+      [['C'], ['c@c.es'], true],
+    ],
+  )
+})

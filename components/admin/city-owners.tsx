@@ -9,10 +9,10 @@ import { CITIES, cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
 
-const KEY = 'city-owners'
+export const CITY_OWNERS_KEY = 'city-owners'
 const NONE = 'none'
 
-async function fetchCityOwners(): Promise<Record<string, string>> {
+export async function fetchCityOwners(): Promise<Record<string, string>> {
   const { data, error } = await createClient().from('city_owners').select('city, staff_id')
   if (error) throw error
   return Object.fromEntries((data ?? []).map((row) => [row.city as string, row.staff_id as string]))
@@ -21,7 +21,7 @@ async function fetchCityOwners(): Promise<Record<string, string>> {
 /** Managers choose who owns each city; the server routes stays and bookings from it. */
 export function CityOwnersPanel() {
   const { t, lang, members, reservations } = useApp()
-  const { data: owners = {}, mutate } = useSWR(KEY, fetchCityOwners)
+  const { data: owners = {}, mutate } = useSWR(CITY_OWNERS_KEY, fetchCityOwners)
   const { mutate: mutateGlobal } = useSWRConfig()
   const [saving, setSaving] = useState<string | null>(null)
   const staff = members.filter((m) => m.role === 'admin' || m.role === 'staff')

@@ -1,0 +1,155 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { Check, Megaphone, Paperclip, Undo2 } from 'lucide-react'
+import useSWR from 'swr'
+import { OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { formatDate } from '@/lib/format'
+import { NOTICE_ATTACHMENT, NOTICE_SUBJECT, buildNoticeEmail, noticeGroups, type NoticeGroup } from '@/lib/hotel-notice'
+import { cityLabel } from '@/lib/i18n'
+import { useApp } from '@/lib/store'
+import { cn } from '@/lib/utils'
+import { CITY_OWNERS_KEY, fetchCityOwners } from './city-owners'
+
+/** One-off notice to every hotel (Like Local now books for TON TOUR), one email per hotel, tracked so nobody sends twice. */
+export function HotelNoticeButton() {
+  const { t, hotels } = useApp()
+  const [open, setOpen] = useState(false)
+  const groups = useMemo(() => noticeGroups(hotels), [hotels])
+  const sent = groups.filter((g) => g.sent).length
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        <Megaphone aria-hidden="true" />
+        {t.noticeButton}
+        <span className="font-mono text-xs text-muted-foreground">
+          {sent}/{groups.length}
+        </span>
+      </Button>
+      {open && <HotelNoticeDialog groups={groups} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose: () => void }) {
+  const { t, lang, profile, saveHotel } = useApp()
+  const { data: owners = {} } = useSWR(CITY_OWNERS_KEY, fetchCityOwners)
+  const [onlyPending, setOnlyPending] = useState(true)
+  const [onlyMine, setOnlyMine] = useState(false)
+  const [city, setCity] = useState('all')
+  // Groups whose draft was opened in this session: they get the [sent] button highlighted.
+  const [opened, setOpened] = useState<Set<string>>(new Set())
+  const body = useMemo(() => buildNoticeEmail(), [])
+  const hasMine = Object.values(owners).includes(profile.id)
+
+  const cities = [...new Set(groups.flatMap((g) => g.cities))].sort()
+  const cityItems = [{ value: 'all', label: t.allCities }, ...cities.map((c) => ({ value: c, label: cityLabel(c, lang) }))]
+  const rows = groups.filter(
+    (g) =>
+      (!onlyPending || !g.sent) &&
+      (city === 'all' || g.cities.includes(city)) &&
+      (!onlyMine || g.cities.some((c) => owners[c] === profile.id)),
+  )
+  const sentCount = groups.filter((g) => g.sent).length
+
+  const mark = (g: NoticeGroup, on: boolean) => {
+    const notice = on ? { sentAt: new Date().toISOString(), sentBy: profile.fullName || profile.email } : undefined
+    for (const h of g.hotels) if (Boolean(h.notice) !== on) saveHotel({ ...h, notice })
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="flex max-h-[92vh] flex-col gap-3 sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{t.noticeTitle}</DialogTitle>
+          <DialogDescription>{t.noticeDesc}</DialogDescription>
+        </DialogHeader>
+        <p className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <Paperclip className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            {t.noticeAttach} <span className="font-mono text-xs font-semibold">{NOTICE_ATTACHMENT}</span>
+          </span>
+        </p>
+        <details className="rounded-md border px-3 py-2 text-sm">
+          <summary className="cursor-pointer font-medium">{t.noticePreview}</summary>
+          <p className="mt-2 text-xs text-muted-foreground">{NOTICE_SUBJECT}</p>
+          <pre className="mt-1 font-sans text-xs whitespace-pre-wrap">{body.trimEnd()}</pre>
+        </details>
+        <div className="flex flex-wrap items-center gap-3">
+          <Select items={cityItems} value={city} onValueChange={(v) => v && setCity(v as string)}>
+            <SelectTrigger className="w-44" aria-label={t.city}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {cityItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Label className="flex items-center gap-2 text-xs font-normal">
+            <Checkbox checked={onlyPending} onCheckedChange={(on) => setOnlyPending(Boolean(on))} />
+            {t.noticeOnlyPending}
+          </Label>
+          {hasMine && (
+            <Label className="flex items-center gap-2 text-xs font-normal">
+              <Checkbox checked={onlyMine} onCheckedChange={(on) => setOnlyMine(Boolean(on))} />
+              {t.noticeOnlyMine}
+            </Label>
+          )}
+          <span className="ml-auto text-xs text-muted-foreground" data-testid="notice-progress">
+            {t.noticeProgress(sentCount, groups.length)}
+          </span>
+        </div>
+        <ul className="-mx-1 min-h-0 flex-1 divide-y overflow-y-auto rounded-md border">
+          {rows.length === 0 && <li className="p-4 text-center text-sm text-muted-foreground">{t.noticeEmpty}</li>}
+          {rows.map((g) => (
+            <li key={g.key} className={cn('flex flex-col gap-2 p-3 sm:flex-row sm:items-center', g.sent && 'bg-muted/40')}>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  {g.hotels.map((h) => h.nameEs).join(' · ')}
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">{g.cities.map((c) => cityLabel(c, lang)).join(' / ')}</span>
+                </p>
+                <p className="truncate font-mono text-xs text-muted-foreground" title={g.emails.join(', ')}>
+                  {g.emails.join(', ')}
+                </p>
+                {g.hotels.length > 1 && <p className="text-xs text-muted-foreground">{t.noticeShared(g.hotels.length)}</p>}
+              </div>
+              {g.sent ? (
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 font-medium text-success">
+                    <Check className="size-3.5" aria-hidden="true" />
+                    {t.noticeSentBy(formatDate(g.sentAt?.slice(0, 10), lang), g.sentBy ?? '')}
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={() => mark(g, false)}>
+                    <Undo2 aria-hidden="true" />
+                    {t.noticeUndo}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span onClickCapture={() => setOpened((s) => new Set(s).add(g.key))}>
+                    <OutlookButton size="sm" variant={opened.has(g.key) ? 'outline' : 'default'} draft={{ to: g.emails, subject: NOTICE_SUBJECT, body }}>
+                      {t.openMail}
+                    </OutlookButton>
+                  </span>
+                  <Button size="sm" variant={opened.has(g.key) ? 'default' : 'outline'} onClick={() => mark(g, true)}>
+                    <Check aria-hidden="true" />
+                    {t.noticeMarkSent}
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        <OutlookMethodPicker />
+      </DialogContent>
+    </Dialog>
+  )
+}

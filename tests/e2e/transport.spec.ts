@@ -52,14 +52,15 @@ test('operations see the order schedule and the move into each city, and can cha
   // Arrival and departure flights around the cities.
   await expect(row.locator('[data-flight=arrival]')).toContainText('ICN → MAD · KE 913 · 03.10 19:00')
   await expect(row.locator('[data-flight=departure]')).toContainText('CMN → ICN · EK 752 · 03.15 21:00')
-  // Madrid 🚌 (airport to the first hotel; the flight is the line above), Barcelona 🚆, Granada ✈ (BCN/GRX),
-  // Tanger ⛴, Fes ⛴ (out of Tanger).
+  // Madrid 🚌 (airport to the first hotel; the flight is the line above), then what the order's schedule says:
+  // Barcelona 🚌 (MAD - BCN), Granada ✈ (BCN/GRX), Tanger ⛴ (TARIFA - TNG), Fes 🚌 (TNG - CHEFCHAOUEN - FES).
   const icon = (city: string) => row.getByRole('img', { name: new RegExp(`^${city} .*도착 ·`) })
   await expect(icon('마드리드')).toHaveAttribute('data-mode', 'bus')
-  await expect(icon('바르셀로나')).toHaveAttribute('data-mode', 'train')
+  await expect(icon('바르셀로나')).toHaveAttribute('data-mode', 'bus')
+  await expect(icon('바르셀로나')).toHaveAccessibleName(/수배서 기준/)
   await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
   await expect(icon('탕헤르')).toHaveAttribute('data-mode', 'ferry')
-  await expect(icon('페스')).toHaveAttribute('data-mode', 'ferry')
+  await expect(icon('페스')).toHaveAttribute('data-mode', 'bus')
 
   // The schedule opens under the row, red parts in red.
   await row.getByRole('button', { name: '수배서 일정 (6일)' }).click()
@@ -80,8 +81,32 @@ test('operations see the order schedule and the move into each city, and can cha
     .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.legModes)
     .toEqual({ 'E2E-2-s2': 'bus' })
   await row.getByRole('button', { name: /^그라나다 .*도착 ·/ }).click()
-  await page.getByRole('menuitem', { name: '자동 판단' }).click()
+  await page.getByRole('menuitem', { name: '수배서·상품 URL 기준' }).click()
   await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
+})
+
+test('without the order schedule the product page decides; with neither the move is shown as not checked', async ({ page, context }) => {
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      status: 'pending',
+      groupName: 'TON 0310 URL',
+      assignee: { id: ADMIN_ID, name: 'Ops Uno' },
+      checkIn: '2027-03-10',
+      checkOut: '2027-03-15',
+      stays,
+      schedule: [],
+      flights: [],
+      urlLegModes: { 'E2E-2-s2': 'plane' },
+    },
+  })
+  await signIn(context, 'admin')
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'TON 0310 URL' }).first()
+  await expect(row.getByRole('img', { name: /^그라나다 .*도착 · 항공 · 상품 URL 기준/ })).toHaveAttribute('data-mode', 'plane')
+  // Madrid → Barcelona: nothing says how, so no guess (no train from a rule).
+  await expect(row.getByRole('img', { name: /^바르셀로나 .*· 교통편 미확인/ })).toHaveAttribute('data-mode', 'unknown')
+  await expect(row.locator('[data-mode=train]')).toHaveCount(0)
 })
 
 test('the agency sees the same icons but cannot change them, and no schedule panel', async ({ page, context }) => {
@@ -89,8 +114,8 @@ test('the agency sees the same icons but cannot change them, and no schedule pan
   await signIn(context, 'agency')
   await page.goto('/')
   const row = page.getByRole('row').filter({ hasText: 'TON 0310 SPM' }).first()
-  await expect(row.getByRole('img', { name: /^바르셀로나 .*도착 · 기차/ })).toBeVisible()
-  await expect(row.getByRole('button', { name: /도착 ·/ })).toHaveCount(0)
+  await expect(row.getByRole('img', { name: /^그라나다 .*도착 · 항공/ })).toBeVisible()
+  await expect(row.getByRole('button', { name: /도착 ·|미확인/ })).toHaveCount(0)
   await expect(row.getByRole('button', { name: /수배서 일정/ })).toHaveCount(0)
 })
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { Menu } from '@base-ui/react/menu'
-import { Bus, CalendarDays, Check, ExternalLink, Plane, Ship, TrainFront } from 'lucide-react'
+import { Bus, CalendarDays, Check, CircleHelp, ExternalLink, Plane, Ship, TrainFront } from 'lucide-react'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
@@ -54,8 +54,24 @@ export function TransportIcon({ mode, className, title }: { mode: TransportMode;
 export function LegIcon({ reservation, leg, editable }: { reservation: Reservation; leg: Leg; editable: boolean }) {
   const { t, lang, updateReservation } = useApp()
   const label = useModeLabel()
-  const title = `${t.transportInto.replace('{city}', cityLabel(leg.to, lang)).replace('{mode}', label(leg.mode))}${leg.manual ? ` · ${t.transportManual}` : ''}`
-  if (!editable) return <TransportIcon mode={leg.mode} title={title} className="self-center" />
+  const source =
+    leg.source === 'manual' ? t.transportManual : leg.source === 'order' ? t.transportFromOrder : leg.source === 'url' ? t.transportFromUrl : ''
+  const title = leg.mode
+    ? `${t.transportInto.replace('{city}', cityLabel(leg.to, lang)).replace('{mode}', label(leg.mode))} · ${source}`
+    : `${cityLabel(leg.to, lang)} · ${t.transportUnknown}`
+  const icon = leg.mode ? (
+    <TransportIcon mode={leg.mode} title={title} className={editable ? undefined : 'self-center'} />
+  ) : (
+    <CircleHelp
+      className={cn('size-3 shrink-0 text-muted-foreground/60', !editable && 'self-center')}
+      role="img"
+      aria-label={title}
+      data-mode="unknown"
+    >
+      <title>{title}</title>
+    </CircleHelp>
+  )
+  if (!editable) return icon
   const choose = (mode: TransportMode | 'auto') => {
     const next = { ...(reservation.legModes ?? {}) }
     if (mode === 'auto') delete next[leg.stayId]
@@ -69,7 +85,7 @@ export function LegIcon({ reservation, leg, editable }: { reservation: Reservati
         aria-label={title}
         className={cn('inline-flex shrink-0 items-center self-center rounded-sm p-px hover:bg-muted', leg.manual && 'ring-1 ring-border')}
       >
-        <TransportIcon mode={leg.mode} title={title} />
+        {icon}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={4} align="start" className="z-50">
@@ -167,7 +183,7 @@ function dayModes(reservation: Reservation, day: ScheduleDay, legs: Record<strin
   if (arrival || (!flights.length && day.day === 1 && pair)) return ['plane', 'bus']
   const modes: TransportMode[] = []
   const leg = Object.values(legs).find((l) => l.date === day.date)
-  if (leg) modes.push(leg.mode)
+  if (leg?.mode) modes.push(leg.mode)
   else if (day.date && / - /.test(day.route)) modes.push(modeFromScheduleText(day.route, '', '') ?? 'bus')
   const departure = flights.length > 1 ? flights[flights.length - 1].date === day.date : !flights.length && pair
   if (departure && !modes.includes('plane')) modes.push('plane')

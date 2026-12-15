@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseOrderGrid, readFlights, readSchedule, type Grid } from '@/lib/excel-order'
-import { guessMode, stayLegs } from '@/lib/transport'
+import { stayLegs } from '@/lib/transport'
 import type { Reservation, Stay } from '@/lib/types'
 
 const stay = (id: string, city: string, checkIn: string, checkOut: string): Stay =>
@@ -11,70 +11,55 @@ const stay = (id: string, city: string, checkIn: string, checkOut: string): Stay
 const booking = (stays: Stay[], extra: Partial<Reservation> = {}) =>
   ({ id: 'r', stays, checkIn: stays[0].checkIn, checkOut: stays[stays.length - 1].checkOut, city: stays[0].city, ...extra }) as Reservation
 
-test('transport: Tanger in or out is always ferry', () => {
-  assert.equal(guessMode('Tarifa', 'Tanger', { sameDay: true }), 'ferry')
-  assert.equal(guessMode('Sevilla', 'Tanger', { sameDay: true }), 'ferry')
-  assert.equal(guessMode('Tanger', 'Chefchaouen', { sameDay: true }), 'ferry')
-  assert.equal(guessMode('Tanger', 'Madrid', { sameDay: true }), 'ferry')
-})
+const trip = () => [
+  stay('a', 'Madrid', '2026-10-01', '2026-10-03'),
+  stay('b', 'Madrid', '2026-10-03', '2026-10-04'),
+  stay('c', 'Barcelona', '2026-10-04', '2026-10-05'),
+  stay('d', 'Granada', '2026-10-05', '2026-10-06'),
+  stay('e', 'Tanger', '2026-10-06', '2026-10-07'),
+]
 
-test('transport: Madrid ↔ Barcelona the same day is train, not otherwise', () => {
-  assert.equal(guessMode('Madrid', 'Barcelona', { sameDay: true }), 'train')
-  assert.equal(guessMode('Barcelona', 'Madrid', { sameDay: true }), 'train')
-  assert.equal(guessMode('Barcelona', 'Madrid', { sameDay: false }), 'bus')
-  // Via Zaragoza (overnight) both hops are by bus.
-  assert.equal(guessMode('Madrid', 'Zaragoza', { sameDay: true }), 'bus')
-  assert.equal(guessMode('Zaragoza', 'Barcelona', { sameDay: true }), 'bus')
-})
-
-test('transport: long hop is a domestic flight, the usual tour days are bus', () => {
-  assert.equal(guessMode('Barcelona', 'Granada', { sameDay: true }), 'plane')
-  assert.equal(guessMode('Sevilla', 'Barcelona', { sameDay: true }), 'plane')
-  assert.equal(guessMode('Barcelona', 'Lisboa', { sameDay: true }), 'plane')
-  for (const [a, b] of [
-    ['Barcelona', 'Valencia'],
-    ['Valencia', 'Granada'],
-    ['Granada', 'Sevilla'],
-    ['Sevilla', 'Lisboa'],
-    ['Lisboa', 'Fatima'],
-    ['Fatima', 'Madrid'],
-    ['Madrid', 'Lisboa'],
-    ['Fes', 'Marrakech'],
-  ]) {
-    assert.equal(guessMode(a, b, { sameDay: true }), 'bus', `${a} → ${b}`)
+test('transport: no guessing — without order or product page the move is not checked yet', () => {
+  const legs = stayLegs(booking(trip()))
+  assert.deepEqual(Object.keys(legs), ['c', 'd', 'e'])
+  for (const id of ['c', 'd', 'e']) {
+    assert.equal(legs[id].mode, undefined, id)
+    assert.equal(legs[id].source, undefined, id)
   }
 })
 
-test('transport: Spain ↔ Morocco without Tanger is ferry by road, plane when far', () => {
-  assert.equal(guessMode('Sevilla', 'Chefchaouen', { sameDay: true }), 'ferry')
-  assert.equal(guessMode('Marrakech', 'Madrid', { sameDay: true }), 'plane')
-  assert.equal(guessMode('Barcelona', 'Casablanca', { sameDay: true }), 'plane')
-})
-
-test('transport: the schedule text wins over the guess (airport pair, train word)', () => {
-  assert.equal(guessMode('Valencia', 'Sevilla', { sameDay: true, scheduleText: 'VLC/SVQ (국내선)' }), 'plane')
-  assert.equal(guessMode('Granada', 'Sevilla', { sameDay: true, scheduleText: 'GRX - SVQ CS' }), 'bus')
-  assert.equal(guessMode('Madrid', 'Sevilla', { sameDay: true, scheduleText: 'MAD - SVQ (AVE)' }), 'train')
-  // Tanger stays ferry whatever the text says.
-  assert.equal(guessMode('Tanger', 'Malaga', { sameDay: true, scheduleText: 'TNG/AGP' }), 'ferry')
-})
-
-test('transport: one leg per change of city; manual choice wins and is flagged', () => {
-  const r = booking([
-    stay('a', 'Madrid', '2026-10-01', '2026-10-03'),
-    stay('b', 'Madrid', '2026-10-03', '2026-10-04'),
-    stay('c', 'Barcelona', '2026-10-04', '2026-10-05'),
-    stay('d', 'Granada', '2026-10-05', '2026-10-06'),
-    stay('e', 'Tanger', '2026-10-06', '2026-10-07'),
-  ])
+test('transport: the order schedule decides first (airport pair, train / ferry word, else coach)', () => {
+  const r = booking(trip(), {
+    schedule: [
+      { day: 4, date: '2026-10-04', route: 'MAD - BCN (AVE)' },
+      { day: 5, date: '2026-10-05', route: 'BCN/GRX (국내선)' },
+      { day: 6, date: '2026-10-06', route: 'GRX - TNG' },
+    ],
+    urlLegModes: { c: 'plane', d: 'bus', e: 'ferry' },
+  })
   const legs = stayLegs(r)
-  assert.deepEqual(Object.keys(legs), ['c', 'd', 'e'])
   assert.equal(legs.c.mode, 'train')
   assert.equal(legs.d.mode, 'plane')
-  assert.equal(legs.e.mode, 'ferry')
+  assert.equal(legs.e.mode, 'bus')
+  assert.equal(legs.c.source, 'order')
+})
+
+test('transport: the product page fills the days the order does not cover', () => {
+  const r = booking(trip(), { schedule: [{ day: 4, date: '2026-10-04', route: 'MAD - BCN' }], urlLegModes: { c: 'train', d: 'plane' } })
+  const legs = stayLegs(r)
+  assert.equal(legs.c.mode, 'bus')
+  assert.equal(legs.c.source, 'order')
+  assert.equal(legs.d.mode, 'plane')
+  assert.equal(legs.d.source, 'url')
+  assert.equal(legs.e.mode, undefined)
+})
+
+test('transport: a choice made by hand wins and is flagged', () => {
+  const r = booking(trip(), { urlLegModes: { d: 'plane' } })
   const changed = stayLegs({ ...r, legModes: { d: 'bus' } })
   assert.equal(changed.d.mode, 'bus')
   assert.equal(changed.d.manual, true)
+  assert.equal(changed.d.source, 'manual')
   assert.equal(changed.c.manual, false)
 })
 

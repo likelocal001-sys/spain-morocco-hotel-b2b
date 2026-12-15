@@ -2,6 +2,7 @@
 
 import { BellRing } from 'lucide-react'
 import { REQUEST_TAG_LABELS } from '@/lib/i18n'
+import { LinkedText } from '@/components/product-url'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { RequestTag } from '@/lib/types'
@@ -32,7 +33,7 @@ export function RequestTagChips({
       ))}
       {trimmedNote && (
         <li className={cn(chip, 'max-w-full break-words whitespace-pre-wrap', compact && 'line-clamp-1')}>
-          {trimmedNote}
+          <LinkedText value={trimmedNote} compact={compact} />
         </li>
       )}
     </ul>

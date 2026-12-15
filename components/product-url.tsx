@@ -65,3 +65,37 @@ export function LinkedText({ value, className, compact = false }: { value: strin
 export function ProductUrlText({ value, className }: { value: string; className?: string }) {
   return <LinkedText value={value.trim()} className={className} />
 }
+
+/** Short link to the tour's product page (first address of the product line), for the booking list. */
+export function ProductLinkChip({ value }: { value?: string }) {
+  const { t, role } = useApp()
+  const url = value?.match(URL_RE)?.[1]
+  if (!url) return null
+  return (
+    <span className="mt-1 inline-flex w-fit flex-wrap items-center gap-1 text-[11px]">
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        className="inline-flex items-center gap-1 rounded-sm border border-primary/40 px-1.5 py-0.5 font-semibold text-primary hover:bg-primary/10"
+      >
+        <ExternalLink className="size-3" aria-hidden="true" />
+        {t.productPage}
+      </a>
+      {role !== 'client' && (
+        <a
+          href={frenchTranslateUrl(url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t.linkFrench}
+          aria-label={`${t.linkFrench}: ${url}`}
+          className="inline-flex items-center gap-0.5 rounded-sm border border-primary/40 bg-primary/5 px-1 py-0.5 font-semibold text-primary hover:bg-primary/10"
+        >
+          <Languages className="size-3" aria-hidden="true" />
+          FR
+        </a>
+      )}
+    </span>
+  )
+}

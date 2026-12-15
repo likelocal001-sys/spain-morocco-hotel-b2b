@@ -120,6 +120,13 @@ test('links the agency wrote open in a new window, also for a team member who is
     'https://translate.google.com/translate?sl=auto&tl=fr&hl=fr&u=https%3A%2F%2Ftour.example%2Fmap',
   )
 
+  // The product page straight from the list, and its French version.
+  const product = row.getByRole('link', { name: '상품 페이지' })
+  const [productTab] = await Promise.all([context.waitForEvent('page'), product.click()])
+  await expect(productTab).toHaveURL('https://tour.example/package/1')
+  await productTab.close()
+  await expect(row.getByRole('link', { name: /프랑스어 번역으로 열기: https:\/\/tour.example\/package\/1/ })).toBeVisible()
+
   // In the booking's workspace, above the assignee lock.
   await row.getByRole('button', { name: 'TON 0401 LINK' }).click()
   const dialog = page.getByRole('dialog')

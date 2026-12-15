@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { StatusFilter } from '@/components/status-filter'
 import { ScheduleButton, SchedulePanel } from '@/components/transport'
+import { ProductLinkChip } from '@/components/product-url'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -372,6 +373,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         </span>
                       </div>
                     )}
+                    <ProductLinkChip value={r.productUrl} />
                     <ScheduleButton
                       reservation={r}
                       open={scheduleId === r.id}

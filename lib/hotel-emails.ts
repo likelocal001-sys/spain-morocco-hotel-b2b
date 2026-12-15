@@ -3,7 +3,7 @@
 // member's Outlook signature.
 import { cityName, REQUEST_TAG_LABELS } from './i18n'
 import { formatDate, nightsBetween, totalRooms } from './format'
-import { formatBusinessNo } from './agency-billing'
+import { formatBusinessNo, isSpanishTaxId } from './agency-billing'
 import type { AgencyBilling, Hotel, Reservation, RoomCounts, Stay } from './types'
 
 /** The agency a booking belongs to, as hotels should know it. */
@@ -24,7 +24,7 @@ export function billingLines(a: AgencyRef, indent = '') {
   return [
     `${indent}Datos de facturación de la agencia:`,
     `${indent}• Razón social: ${b.legalName}`,
-    `${indent}• N.º de registro de empresa (Corea del Sur): ${formatBusinessNo(b.taxId)}`,
+    `${indent}• ${isSpanishTaxId(b.taxId) ? 'CIF' : 'N.º de registro de empresa (Corea del Sur)'}: ${formatBusinessNo(b.taxId)}`,
     `${indent}• Dirección fiscal: ${b.address.replace(/\s*\n\s*/g, ', ')}`,
     `${indent}• Teléfono: ${b.phone}`,
     `${indent}• Email de facturación: ${b.billingEmail}`,

@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { BILLING_FIELDS, billingProblems, billingStatus, changedFields, formatBusinessNo, type BillingStatus } from '@/lib/agency-billing'
+import { BILLING_FIELDS, billingProblems, billingStatus, changedFields, formatBusinessNo, normalizeTaxId, type BillingStatus } from '@/lib/agency-billing'
 import { useApp } from '@/lib/store'
 import type { Agency, AgencyBillingFields } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -94,7 +94,7 @@ export function AgencyBillingDialog({ onClose }: { onClose: () => void }) {
     setTouched(true)
     if (problems.length) return
     setBusy(true)
-    const ok = await submitAgencyBilling({ ...form, taxId: form.taxId.replace(/\D/g, '') })
+    const ok = await submitAgencyBilling({ ...form, taxId: normalizeTaxId(form.taxId) })
     setBusy(false)
     if (!ok) return
     toast.success(t.billingSubmitted)

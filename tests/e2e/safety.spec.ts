@@ -165,7 +165,7 @@ test.describe('agency company details', () => {
     await dialog.getByLabel(/청구 담당자 이메일/).fill('Bill@Test.kr')
     await dialog.getByRole('button', { name: '운영팀 확인 요청' }).click()
     await expect(dialog.getByText('상호는 영문으로 입력해 주세요')).toBeVisible()
-    await expect(dialog.getByText('사업자등록번호 10자리가 올바르지 않습니다')).toBeVisible()
+    await expect(dialog.getByText('사업자등록번호 10자리 또는 스페인 CIF가 올바르지 않습니다')).toBeVisible()
 
     await dialog.getByLabel(/정식 상호/).fill('TEST TRAVEL CO., LTD.')
     await dialog.getByLabel(/사업자등록번호/).fill('1234567891')

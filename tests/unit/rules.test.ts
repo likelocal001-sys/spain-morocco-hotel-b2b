@@ -180,6 +180,24 @@ test('agency billing details: required fields, Latin letters, Korean business nu
   assert.equal(billingStatus({ billing: ok, billingPending: { ...ok, at: 'x', byId: 'u' } }), 'pending', 'an update waits for a check')
 })
 
+test('agency billing details: a Spanish company gives its CIF (or NIF/NIE), checked and labelled CIF in hotel emails', async () => {
+  const { billingProblems, esTaxIdValid, normalizeTaxId, formatBusinessNo } = await import('@/lib/agency-billing')
+  const { billingLines } = await import('@/lib/hotel-emails')
+  assert.equal(esTaxIdValid('B56729213'), true)
+  assert.equal(esTaxIdValid('B56729214'), false, 'wrong control digit')
+  assert.equal(esTaxIdValid('12345678Z'), true)
+  assert.equal(esTaxIdValid('X1234567L'), true)
+  assert.equal(normalizeTaxId('b-5672 9213'), 'B56729213')
+  assert.equal(normalizeTaxId('123-45-67891'), '1234567891')
+  assert.equal(formatBusinessNo('B56729213'), 'B56729213')
+  const es = { legalName: 'TON EURASIA S.L.', taxId: 'B56729213', address: 'Costanilla de los Ángeles 2, 28013 Madrid', phone: '+34 91 326 95 10', billingEmail: 'info@toneurasia.com' }
+  assert.deepEqual(billingProblems(es), [])
+  assert.deepEqual(billingProblems({ ...es, taxId: 'B5672921' }), ['taxId'])
+  const lines = billingLines({ name: es.legalName, billing: es }).join('\n')
+  assert.match(lines, /• Razón social: TON EURASIA S\.L\.\n• CIF: B56729213\n/)
+  assert.doesNotMatch(lines, /Corea/)
+})
+
 test('hotel emails: on behalf of TON TOUR, fixed payment lines with the invoicing details, Outlook signature after', async () => {
   const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
     '@/lib/hotel-emails'

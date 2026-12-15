@@ -119,7 +119,7 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
                 <p className="truncate font-mono text-xs text-muted-foreground" title={g.emails.join(', ')}>
                   {g.emails.join(', ')}
                 </p>
-                {g.hotels.length > 1 && <p className="text-xs text-muted-foreground">{t.noticeShared(g.hotels.length)}</p>}
+                {g.shared > 0 && <p className="text-xs text-muted-foreground">{t.noticeShared(g.shared)}</p>}
               </div>
               {g.sent ? (
                 <div className="flex items-center gap-2 text-xs">

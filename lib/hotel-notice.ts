@@ -52,51 +52,38 @@ export const hotelEmails = (h: Hotel) => [
 
 export interface NoticeGroup {
   key: string
+  /** Always one hotel: every hotel gets its own email, so it reads as written to it alone. */
   hotels: Hotel[]
   emails: string[]
   cities: string[]
-  /** Every hotel of the group has been sent the notice. */
+  /** Other hotels whose own email also goes to one of these addresses (a chain's central desk). */
+  shared: number
   sent: boolean
   sentAt?: string
   sentBy?: string
 }
 
 /**
- * One email per address: hotels that share an address (a chain's central booking desk) are told
- * in one email, and a hotel with two addresses gets one email to both.
+ * One email per hotel, addressed only to that hotel's own addresses: no hotel ever sees another
+ * hotel's address, and nothing reads like a mass mailing. A chain desk shared by several hotels
+ * gets one email per hotel.
  */
 export function noticeGroups(hotels: Hotel[]): NoticeGroup[] {
-  const parent = new Map<string, string>()
-  const find = (x: string): string => {
-    const p = parent.get(x) ?? x
-    if (p === x) return x
-    const root = find(p)
-    parent.set(x, root)
-    return root
-  }
-  const union = (a: string, b: string) => parent.set(find(a), find(b))
   const eligible = hotels.filter((h) => noticeApplies(h) && hotelEmails(h).length > 0)
-  for (const h of eligible) for (const e of hotelEmails(h)) union(`h:${h.id}`, `e:${e}`)
-  const groups = new Map<string, { hotels: Hotel[]; emails: Set<string> }>()
-  for (const h of eligible) {
-    const k = find(`h:${h.id}`)
-    const g = groups.get(k) ?? { hotels: [], emails: new Set<string>() }
-    g.hotels.push(h)
-    hotelEmails(h).forEach((e) => g.emails.add(e))
-    groups.set(k, g)
-  }
-  return [...groups.entries()]
-    .map(([key, g]) => {
-      const hotels = [...g.hotels].sort((a, b) => a.nameEs.localeCompare(b.nameEs))
-      const latest = hotels.map((h) => h.notice).filter(Boolean).sort((a, b) => b!.sentAt.localeCompare(a!.sentAt))[0]
+  const users = new Map<string, number>()
+  for (const h of eligible) for (const e of hotelEmails(h)) users.set(e, (users.get(e) ?? 0) + 1)
+  return eligible
+    .map((h) => {
+      const emails = hotelEmails(h)
       return {
-        key,
-        hotels,
-        emails: [...g.emails],
-        cities: [...new Set(hotels.map((h) => h.city))].sort(),
-        sent: hotels.every((h) => h.notice),
-        sentAt: latest?.sentAt,
-        sentBy: latest?.sentBy,
+        key: h.id,
+        hotels: [h],
+        emails,
+        cities: [h.city],
+        shared: Math.max(0, ...emails.map((e) => (users.get(e) ?? 1) - 1)),
+        sent: Boolean(h.notice),
+        sentAt: h.notice?.sentAt,
+        sentBy: h.notice?.sentBy,
       }
     })
     .sort((a, b) => a.cities[0].localeCompare(b.cities[0]) || a.hotels[0].nameEs.localeCompare(b.hotels[0].nameEs))

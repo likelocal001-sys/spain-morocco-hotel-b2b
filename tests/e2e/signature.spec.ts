@@ -14,7 +14,9 @@ test('a team member builds their Outlook signature with their own phone; the com
   const company = preview.getByText(/Like Local Maroc SARL AU/)
   await expect(company).toHaveCSS('font-size', '9px')
   await expect(company).toHaveCSS('color', 'rgb(180, 176, 168)')
-  await expect(preview.getByRole('img', { name: 'Like Local' })).toHaveAttribute('src', /\/brand\/likelocal-email\.png$/)
+  // Text only, no remote image (spam filters score image + short text).
+  await expect(preview.getByRole('img')).toHaveCount(0)
+  await expect(preview.getByText('Like Local', { exact: true })).toHaveCSS('font-family', /Georgia/)
   // The number is kept for next time on this computer.
   await dialog.press('Escape')
   await page.reload()

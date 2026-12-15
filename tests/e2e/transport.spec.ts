@@ -85,7 +85,7 @@ test('operations see the order schedule and the move into each city, and can cha
   await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
 })
 
-test('without the order schedule the product page decides; with neither the move is shown as not checked', async ({ page, context }) => {
+test('without the order schedule the product page decides; with neither the move is by bus', async ({ page, context }) => {
   await mock('/__edit', {
     id: 'E2E-2',
     patch: {
@@ -104,8 +104,8 @@ test('without the order schedule the product page decides; with neither the move
   await page.goto('/')
   const row = page.getByRole('row').filter({ hasText: 'TON 0310 URL' }).first()
   await expect(row.getByRole('img', { name: /^그라나다 .*도착 · 항공 · 상품 URL 기준/ })).toHaveAttribute('data-mode', 'plane')
-  // Madrid → Barcelona: nothing says how, so no guess (no train from a rule).
-  await expect(row.getByRole('img', { name: /^바르셀로나 .*· 교통편 미확인/ })).toHaveAttribute('data-mode', 'unknown')
+  // Madrid → Barcelona: nothing says train, ferry or flight, so bus (no train from a rule).
+  await expect(row.getByRole('img', { name: /^바르셀로나 .*· 기차·페리·항공 정보 없음/ })).toHaveAttribute('data-mode', 'bus')
   await expect(row.locator('[data-mode=train]')).toHaveCount(0)
 })
 
@@ -115,7 +115,7 @@ test('the agency sees the same icons but cannot change them, and no schedule pan
   await page.goto('/')
   const row = page.getByRole('row').filter({ hasText: 'TON 0310 SPM' }).first()
   await expect(row.getByRole('img', { name: /^그라나다 .*도착 · 항공/ })).toBeVisible()
-  await expect(row.getByRole('button', { name: /도착 ·|미확인/ })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /도착 ·/ })).toHaveCount(0)
   await expect(row.getByRole('button', { name: /수배서 일정/ })).toHaveCount(0)
 })
 

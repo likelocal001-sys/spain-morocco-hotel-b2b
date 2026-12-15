@@ -19,12 +19,12 @@ const trip = () => [
   stay('e', 'Tanger', '2026-10-06', '2026-10-07'),
 ]
 
-test('transport: no guessing — without order or product page the move is not checked yet', () => {
+test('transport: no guessing — with nothing saying train, ferry or flight the move is by bus', () => {
   const legs = stayLegs(booking(trip()))
   assert.deepEqual(Object.keys(legs), ['c', 'd', 'e'])
   for (const id of ['c', 'd', 'e']) {
-    assert.equal(legs[id].mode, undefined, id)
-    assert.equal(legs[id].source, undefined, id)
+    assert.equal(legs[id].mode, 'bus', id)
+    assert.equal(legs[id].source, 'default', id)
   }
 })
 
@@ -51,7 +51,8 @@ test('transport: the product page fills the days the order does not cover', () =
   assert.equal(legs.c.source, 'order')
   assert.equal(legs.d.mode, 'plane')
   assert.equal(legs.d.source, 'url')
-  assert.equal(legs.e.mode, undefined)
+  assert.equal(legs.e.mode, 'bus')
+  assert.equal(legs.e.source, 'default')
 })
 
 test('transport: a choice made by hand wins and is flagged', () => {

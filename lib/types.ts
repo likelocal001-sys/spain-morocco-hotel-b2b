@@ -238,6 +238,28 @@ export interface AssigneeChange {
   reason?: string
 }
 
+export type TransportMode = 'bus' | 'plane' | 'train' | 'ferry'
+
+export interface ScheduleDay {
+  day: number
+  date?: string
+  /** Route text as written, e.g. "VLC - GRX CS(알함브라 궁전)". */
+  route: string
+  /** Flight times on that day, e.g. "11:05 / 19:00". */
+  time?: string
+  /** Parts the agency marked in red (sights to book). */
+  marks?: string[]
+}
+
+export interface OrderFlight {
+  date?: string
+  /** e.g. "ICN / BCN". */
+  route: string
+  flight?: string
+  /** e.g. "11:05 / 19:00" (departure / arrival). */
+  time?: string
+}
+
 export interface Reservation {
   id: string
   agencyId: string
@@ -254,6 +276,12 @@ export interface Reservation {
   /** The agency's order Excel (수배서) the booking was imported from, and the sheet of this group. */
   orderFile?: AttachedFile
   orderSheet?: string
+  /** SCHEDULE table of the order sheet, day by day, as the agency wrote it. */
+  schedule?: ScheduleDay[]
+  /** 항공 스케줄 lines of the order sheet (arrival and departure flights). */
+  flights?: OrderFlight[]
+  /** Operations' choice of how the group reaches each stay (stay id → mode), over the automatic guess. */
+  legModes?: Record<string, TransportMode>
   /**
    * 출확: the agency's status sheet marks the departure as confirmed. The head count is final, so the
    * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 30 days out.

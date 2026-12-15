@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
   UserRound,
@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner'
 import { DeadlineCell, HotelCell, RoomsCell, StatusBadge, StayCell } from '@/components/reservation-cells'
 import { StatusFilter } from '@/components/status-filter'
+import { ScheduleButton, SchedulePanel } from '@/components/transport'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -93,6 +94,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [focus])
   const [cancelReqId, setCancelReqId] = useState<string | null>(null)
+  const [scheduleId, setScheduleId] = useState<string | null>(null)
 
   const byAgency = useMemo(
     () => reservations.filter((r) => agency === 'all' || r.agencyId === agency),
@@ -305,8 +307,8 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
             {rows.map((r) => {
               const level = getDeadline(r).level
               return (
+                <Fragment key={r.id}>
                 <TableRow
-                  key={r.id}
                   className={cn(
                     (level === 'critical' || level === 'expired') && 'bg-destructive/[0.04]',
                     level === 'warn' && 'bg-warning/[0.07]',
@@ -370,6 +372,11 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                         </span>
                       </div>
                     )}
+                    <ScheduleButton
+                      reservation={r}
+                      open={scheduleId === r.id}
+                      onToggle={() => setScheduleId((id) => (id === r.id ? null : r.id))}
+                    />
                     {r.orderFile && (
                       <button
                         type="button"
@@ -397,7 +404,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     <StayCell reservation={r} />
                   </TableCell>
                   <TableCell>
-                    <HotelCell reservation={r} showRequests showBooked />
+                    <HotelCell reservation={r} showRequests showBooked editTransport={canWork(r, profile)} />
                   </TableCell>
                   <TableCell>
                     <RoomsCell reservation={r} />
@@ -579,6 +586,14 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     </div>
                   </TableCell>
                 </TableRow>
+                {scheduleId === r.id && (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={10} className="bg-muted/30 px-4 py-3 whitespace-normal">
+                      <SchedulePanel reservation={r} />
+                    </TableCell>
+                  </TableRow>
+                )}
+                </Fragment>
               )
             })}
           </TableBody>

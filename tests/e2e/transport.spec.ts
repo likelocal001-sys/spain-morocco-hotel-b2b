@@ -1,0 +1,94 @@
+import { expect, test } from '@playwright/test'
+import { ADMIN_ID, MOCK, mock, resetMock, signIn } from './helpers'
+
+// The order's SCHEDULE for operations, and how the group moves between cities (icons next to each city).
+test.beforeEach(async () => {
+  await resetMock()
+})
+
+const cities = ['Madrid', 'Barcelona', 'Granada', 'Tanger', 'Fes']
+const stays = cities.map((city, i) => ({
+  id: `E2E-2-s${i}`,
+  city,
+  checkIn: `2027-03-${String(10 + i).padStart(2, '0')}`,
+  checkOut: `2027-03-${String(11 + i).padStart(2, '0')}`,
+  stars: 4,
+}))
+
+async function seed() {
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      status: 'pending',
+      groupName: 'TON 0310 SPM',
+      // Only the person handling the booking changes the moves.
+      assignee: { id: ADMIN_ID, name: 'Ops Uno' },
+      checkIn: '2027-03-10',
+      checkOut: '2027-03-15',
+      stays,
+      orderFile: { name: 'N.BKG_3월.xlsx', size: 2048, path: 'order/abc.xlsx' },
+      orderSheet: '0310',
+      flights: [
+        { date: '2027-03-10', route: 'ICN / MAD', flight: 'KE 913', time: '11:05 / 19:00' },
+        { date: '2027-03-15', route: 'CMN / ICN', flight: 'EK 752', time: '21:00 / 16:25+1' },
+      ],
+      schedule: [
+        { day: 1, date: '2027-03-10', route: 'ICN/MAD IN', time: '11:05 / 19:00' },
+        { day: 2, date: '2027-03-11', route: 'MAD - BCN CS(성가족성당)', marks: ['성가족성당'] },
+        { day: 3, date: '2027-03-12', route: 'BCN/GRX - GRX CS(알함브라 궁전)', marks: ['알함브라 궁전'] },
+        { day: 4, date: '2027-03-13', route: 'GRX - TARIFA - TNG' },
+        { day: 5, date: '2027-03-14', route: 'TNG - CHEFCHAOUEN - FES' },
+        { day: 6, date: '2027-03-15', route: 'FES - CMN &OUT - CMN/ICN', time: '21:00 / 16:25+1' },
+      ],
+    },
+  })
+}
+
+test('operations see the order schedule and the move into each city, and can change a move', async ({ page, context }) => {
+  await seed()
+  await signIn(context, 'admin')
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'TON 0310 SPM' }).first()
+  // Arrival and departure flights around the cities.
+  await expect(row.locator('[data-flight=arrival]')).toContainText('ICN → MAD · KE 913 · 03.10 19:00')
+  await expect(row.locator('[data-flight=departure]')).toContainText('CMN → ICN · EK 752 · 03.15 21:00')
+  // Madrid (arrival flight) ✈, Barcelona 🚆, Granada ✈ (BCN/GRX), Tanger ⛴, Fes ⛴ (out of Tanger).
+  const icon = (city: string) => row.getByRole('img', { name: new RegExp(`^${city} .*도착 ·`) })
+  await expect(icon('마드리드')).toHaveAttribute('data-mode', 'plane')
+  await expect(icon('바르셀로나')).toHaveAttribute('data-mode', 'train')
+  await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
+  await expect(icon('탕헤르')).toHaveAttribute('data-mode', 'ferry')
+  await expect(icon('페스')).toHaveAttribute('data-mode', 'ferry')
+
+  // The schedule opens under the row, red parts in red.
+  await row.getByRole('button', { name: '수배서 일정 (6일)' }).click()
+  const panel = page.getByRole('region', { name: '수배서 일정' })
+  await expect(panel).toContainText('TON 0310 SPM')
+  await expect(panel.getByRole('row')).toHaveCount(7)
+  await expect(panel.getByText('알함브라 궁전', { exact: true })).toHaveClass(/text-red-600/)
+  await expect(panel.getByRole('row').filter({ hasText: 'DAY 3' }).getByRole('img', { name: '항공' })).toBeVisible()
+  await expect(panel.getByRole('row').filter({ hasText: 'DAY 6' }).getByRole('img', { name: '항공' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: '원본 파일 열기' })).toBeVisible()
+
+  // Granada by bus instead: saved for this stay, marked as chosen by staff; back to automatic.
+  await row.getByRole('button', { name: /^그라나다 .*도착 ·/ }).click()
+  await page.getByRole('menuitem', { name: '버스' }).click()
+  await expect(icon('그라나다')).toHaveAttribute('data-mode', 'bus')
+  await expect(icon('그라나다')).toHaveAccessibleName(/직원 지정/)
+  await expect
+    .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.legModes)
+    .toEqual({ 'E2E-2-s2': 'bus' })
+  await row.getByRole('button', { name: /^그라나다 .*도착 ·/ }).click()
+  await page.getByRole('menuitem', { name: '자동 판단' }).click()
+  await expect(icon('그라나다')).toHaveAttribute('data-mode', 'plane')
+})
+
+test('the agency sees the same icons but cannot change them, and no schedule panel', async ({ page, context }) => {
+  await seed()
+  await signIn(context, 'agency')
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'TON 0310 SPM' }).first()
+  await expect(row.getByRole('img', { name: /^바르셀로나 .*도착 · 기차/ })).toBeVisible()
+  await expect(row.getByRole('button', { name: /도착 ·/ })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /수배서 일정/ })).toHaveCount(0)
+})

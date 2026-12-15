@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { HotelInfoDialog } from '@/components/hotel-info-dialog'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
+import { FlightLine, LegIcon, TransportIcon, useModeLabel } from '@/components/transport'
 import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
 import { cityLabel } from '@/lib/i18n'
 import {
@@ -17,6 +18,7 @@ import {
   totalRooms,
 } from '@/lib/format'
 import { useApp } from '@/lib/store'
+import { stayLegs, tripFlights } from '@/lib/transport'
 import { cn } from '@/lib/utils'
 import type { Hotel, Reservation, ReservationStatus } from '@/lib/types'
 
@@ -124,14 +126,20 @@ export function HotelCell({
   reservation,
   showRequests = false,
   showBooked = false,
+  editTransport = false,
 }: {
   reservation: Reservation
   showRequests?: boolean
   /** Mark the hotels whose booking is confirmed (block secured). */
   showBooked?: boolean
+  /** Operations can change how the group reaches each city. */
+  editTransport?: boolean
 }) {
   const { t, lang, hotelById } = useApp()
+  const modeLabel = useModeLabel()
   const stays = getStays(reservation)
+  const legs = stayLegs(reservation)
+  const { arrival, departure } = tripFlights(reservation)
   const [info, setInfo] = useState<{ hotel: Hotel; booked: boolean } | null>(null)
   const booked = (stayId: string, hotel?: Hotel) =>
     Boolean(hotel) && (reservation.status === 'confirmed' || isBlockSecured(reservation, stayId))
@@ -149,6 +157,7 @@ export function HotelCell({
           {t.hotelBookedCount.replace('{n}', String(bookedCount)).replace('{total}', String(stays.length))}
         </li>
       )}
+      {arrival && <FlightLine flight={arrival} kind="arrival" />}
       {stays.map((stay, index) => {
         const hotel = hotelById(stay.hotelId)
         const nextHotel = hotelById(stays[index + 1]?.hotelId)
@@ -157,6 +166,18 @@ export function HotelCell({
           <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
               <span className="shrink-0 text-xs font-medium">{cityLabel(stay.city, lang)}</span>
+              {legs[stay.id] ? (
+                <LegIcon reservation={reservation} leg={legs[stay.id]} editable={editTransport} />
+              ) : (
+                index === 0 &&
+                arrival && (
+                  <TransportIcon
+                    mode="plane"
+                    className="self-center"
+                    title={t.transportInto.replace('{city}', cityLabel(stay.city, lang)).replace('{mode}', modeLabel('plane'))}
+                  />
+                )
+              )}
               <span className="font-mono text-[10px] text-muted-foreground">
                 {nightsBetween(stay.checkIn, stay.checkOut)}
                 {t.nightsUnit}
@@ -189,6 +210,7 @@ export function HotelCell({
           </li>
         )
       })}
+      {departure && <FlightLine flight={departure} kind="departure" />}
     </ul>
   )
 }

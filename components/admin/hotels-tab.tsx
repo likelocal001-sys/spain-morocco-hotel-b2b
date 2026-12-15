@@ -17,6 +17,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Hotel } from '@/lib/types'
 import { HotelFormDialog } from './hotel-form-dialog'
+import { HotelNoticeButton } from './hotel-notice'
 import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
 
 export function HotelsTab() {
@@ -108,6 +109,7 @@ export function HotelsTab() {
           {t.hotelCount}
         </span>
         {isManager && <TrashButton onClick={() => setTrashOpen(true)} />}
+        <HotelNoticeButton />
         <Button onClick={() => setEditing('new')}>
           <Plus aria-hidden="true" />
           {t.addHotel}

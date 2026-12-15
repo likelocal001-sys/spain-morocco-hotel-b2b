@@ -412,6 +412,8 @@ export interface Hotel {
   city: City
   stars: number
   contacts: HotelContact[]
+  /** When the one-off Like Local notice was sent to this hotel, and by whom. */
+  notice?: { sentAt: string; sentBy: string }
   feeRate: number
   rates?: Partial<Record<RoomType, number>>
   busParking: boolean

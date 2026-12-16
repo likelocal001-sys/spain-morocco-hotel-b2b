@@ -1558,6 +1558,16 @@ test.describe('hotel inquiries', () => {
     }
     await expect(page.getByRole('heading', { name: '답변 대기 4' })).toBeVisible()
 
+    // The open questions are one line per hotel; the hotel's groups open under it.
+    await expect(page.getByRole('button', { name: '가능' })).toHaveCount(0)
+    for (const h of ['Hotel Prueba', 'Hotel Segundo']) {
+      const header = page.getByRole('button', { name: new RegExp(`^${h} 2개 단체`) })
+      await expect(header).toHaveAttribute('aria-expanded', 'false')
+      await header.click()
+      await expect(header).toHaveAttribute('aria-expanded', 'true')
+    }
+    await expect(page.getByRole('button', { name: '가능' })).toHaveCount(4)
+
     // Hotel Segundo is negotiating Claim Group: still open, marked, and can be set back.
     const segundoClaim = page
       .locator('div.rounded-md.border')

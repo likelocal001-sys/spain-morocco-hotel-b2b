@@ -828,6 +828,64 @@ test.describe('order file and the block rule from the first day', () => {
 })
 
 
+test.describe('hotel rates in the hotel record', () => {
+  test('a rate change needs every term, the hotel email capture and a confirmation; a later change asks again', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    await page.getByRole('button', { name: '수정: Hotel Segundo' }).click()
+    const form = page.getByRole('dialog')
+    // Nothing about the rates changed: no extra fields are asked.
+    await expect(form.getByText('저장될 요금')).toHaveCount(0)
+    // A per-person price typed as the twin rate is caught at once.
+    await form.getByLabel('Twin (더블 포함)').fill('12')
+    await expect(form.getByText(/트윈 .*12.*너무 낮습니다/)).toBeVisible()
+    await form.getByLabel('Twin (더블 포함)').fill('115')
+    await form.getByRole('button', { name: '저장' }).last().click()
+    const alert = form.getByRole('alert')
+    await expect(alert).toContainText('요금 적용 기간')
+    await expect(alert).toContainText('IVA 포함 여부')
+    await expect(alert).toContainText('호텔 메일 캡쳐')
+    await expect(alert).toContainText('요약 확인 체크')
+    await expect(form).toBeVisible()
+
+    await form.getByLabel('요금 적용 기간 · 시작').fill('2027-01-01')
+    await form.getByLabel('요금 적용 기간 · 종료').fill('2027-03-31')
+    await form.getByRole('radiogroup', { name: '요금의 조식 기준' }).getByRole('radio', { name: '룸 온리 (RO)' }).check({ force: true })
+    await form.getByLabel('조식 별도 요금 (1인 1박)').fill('14')
+    await form.getByRole('radiogroup', { name: '부가세 IVA 10%' }).getByRole('radio', { name: '포함' }).check({ force: true })
+    await form.getByRole('radiogroup', { name: '도시세 (Tasa turística)' }).getByRole('radio', { name: '별도' }).check({ force: true })
+    await form.getByLabel('1인 1박 시티택스 (€)').fill('3')
+    await form.getByLabel('요금이 적힌 호텔 메일 캡쳐 (필수)').setInputFiles({ name: 'tarifas.png', mimeType: 'image/png', buffer: Buffer.from('89504e47', 'hex') })
+    await expect(form.getByRole('button', { name: 'tarifas.png' })).toBeVisible()
+    const summary = form.getByRole('region', { name: /저장될 요금/ })
+    await expect(summary).toContainText('트윈')
+    await expect(summary).toContainText('115')
+    const confirm = summary.getByRole('checkbox')
+    await confirm.check()
+    // Changing an amount after confirming asks for the check again.
+    await form.getByLabel('Triple').fill('150')
+    await expect(confirm).not.toBeChecked()
+    await confirm.check()
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form).toBeHidden()
+    const state = await (await fetch(`${MOCK}/__state`)).json()
+    const saved = state.hotels.find((h: { id: string }) => h.id === 'h-e2e-2').data
+    expect(saved).toMatchObject({
+      rates: { single: 90, twin: 115, triple: 150 },
+      ratesValidFrom: '2027-01-01',
+      ratesValidTo: '2027-03-31',
+      ratesIncludeBreakfast: false,
+      breakfastPrice: 14,
+      ratesIncludeVat: true,
+      cityTax: { amount: 3 },
+      ratesEvidence: { name: 'tarifas.png' },
+    })
+    expect(saved.ratesUpdatedAt).toBeTruthy()
+    expect(saved.ratesUpdatedBy).toBeTruthy()
+  })
+})
+
 test.describe('hotel meals, agency comments and the month filter', () => {
   test('meal fields are saved; comments stay between operations and that agency; lists filter by month', async ({ browser }) => {
     const opsContext = await browser.newContext({ deviceScaleFactor: 1 })
@@ -1212,6 +1270,20 @@ test.describe('hotel inquiries', () => {
       await expect(dialog).toHaveCount(0)
     }
     await expect(page.getByRole('heading', { name: '답변 대기 4' })).toBeVisible()
+
+    // Hotel Segundo is negotiating Claim Group: still open, marked, and can be set back.
+    const segundoClaim = page
+      .locator('div.rounded-md.border')
+      .filter({ has: page.getByText('Hotel Segundo', { exact: true }) })
+      .getByRole('listitem')
+      .filter({ hasText: 'Claim Group' })
+    await segundoClaim.getByRole('button', { name: '협의중' }).click()
+    await expect(segundoClaim.getByRole('button', { name: '협의중' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(segundoClaim.getByText('협의중', { exact: true }).first()).toBeVisible()
+    await expect(page.getByRole('heading', { name: '답변 대기 4' })).toBeVisible()
+    await expect
+      .poll(async () => (await (await fetch(`${MOCK}/__state`)).json()).hotel_inquiries.filter((i: { status: string }) => i.status === 'negotiating').length)
+      .toBe(1)
 
     // Hotel Prueba takes Claim Group: Hotel Segundo must be told to let it go.
     const prueba = page

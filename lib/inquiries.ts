@@ -18,7 +18,7 @@ import {
 } from './hotel-emails'
 import type { AgencyBilling, CheckRecord, Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
 
-export type InquiryStatus = 'asked' | 'accepted' | 'declined' | 'to_release' | 'released'
+export type InquiryStatus = 'asked' | 'negotiating' | 'accepted' | 'declined' | 'to_release' | 'released'
 
 export interface Inquiry {
   id: number
@@ -246,8 +246,8 @@ export function acceptPatch(
   return { ...base, negotiation, ...(r.status === 'pending' ? { status: 'in_progress' as const } : {}) }
 }
 
-/** Inquiries still waiting for the hotel's answer. */
-export const isWaiting = (i: Pick<Inquiry, 'status'>) => i.status === 'asked'
+/** Inquiries still open with the hotel: waiting for its answer, or negotiating the terms. */
+export const isWaiting = (i: Pick<Inquiry, 'status'>) => i.status === 'asked' || i.status === 'negotiating'
 
 /**
  * The hotel's block confirmation, one file for several groups: each stay gets "block secured" with the

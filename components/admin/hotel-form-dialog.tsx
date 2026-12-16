@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, History, Loader2, MapPin, Phone, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { AlertTriangle, CheckCircle2, ClipboardPaste, FileCheck2, Paperclip, History, Loader2, MapPin, Phone, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { HotelMapEmbed } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,9 @@ import { cn } from '@/lib/utils'
 import { HotelComments } from '@/components/hotel-info-dialog'
 import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
 import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
+import { ChoiceButtons } from '@/components/choice-buttons'
+import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { checkRates, cityTaxMode, hasRates, rateTermsChanged, termsKey, type RateProblem } from '@/lib/hotel-rates'
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
@@ -134,6 +137,45 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
 
   const googleName = form.location?.placeName
 
+  // Rates are entered once here and reused for every group, so a change must state every term and be confirmed.
+  const ratesInPlay = hasRates(form) && rateTermsChanged(form, hotel)
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
+  const ratesConfirmed = confirmedKey === termsKey(form)
+  const [taxChoice, setTaxChoice] = useState(() => cityTaxMode(hotel?.cityTax))
+  const rateCheck = ratesInPlay ? checkRates(form, ratesConfirmed, undefined, taxChoice) : { problems: [] as RateProblem[], warnings: [] }
+  const [tried, setTried] = useState(false)
+  const showRate = (...codes: RateProblem['code'][]) => tried && rateCheck.problems.some((p) => codes.includes(p.code))
+  const rateProblemText = (p: RateProblem) => {
+    const P = t.rtProblem
+    switch (p.code) {
+      case 'rate':
+        return P.rate(t.rtRoom[p.type])
+      case 'rateLow':
+        return P.rateLow(t.rtRoom[p.type], formatEUR(p.value, lang))
+      case 'rateHigh':
+        return P.rateHigh(t.rtRoom[p.type], formatEUR(p.value, lang))
+      default:
+        return P[p.code]
+    }
+  }
+  const evidenceRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
+  async function attachEvidence(file: File | undefined) {
+    if (!file) return
+    const problem = validateAttachment(file, 'evidence')
+    if (problem) return void toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+    setUploading(true)
+    try {
+      set('ratesEvidence', await uploadAttachment(file, 'evidence'))
+      toast.success(t.rtEvidenceAttached)
+    } catch {
+      toast.error(t.uploadFailed)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+
   const updateContact = (id: string, patch: Partial<HotelContact>) =>
     set(
       'contacts',
@@ -152,6 +194,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
     if (contacts.some((c) => c.email && !EMAIL_PATTERN.test(c.email))) return setError(t.errContactEmail)
     const nextBank = cleanBank(form.bank)
     if (bankIsChanging && !phoneVerified) return setError(t.errBankPhone)
+    if (ratesInPlay && rateCheck.problems.length) {
+      setTried(true)
+      return setError(`${t.rtMissing}: ${rateCheck.problems.map(rateProblemText).join(' · ')}`)
+    }
     const bankHistory = [...(hotel?.bankHistory ?? [])]
     if (nextBank?.iban && (bankIsChanging || !savedBank?.iban)) {
       const entry: BankChange = {
@@ -181,6 +227,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       ratesValidFrom: form.ratesValidFrom || undefined,
       ratesValidTo: form.ratesValidTo || undefined,
       breakfastPrice: positive(form.breakfastPrice),
+      ratesMailUrl: form.ratesMailUrl?.trim() || undefined,
+      ...(ratesInPlay ? { ratesUpdatedAt: new Date().toISOString(), ratesUpdatedBy: profile.fullName || profile.email } : {}),
       releaseDays: form.releaseDays == null ? undefined : Math.max(0, Math.round(form.releaseDays)),
       cancellationPolicy: form.cancellationPolicy?.trim() || undefined,
       // 0 = this city has no tax: stored, so the sheet counts as filled in.
@@ -216,12 +264,6 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   const rateItems = FEE_RATES.map((r) => ({ value: String(r), label: formatEUR(r, lang) }))
   const busLabel: Record<BusAccess, string> = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
   const busItems = BUS_ACCESS.map((b) => ({ value: b, label: busLabel[b] }))
-  const basisValue = form.ratesIncludeBreakfast == null ? 'unknown' : form.ratesIncludeBreakfast ? 'bb' : 'ro'
-  const basisItems = [
-    { value: 'unknown', label: t.ratesBasisUnknown },
-    { value: 'bb', label: t.ratesBB },
-    { value: 'ro', label: t.ratesRO },
-  ]
   const ex = (v: string) => `${t.examplePh}${v}`
 
   return (
@@ -516,44 +558,49 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
             </Label>
           </div>
 
-          <fieldset className="flex flex-col gap-2 rounded-lg border p-3">
+          <fieldset className="flex flex-col gap-2 rounded-lg border p-3" aria-describedby="h-rates-hint">
             <legend className="px-1 text-sm font-medium">{t.hotelDefaultRates}</legend>
             <div className="grid grid-cols-3 gap-2">
-              {ROOM_TYPES.map(({ key, label }) => (
-                <div key={key} className="flex flex-col gap-1">
-                  <Label htmlFor={`h-rate-${key}`} className="text-xs text-muted-foreground">
-                    {key === 'twin' ? t.twinIncludesDouble : label}
-                  </Label>
-                  <Input
-                    id={`h-rate-${key}`}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.01"
-                    placeholder="€"
-                    value={form.rates?.[key] ?? ''}
-                    onChange={(e) => {
-                      const value = Number(e.target.value)
-                      set('rates', { ...form.rates, [key]: e.target.value && value >= 0 ? value : undefined })
-                    }}
-                    className="font-mono"
-                    aria-describedby="h-rates-hint"
-                  />
-                </div>
-              ))}
+              {ROOM_TYPES.map(({ key, label }) => {
+                const bad = rateCheck.problems.some((p) => 'type' in p && p.type === key && (p.code !== 'rate' || tried))
+                return (
+                  <div key={key} className="flex flex-col gap-1">
+                    <Label htmlFor={`h-rate-${key}`} className="text-xs text-muted-foreground">
+                      {key === 'twin' ? t.twinIncludesDouble : label}
+                    </Label>
+                    <Input
+                      id={`h-rate-${key}`}
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="0.01"
+                      placeholder="€"
+                      value={form.rates?.[key] ?? ''}
+                      onChange={(e) => {
+                        const value = Number(e.target.value)
+                        set('rates', { ...form.rates, [key]: e.target.value && value >= 0 ? value : undefined })
+                      }}
+                      aria-invalid={bad || undefined}
+                      className="font-mono"
+                    />
+                  </div>
+                )
+              })}
             </div>
             <p id="h-rates-hint" className="text-[11px] text-muted-foreground">
               {t.hotelDefaultRatesHint}
             </p>
-            <div className="grid grid-cols-1 gap-2 border-t pt-2 sm:grid-cols-2">
+            {ratesInPlay && <p className="rounded-md bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary">{t.rtRequiredNote}</p>}
+            <div className="grid grid-cols-1 gap-3 border-t pt-2 sm:grid-cols-2">
               <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium">{t.ratesSeason}</span>
+                <span className={cn('text-xs font-medium', showRate('season', 'seasonOrder', 'seasonPast') && 'text-destructive')}>{t.ratesSeason}</span>
                 <div className="flex items-center gap-1.5">
                   <Input
                     type="date"
                     aria-label={`${t.ratesSeason} · ${t.dateFrom}`}
                     value={form.ratesValidFrom ?? ''}
                     onChange={(e) => set('ratesValidFrom', e.target.value || undefined)}
+                    aria-invalid={showRate('season', 'seasonOrder', 'seasonPast') || undefined}
                     className="h-8 min-w-0 font-mono text-xs"
                   />
                   <span aria-hidden="true">–</span>
@@ -563,31 +610,25 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                     value={form.ratesValidTo ?? ''}
                     min={form.ratesValidFrom}
                     onChange={(e) => set('ratesValidTo', e.target.value || undefined)}
+                    aria-invalid={showRate('season', 'seasonOrder', 'seasonPast') || undefined}
                     className="h-8 min-w-0 font-mono text-xs"
                   />
                 </div>
                 <p className="text-[11px] text-muted-foreground">{t.ratesSeasonHint}</p>
               </div>
               <div className="flex flex-col gap-1">
-                <Label htmlFor="h-basis" className="text-xs">
-                  {t.ratesBasis}
-                </Label>
-                <Select
-                  items={basisItems}
-                  value={basisValue}
-                  onValueChange={(v) => set('ratesIncludeBreakfast', v === 'unknown' || !v ? undefined : v === 'bb')}
-                >
-                  <SelectTrigger id="h-basis" className="h-8 w-full text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {basisItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <span className={cn('text-xs font-medium', showRate('breakfast', 'breakfastPrice') && 'text-destructive')}>{t.ratesBasis}</span>
+                <ChoiceButtons
+                  size="xs"
+                  label={t.ratesBasis}
+                  value={form.ratesIncludeBreakfast == null ? undefined : form.ratesIncludeBreakfast ? 'bb' : 'ro'}
+                  invalid={showRate('breakfast')}
+                  onChange={(v) => set('ratesIncludeBreakfast', v === 'bb')}
+                  options={[
+                    { value: 'bb', label: t.ratesBB },
+                    { value: 'ro', label: t.ratesRO },
+                  ]}
+                />
                 {form.ratesIncludeBreakfast === false && (
                   <Label className="flex items-center gap-2 text-[11px] font-normal">
                     {t.breakfastPrice}
@@ -599,12 +640,200 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                       placeholder="€"
                       value={form.breakfastPrice ?? ''}
                       onChange={(e) => set('breakfastPrice', numOrUndef(e.target.value))}
+                      aria-invalid={showRate('breakfastPrice') || undefined}
                       className="h-8 w-20 font-mono"
                     />
                   </Label>
                 )}
               </div>
+              <div className="flex flex-col gap-1">
+                <span className={cn('text-xs font-medium', showRate('vat') && 'text-destructive')}>{t.rtVat}</span>
+                <ChoiceButtons
+                  size="xs"
+                  label={t.rtVat}
+                  value={form.ratesIncludeVat == null ? undefined : form.ratesIncludeVat ? 'included' : 'extra'}
+                  invalid={showRate('vat')}
+                  onChange={(v) => set('ratesIncludeVat', v === 'included')}
+                  options={[
+                    { value: 'included', label: t.rtIncluded },
+                    { value: 'extra', label: t.rtExtra },
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className={cn('text-xs font-medium', showRate('cityTax', 'cityTaxAmount') && 'text-destructive')}>{t.cityTax}</span>
+                <ChoiceButtons
+                  size="xs"
+                  label={t.cityTax}
+                  value={taxChoice}
+                  invalid={showRate('cityTax')}
+                  onChange={(mode) => {
+                    setTaxChoice(mode)
+                    const maxNights = form.cityTax?.maxNights
+                    const amount = taxChoice === 'none' ? 0 : (form.cityTax?.amount ?? 0)
+                    set('cityTax', mode === 'none' ? { amount: 0, maxNights } : { amount, maxNights, included: mode === 'included' || undefined })
+                  }}
+                  options={[
+                    { value: 'included', label: t.rtIncluded },
+                    { value: 'extra', label: t.rtExtra },
+                    { value: 'none', label: t.rtNone },
+                  ]}
+                />
+                {form.cityTax && taxChoice && taxChoice !== 'none' && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Label className="flex items-center gap-2 text-[11px] font-normal">
+                      {t.rtCityTaxAmount}
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.05"
+                        placeholder="€"
+                        value={form.cityTax.amount || ''}
+                        onChange={(e) => set('cityTax', { ...form.cityTax!, amount: numOrUndef(e.target.value) ?? 0 })}
+                        aria-invalid={showRate('cityTaxAmount') || undefined}
+                        className="h-8 w-20 font-mono"
+                      />
+                    </Label>
+                    <Label className="flex items-center gap-2 text-[11px] font-normal">
+                      {t.cityTaxMaxNights}
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={form.cityTax.maxNights ?? ''}
+                        onChange={(e) => set('cityTax', { ...form.cityTax!, maxNights: numOrUndef(e.target.value) })}
+                        className="h-8 w-16 font-mono"
+                      />
+                    </Label>
+                  </div>
+                )}
+              </div>
             </div>
+
+            <div className="flex flex-col gap-1.5 border-t pt-2">
+              <span className={cn('text-xs font-medium', showRate('evidence') && 'text-destructive')}>{t.rtEvidence}</span>
+              <p className="text-[11px] text-muted-foreground">{t.rtEvidenceHint}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={evidenceRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  className="sr-only"
+                  aria-label={t.rtEvidence}
+                  onChange={(e) => {
+                    void attachEvidence(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+                <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => evidenceRef.current?.click()}>
+                  <Paperclip aria-hidden="true" />
+                  {t.rtEvidencePick}
+                </Button>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t.rtEvidencePaste}
+                  onPaste={(e) => {
+                    const file = [...e.clipboardData.items].find((i) => i.type.startsWith('image/'))?.getAsFile()
+                    if (!file) return
+                    e.preventDefault()
+                    const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'
+                    void attachEvidence(new File([file], `tarifas-${new Date().toISOString().slice(0, 10)}.${ext}`, { type: file.type }))
+                  }}
+                  className="flex min-w-40 flex-1 items-center justify-center gap-1.5 rounded-md border-2 border-dashed px-3 py-1.5 text-xs text-muted-foreground focus:border-primary focus:bg-secondary/50 focus:outline-none"
+                >
+                  <ClipboardPaste className="size-3.5" aria-hidden="true" />
+                  {t.rtEvidencePaste}
+                </div>
+              </div>
+              {form.ratesEvidence && (
+                <button
+                  type="button"
+                  onClick={() => form.ratesEvidence && void downloadAttachment(form.ratesEvidence)}
+                  className="flex w-fit items-center gap-1 text-xs font-medium text-success hover:underline"
+                >
+                  <FileCheck2 className="size-3.5" aria-hidden="true" />
+                  {form.ratesEvidence.name}
+                </button>
+              )}
+              {!form.ratesEvidence && hasRates(form) && !ratesInPlay && (
+                <p className="text-[11px] font-medium text-warning-foreground">{t.rtOldNoProof}</p>
+              )}
+              <Label htmlFor="h-rates-mail" className="mt-1 text-xs">
+                {t.rtMailUrl}
+              </Label>
+              <Input
+                id="h-rates-mail"
+                type="url"
+                inputMode="url"
+                placeholder="https://outlook.office.com/mail/…"
+                value={form.ratesMailUrl ?? ''}
+                onChange={(e) => set('ratesMailUrl', e.target.value || undefined)}
+                aria-invalid={showRate('mailUrl') || undefined}
+                className="h-8 text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">{t.rtMailUrlHint}</p>
+              {hotel?.ratesUpdatedAt && (
+                <p className="text-[11px] text-muted-foreground">{t.rtUpdated(stamp(hotel.ratesUpdatedAt, lang), hotel.ratesUpdatedBy ?? '')}</p>
+              )}
+            </div>
+
+            {ratesInPlay && (
+              <section aria-label={t.rtSummary} className="flex flex-col gap-1.5 rounded-md border-2 border-primary/30 bg-secondary/40 p-2.5">
+                <h3 className="text-xs font-semibold">{t.rtSummary}</h3>
+                <p className="font-mono text-xs">
+                  {ROOM_TYPES.filter(({ key }) => form.rates?.[key])
+                    .map(({ key }) => `${t.rtRoom[key]} ${formatEUR(form.rates![key]!, lang)}`)
+                    .join(' · ')}{' '}
+                  <span className="font-sans text-muted-foreground">({t.rtPerRoom})</span>
+                </p>
+                <p className="text-xs">
+                  {[
+                    form.ratesValidFrom && form.ratesValidTo ? `${form.ratesValidFrom} – ${form.ratesValidTo}` : '—',
+                    form.ratesIncludeBreakfast == null
+                      ? `${t.ratesBasis}: —`
+                      : form.ratesIncludeBreakfast
+                        ? t.ratesBB
+                        : `${t.ratesRO}${form.breakfastPrice ? ` · ${t.breakfastPrice} ${formatEUR(form.breakfastPrice, lang)}` : ''}`,
+                    `${t.rtVat}: ${form.ratesIncludeVat == null ? '—' : form.ratesIncludeVat ? t.rtIncluded : t.rtExtra}`,
+                    `${t.cityTax}: ${(() => {
+                      const mode = taxChoice
+                      if (!mode) return '—'
+                      if (mode === 'none') return t.rtNone
+                      const amount = form.cityTax?.amount ? ` ${formatEUR(form.cityTax.amount, lang)}` : ''
+                      return `${mode === 'included' ? t.rtIncluded : t.rtExtra}${amount}`
+                    })()}`,
+                  ].join(' · ')}
+                </p>
+                {rateCheck.warnings.map((w) => (
+                  <p key={w.code} className="flex items-center gap-1 text-xs font-semibold text-warning-foreground">
+                    <AlertTriangle className="size-3.5" aria-hidden="true" />
+                    {t.rtWarn[w.code]}
+                  </p>
+                ))}
+                <label className="flex items-start gap-2 text-xs font-medium">
+                  <Checkbox
+                    checked={ratesConfirmed}
+                    onCheckedChange={(on) => setConfirmedKey(on ? termsKey(form) : null)}
+                    aria-invalid={showRate('confirm') || undefined}
+                    className="mt-0.5"
+                  />
+                  {t.rtConfirm}
+                </label>
+                <span className="text-[11px] text-muted-foreground">{t.rtConfirmReset}</span>
+              </section>
+            )}
+            {ratesInPlay && (tried || rateCheck.problems.some((p) => p.code === 'rateLow' || p.code === 'rateHigh')) && rateCheck.problems.length > 0 && (
+              <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <p className="font-semibold">{t.rtMissing}</p>
+                <ul className="list-inside list-disc">
+                  {rateCheck.problems.map((p, i) => (
+                    <li key={i}>{rateProblemText(p)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </fieldset>
 
           <fieldset className="flex flex-col gap-3 rounded-lg border p-3">
@@ -643,42 +872,6 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 onChange={(e) => set('cancellationPolicy', e.target.value)}
                 className="text-sm"
               />
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium">{t.cityTax}</span>
-              <div className="flex flex-wrap items-center gap-3">
-                <Label className="flex items-center gap-2 text-[11px] font-normal">
-                  {t.cityTaxPerPerson}
-                  <Input
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.05"
-                    placeholder="€"
-                    value={form.cityTax?.amount || ''}
-                    onChange={(e) => set('cityTax', { ...form.cityTax, amount: numOrUndef(e.target.value) ?? 0 })}
-                    className="h-8 w-20 font-mono"
-                  />
-                </Label>
-                <Label className="flex items-center gap-2 text-[11px] font-normal">
-                  {t.cityTaxMaxNights}
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={form.cityTax?.maxNights ?? ''}
-                    onChange={(e) => set('cityTax', { amount: form.cityTax?.amount ?? 0, ...form.cityTax, maxNights: numOrUndef(e.target.value) })}
-                    className="h-8 w-16 font-mono"
-                  />
-                </Label>
-                <Label className="flex items-center gap-2 text-[11px] font-normal">
-                  <Checkbox
-                    checked={Boolean(form.cityTax?.included)}
-                    onCheckedChange={(on) => set('cityTax', { amount: form.cityTax?.amount ?? 0, ...form.cityTax, included: Boolean(on) })}
-                  />
-                  {t.cityTaxIncluded}
-                </Label>
-              </div>
             </div>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">{t.foc}</span>

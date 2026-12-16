@@ -866,6 +866,20 @@ test.describe('order file and the block rule from the first day', () => {
 
 
 test.describe('hotel rates in the hotel record', () => {
+  test('a new hotel has no city chosen beforehand: it is not saved until one is picked', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    await page.getByRole('button', { name: '호텔 등록' }).first().click()
+    const form = page.getByRole('dialog')
+    await expect(form.locator('#h-city')).toContainText('도시를 선택하세요')
+    await form.locator('#h-name-es').fill('Imperial Casablanca')
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form.getByText('투숙 도시를 입력해 주세요')).toBeVisible()
+    const state = await (await fetch(`${MOCK}/__state`)).json()
+    expect(state.hotels.some((h: { data: { nameEs: string } }) => h.data.nameEs === 'Imperial Casablanca')).toBe(false)
+  })
+
   test('a rate change needs every term, the hotel email capture and a confirmation; a later change asks again', async ({ page, context }) => {
     await signIn(context, 'admin')
     await page.goto('/')

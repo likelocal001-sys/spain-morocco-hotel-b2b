@@ -5,11 +5,14 @@ import { HotelInfoDialog } from '@/components/hotel-info-dialog'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
 import { FlightLine, LegIcon, TransportIcon, useModeLabel } from '@/components/transport'
-import { AlertTriangle, CheckCircle2, Clock } from 'lucide-react'
+import { AlertTriangle, CheckCheck, CheckCircle2, Clock, Square } from 'lucide-react'
+import { toast } from 'sonner'
+import { approvalState, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
 import {
   type DeadlineLevel,
   formatDate,
+  formatEUR,
   formatShortDate,
   getDeadline,
   getStays,
@@ -90,7 +93,9 @@ export function DeadlineCell({ reservation }: { reservation: Reservation }) {
   if (deadline.level === 'none' || !deadline.limit) {
     return <span className="text-xs text-muted-foreground">{reservation.status === 'cancelled' ? '—' : t.undecided}</span>
   }
-  const nextHotel = deadline.next && hotelById(deadline.next.stay.hotelId)
+  const { role } = useApp()
+  // Agencies see a hotel's name only once it is booked.
+  const nextHotel = deadline.next && (role !== 'client' || hotelBooked(reservation, deadline.next.stay)) ? hotelById(deadline.next.stay.hotelId) : undefined
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="font-mono text-xs tabular-nums">{formatDate(deadline.limit, lang)}</span>
@@ -135,8 +140,17 @@ export function HotelCell({
   /** Operations can change how the group reaches each city. */
   editTransport?: boolean
 }) {
-  const { t, lang, hotelById } = useApp()
+  const { t, lang, hotelById, role, approveHotels } = useApp()
+  const agency = role === 'client'
   const modeLabel = useModeLabel()
+  const [approving, setApproving] = useState(false)
+  const toApprove = agency ? staysToApprove(reservation, hotelById) : []
+  async function approve(stayIds: string[]) {
+    setApproving(true)
+    const ok = await approveHotels(reservation.id, stayIds)
+    setApproving(false)
+    if (ok) toast.success(t.approveDone(stayIds.length))
+  }
   const stays = getStays(reservation)
   const legs = stayLegs(reservation)
   const { arrival, departure } = tripFlights(reservation)
@@ -157,11 +171,30 @@ export function HotelCell({
           {t.hotelBookedCount.replace('{n}', String(bookedCount)).replace('{total}', String(stays.length))}
         </li>
       )}
+      {toApprove.length > 1 && (
+        <li>
+          <button
+            type="button"
+            disabled={approving}
+            onClick={() => approve(toApprove.map((s) => s.id))}
+            className="my-0.5 flex w-fit items-center gap-1 rounded-sm bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            <CheckCheck className="size-3.5" aria-hidden="true" />
+            {t.approveAll(toApprove.length)}
+          </button>
+        </li>
+      )}
       {arrival && <FlightLine flight={arrival} kind="arrival" />}
       {stays.map((stay, index) => {
-        const hotel = hotelById(stay.hotelId)
-        const nextHotel = hotelById(stays[index + 1]?.hotelId)
+        const assigned = hotelById(stay.hotelId)
+        // An agency sees the hotel only once it is booked; while negotiated it reads "(negotiating)".
+        const hidden = agency && Boolean(assigned) && !hotelBooked(reservation, stay)
+        const hotel = hidden ? undefined : assigned
+        const nextStay = stays[index + 1]
+        const nextHotel = nextStay && (!agency || hotelBooked(reservation, nextStay)) ? hotelById(nextStay.hotelId) : undefined
         const isBooked = showBooked && booked(stay.id, hotel)
+        const approval = approvalState(reservation, stay, assigned)
+        const rates = hotel && hotelBooked(reservation, stay) ? stayRates(reservation, stay, hotel) : undefined
         return (
           <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -194,14 +227,42 @@ export function HotelCell({
                 >
                   {hotel.nameEs}
                 </button>
+              ) : hidden ? (
+                <span className="text-[11px] font-medium text-warning-foreground">({t.hotelNegotiating})</span>
               ) : (
                 <span className="max-w-[160px] truncate text-[11px] text-muted-foreground">{`${t.unassigned} · ${stay.stars}★`}</span>
+              )}
+              {hotel && <span className="shrink-0 font-mono text-[10px] text-warning-foreground">{hotel.stars}★</span>}
+              {agency && rates && (rates.single != null || rates.twin != null) && (
+                <span className="shrink-0 font-mono text-[10px] text-foreground tabular-nums">
+                  {[rates.single != null && `S ${formatEUR(rates.single, lang)}`, rates.twin != null && `T ${formatEUR(rates.twin, lang)}`]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
               )}
               {isBooked && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm bg-success px-1 py-px text-[10px] font-bold text-white">
                   <CheckCircle2 className="size-3" aria-hidden="true" />
                   {t.hotelBooked}
                 </span>
+              )}
+              {approval === 'approved' && (
+                <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-success px-1 py-px text-[10px] font-bold text-success">
+                  <CheckCheck className="size-3" aria-hidden="true" />
+                  {t.approved}
+                </span>
+              )}
+              {agency && approval === 'pending' && (
+                <button
+                  type="button"
+                  disabled={approving}
+                  onClick={() => approve([stay.id])}
+                  aria-label={`${t.approveOne}: ${cityLabel(stay.city, lang)} · ${hotel?.nameEs ?? ''}`}
+                  className="flex shrink-0 items-center gap-1 self-center rounded-sm border border-primary px-1 py-px text-[10px] font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                >
+                  <Square className="size-3" aria-hidden="true" />
+                  {t.approveOne}
+                </button>
               )}
               <HotelMapButton hotel={hotel} compact className="self-center" />
             </div>

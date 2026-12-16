@@ -326,6 +326,8 @@ export interface Reservation {
   /** Stay id → the agency's latest answer to the shared hotel confirmation (written by the server only). */
   proofAcks?: Record<string, ProofAck>
   proofAckLog?: (ProofAck & { stayId: string })[]
+  /** Stay id → the agency approved this booked hotel at these rates (written by the server only). */
+  hotelApprovals?: Record<string, HotelApproval>
   /** Stay id → request key → the agency's answers, oldest first (server-stamped). */
   requestFollowUps?: Record<string, Record<string, RequestFollowUp[]>>
   /** Row version from the database (concurrent-edit check); never stored inside the data. */
@@ -580,4 +582,13 @@ export interface HotelBanChange {
   brand: string
   action: 'ban' | 'lift' | 'edit'
   except?: string[]
+}
+
+export interface HotelApproval {
+  hotelId: string
+  single?: number
+  twin?: number
+  at: string
+  byId?: string
+  byName?: string
 }

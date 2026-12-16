@@ -17,7 +17,7 @@ import { confirmSchedule } from '@/lib/confirm-mail'
 import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
-import type { Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
+import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
@@ -38,6 +38,8 @@ export function StayQuoteDialog({
   stay,
   hotel,
   saveLabel,
+  notice,
+  blockEvidence,
   onSave,
   onClose,
 }: {
@@ -45,6 +47,10 @@ export function StayQuoteDialog({
   stay: Stay
   hotel: Hotel
   saveLabel?: string
+  /** Why the dialog opened (e.g. the block is being secured and the agency will be asked to confirm). */
+  notice?: string
+  /** The hotel's block confirmation just attached (internal): shown as the first of the two captures. */
+  blockEvidence?: AttachedFile
   onSave: (patch: QuotePatch) => void | Promise<unknown>
   onClose: () => void
 }) {
@@ -147,6 +153,11 @@ export function StayQuoteDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
+          {notice && (
+            <p role="note" className="rounded-md bg-primary/10 px-3 py-2 text-xs font-medium text-pretty">
+              {notice}
+            </p>
+          )}
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-xs font-semibold">{t.sq.rates}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -230,8 +241,23 @@ export function StayQuoteDialog({
             <p className="text-[11px] text-muted-foreground">{t.sq.confirmByHint}</p>
           </div>
 
+          {blockEvidence && (
+            <div className="flex flex-col gap-1 border-t pt-3">
+              <span className="text-xs font-semibold">{t.sq.blockEvidence}</span>
+              <button
+                type="button"
+                onClick={() => void downloadAttachment(blockEvidence)}
+                className="flex w-fit items-center gap-1 text-xs font-medium text-success hover:underline"
+              >
+                <FileCheck2 className="size-3.5" aria-hidden="true" />
+                {blockEvidence.name}
+              </button>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5 border-t pt-3">
-            <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>{t.sq.evidence}</span>
+            <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>
+              {blockEvidence ? `② ${t.sq.evidence}` : t.sq.evidence}
+            </span>
             <p className="text-[11px] text-muted-foreground">{t.sq.evidenceHint}</p>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -249,6 +275,18 @@ export function StayQuoteDialog({
                 <Paperclip aria-hidden="true" />
                 {t.rtEvidencePick}
               </Button>
+              {blockEvidence && draft.evidence?.path !== blockEvidence.path && (
+                // The hotel often answers the conditions and the block in one email.
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  title={t.sq.sameMailHint}
+                  onClick={() => setDraft((d) => ({ ...d, evidence: blockEvidence }))}
+                >
+                  {t.sq.sameMail}
+                </Button>
+              )}
               <div
                 role="button"
                 tabIndex={0}

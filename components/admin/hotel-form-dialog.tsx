@@ -44,7 +44,8 @@ const newContact = (): HotelContact => ({ id: `c-${crypto.randomUUID()}`, name: 
 
 const emptyHotel = (): Omit<Hotel, 'id'> => ({
   nameEs: '',
-  city: 'Madrid',
+  // No city preselected: a hotel saved with the first city of the list by mistake is never offered where it is.
+  city: '',
   stars: 4,
   contacts: [newContact()],
   feeRate: DEFAULT_FEE_RATE,
@@ -421,8 +422,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   }
                 }}
               >
-                <SelectTrigger id="h-city" className="w-full">
-                  <SelectValue />
+                <SelectTrigger id="h-city" className="w-full" aria-invalid={(error === t.errCity && !form.city) || undefined}>
+                  <SelectValue placeholder={t.hotelCityChoose} />
                 </SelectTrigger>
                 <SelectContent>
                   {cityItems.map((item) => (

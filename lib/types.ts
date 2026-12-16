@@ -116,6 +116,8 @@ export interface StayNegotiation {
   requestSent?: Record<string, CheckRecord & { sig: string }>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
+  /** The price the hotel gave for this group (terms and proof), from the hotel inquiry it accepted. */
+  quote?: import('./quotes').HotelQuote
   note?: string
   amount?: number
   paymentLimit?: string

@@ -16,6 +16,7 @@ import {
   signatureLines,
   stayPeticiones,
 } from './hotel-emails'
+import type { HotelQuote } from './quotes'
 import type { AgencyBilling, CheckRecord, Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
 
 export type InquiryStatus = 'asked' | 'accepted' | 'declined' | 'to_release' | 'released'
@@ -32,6 +33,10 @@ export interface Inquiry {
   askedAt: string
   askedByName: string
   answeredAt?: string | null
+  /** The hotel's price for this group, recorded from its email (required before the hotel takes it). */
+  quote?: HotelQuote | null
+  quotedAt?: string | null
+  quotedByName?: string | null
 }
 
 export interface InquiryRow {
@@ -45,6 +50,9 @@ export interface InquiryRow {
   asked_at: string
   asked_by_name: string
   answered_at: string | null
+  quote?: HotelQuote | null
+  quoted_at?: string | null
+  quoted_by_name?: string | null
 }
 
 export const fromInquiryRow = (r: InquiryRow): Inquiry => ({
@@ -58,6 +66,9 @@ export const fromInquiryRow = (r: InquiryRow): Inquiry => ({
   askedAt: r.asked_at,
   askedByName: r.asked_by_name,
   answeredAt: r.answered_at,
+  quote: r.quote ?? null,
+  quotedAt: r.quoted_at ?? null,
+  quotedByName: r.quoted_by_name ?? null,
 })
 
 export interface OpenStay {
@@ -221,6 +232,7 @@ export function acceptPatch(
   hotelById: (id?: string) => Hotel | undefined,
   by: StaffRef,
   at = new Date().toISOString(),
+  quote?: HotelQuote | null,
 ): Partial<Reservation> {
   const base = assignHotelPatch(r, stayId, hotel.id, hotelById)
   const withHotel = { ...r, ...base } as Reservation
@@ -241,6 +253,8 @@ export function acceptPatch(
       checks,
       emailSentAt: current.emailSentAt ?? at,
       emailSignature: group ? requestSignature(withHotel, group) : current.emailSignature,
+      // The hotel's own price for this group replaces any default rates.
+      ...(quote ? { rates: { ...quote.perRoom }, rate: undefined, quote } : {}),
     },
   }
   return { ...base, negotiation, ...(r.status === 'pending' ? { status: 'in_progress' as const } : {}) }

@@ -4,6 +4,10 @@ export interface AttendanceSettings {
   graceMinutes: number
   timezone: string
   workdays: number[]
+  /** Office internet addresses (IP or range) clocking is allowed from; empty: anywhere. */
+  allowedNetworks: string[]
+  /** Only from a PC registered for the person (the first office PC each one uses is registered at once). */
+  requireDevice: boolean
 }
 
 export interface AttendanceRecord {
@@ -46,6 +50,8 @@ export const DEFAULT_SETTINGS: AttendanceSettings = {
   graceMinutes: 0,
   timezone: 'Africa/Casablanca',
   workdays: [1, 2, 3, 4, 5],
+  allowedNetworks: [],
+  requireDevice: false,
 }
 
 export const TIMEZONES = ['Africa/Casablanca', 'Europe/Madrid', 'Asia/Seoul']
@@ -157,3 +163,62 @@ export function summarize(days: DayResult[]): MonthSummary {
   }
   return s
 }
+
+/** "HH:MM" now in `tz`. */
+export function clockIn(tz: string, now = Date.now()) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now)
+}
+
+/**
+ * Which reminder a staff member should see now: clock in (a workday with no check-in yet), clock out
+ * (past the end of the day, checked in but not out), or none.
+ */
+export function attendanceReminder(
+  record: Pick<AttendanceRecord, 'checkIn' | 'checkOut' | 'kind'> | null | undefined,
+  settings: AttendanceSettings,
+  now = Date.now(),
+): 'in' | 'out' | null {
+  const today = todayIn(settings.timezone, now)
+  if (!settings.workdays.includes(new Date(`${today}T00:00:00Z`).getUTCDay())) return null
+  if (record?.kind === 'leave') return null
+  if (!record?.checkIn) return 'in'
+  if (!record.checkOut && clockIn(settings.timezone, now) >= settings.workEnd) return 'out'
+  return null
+}
+
+/** Office address lines typed by the manager: one per line (or comma), blanks dropped. */
+export function parseNetworks(text: string): string[] {
+  return [...new Set(text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean))]
+}
+
+/** The range to allow for an address seen on a refused attempt: the IPv4 itself, or the IPv6 /64 of the office line. */
+export function networkFor(ip: string): string {
+  if (!ip.includes(':')) return `${ip}/32`
+  const [head = '', tail = ''] = ip.split('::')
+  const h = head ? head.split(':') : []
+  const t = ip.includes('::') && tail ? tail.split(':') : []
+  const groups = ip.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h
+  return `${groups.slice(0, 4).map((g) => g.toLowerCase()).join(':')}::/64`
+}
+
+/** "Windows PC · Chrome" style label from a browser's user agent. */
+export function deviceLabel(ua: string | null | undefined): string {
+  const s = ua ?? ''
+  const os = /iPhone/.test(s)
+    ? 'iPhone'
+    : /iPad/.test(s)
+      ? 'iPad'
+      : /Android/.test(s)
+        ? 'Android'
+        : /Windows/.test(s)
+          ? 'Windows PC'
+          : /Mac OS X|Macintosh/.test(s)
+            ? 'Mac'
+            : /Linux/.test(s)
+              ? 'Linux'
+              : '?'
+  const browser = /Edg\//.test(s) ? 'Edge' : /Chrome\//.test(s) ? 'Chrome' : /Firefox\//.test(s) ? 'Firefox' : /Safari\//.test(s) ? 'Safari' : ''
+  return browser ? `${os} · ${browser}` : os
+}
+
+export const isMobileAgent = (ua: string | null | undefined) => /android|iphone|ipad|ipod|mobile/i.test(ua ?? '')

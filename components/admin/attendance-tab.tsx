@@ -18,6 +18,9 @@ import {
   TIMEZONES,
   evaluateMonth,
   formatDuration,
+  parseNetworks,
+  networkFor,
+  deviceLabel,
   summarize,
   timeIn,
   todayIn,
@@ -30,10 +33,11 @@ import {
 } from '@/lib/attendance'
 import type { Dict } from '@/lib/i18n'
 import { useApp, type Profile } from '@/lib/store'
+import { deviceToken } from '@/lib/attendance-device'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
-const SETTINGS_KEY = 'attendance-settings'
+export const SETTINGS_KEY = 'attendance-settings'
 
 interface AttendanceRow {
   id: number
@@ -59,10 +63,10 @@ const toRecord = (r: AttendanceRow): AttendanceRecord => ({
   editedAt: r.edited_at,
 })
 
-async function fetchSettings(): Promise<AttendanceSettings> {
+export async function fetchSettings(): Promise<AttendanceSettings> {
   const { data, error } = await createClient()
     .from('attendance_settings')
-    .select('work_start, work_end, grace_minutes, timezone, workdays')
+    .select('work_start, work_end, grace_minutes, timezone, workdays, allowed_networks, require_device')
     .eq('id', 1)
     .maybeSingle()
   if (error) throw error
@@ -73,6 +77,8 @@ async function fetchSettings(): Promise<AttendanceSettings> {
     graceMinutes: data.grace_minutes,
     timezone: data.timezone,
     workdays: data.workdays ?? DEFAULT_SETTINGS.workdays,
+    allowedNetworks: data.allowed_networks ?? [],
+    requireDevice: Boolean(data.require_device),
   }
 }
 
@@ -88,7 +94,7 @@ async function fetchMonth([, month]: [string, string]): Promise<AttendanceRecord
   return (data as AttendanceRow[]).map(toRecord)
 }
 
-async function fetchToday([, userId, date]: [string, string, string]): Promise<AttendanceRecord | null> {
+export async function fetchToday([, userId, date]: [string, string, string]): Promise<AttendanceRecord | null> {
   const { data, error } = await createClient()
     .from('attendance')
     .select('id, user_id, work_date, check_in, check_out, kind, note, edited_by_email, edited_at')
@@ -128,27 +134,37 @@ function statusLabel(status: DayStatus, t: Dict) {
   return labels[status]
 }
 
-function TodayCard({ settings }: { settings: AttendanceSettings }) {
-  const { t, profile } = useApp()
+/** Clock in or out from this PC. Refusals (not the office network, not a registered PC) say why. */
+export function usePunch(onDone?: () => void | Promise<unknown>) {
+  const { t } = useApp()
   const { mutate } = useSWRConfig()
-  const today = todayIn(settings.timezone)
-  const key: [string, string, string] = ['attendance-today', profile.id, today]
-  const { data: record, mutate: mutateToday } = useSWR(key, fetchToday)
   const [busy, setBusy] = useState(false)
-
   const punch = async (action: 'clock_in' | 'clock_out') => {
     setBusy(true)
-    const { error } = await createClient().rpc(action)
+    const { data, error } = await createClient().rpc(action, { p_device: deviceToken() })
     setBusy(false)
-    if (error) {
-      console.error('[v0] attendance punch failed:', error)
-      toast.error(t.attFailed)
-      return
+    const refused = (data as { refused?: string } | null)?.refused
+    if (error || refused) {
+      if (error) console.error('[v0] attendance punch failed:', error)
+      toast.error(refused === 'network' ? t.attRefusedNetwork : refused === 'device' ? t.attRefusedDevice : t.attFailed, {
+        duration: 10000,
+      })
+      return false
     }
     toast.success(action === 'clock_in' ? t.attClockedIn : t.attClockedOut)
-    await mutateToday()
-    await mutate((k) => Array.isArray(k) && k[0] === 'attendance-month')
+    await mutate((k) => Array.isArray(k) && (k[0] === 'attendance-today' || k[0] === 'attendance-month'))
+    await onDone?.()
+    return true
   }
+  return { punch, busy }
+}
+
+function TodayCard({ settings }: { settings: AttendanceSettings }) {
+  const { t, profile } = useApp()
+  const today = todayIn(settings.timezone)
+  const key: [string, string, string] = ['attendance-today', profile.id, today]
+  const { data: record } = useSWR(key, fetchToday)
+  const { punch, busy } = usePunch()
 
   const weekday = t.attWeekdays[new Date(`${today}T00:00:00Z`).getUTCDay()]
 
@@ -212,6 +228,7 @@ function SettingsDialog({
   const { t } = useApp()
   const { mutate } = useSWRConfig()
   const [draft, setDraft] = useState(settings)
+  const [networks, setNetworks] = useState(settings.allowedNetworks.join('\n'))
   const [saving, setSaving] = useState(false)
 
   const save = async () => {
@@ -224,6 +241,8 @@ function SettingsDialog({
         grace_minutes: Math.min(120, Math.max(0, Math.round(draft.graceMinutes) || 0)),
         timezone: draft.timezone,
         workdays: [...draft.workdays].sort(),
+        allowed_networks: parseNetworks(networks),
+        require_device: draft.requireDevice,
         updated_at: new Date().toISOString(),
       })
       .eq('id', 1)
@@ -306,6 +325,28 @@ function SettingsDialog({
                 </label>
               ))}
             </div>
+          </fieldset>
+          <fieldset className="col-span-2 flex flex-col gap-2 border-t pt-3">
+            <legend className="mb-1 text-sm font-medium">{t.attOfficeTitle}</legend>
+            <Label htmlFor="att-networks" className="text-xs">
+              {t.attNetworks}
+            </Label>
+            <Textarea
+              id="att-networks"
+              rows={3}
+              className="font-mono text-xs"
+              value={networks}
+              onChange={(e) => setNetworks(e.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground">{t.attNetworksHint}</p>
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox
+                className="mt-0.5"
+                checked={draft.requireDevice}
+                onCheckedChange={(checked) => setDraft((d) => ({ ...d, requireDevice: checked === true }))}
+              />
+              {t.attRequireDevice}
+            </label>
           </fieldset>
         </div>
         <DialogFooter>
@@ -552,6 +593,154 @@ async function exportExcel(
   URL.revokeObjectURL(url)
 }
 
+interface DeviceRow {
+  id: number
+  user_id: string
+  user_agent: string | null
+  ip: string | null
+  status: 'pending' | 'approved' | 'revoked'
+  created_at: string
+  last_used_at: string | null
+}
+
+interface RejectionRow {
+  id: number
+  user_id: string
+  at: string
+  action: string
+  reason: 'network' | 'device'
+  ip: string | null
+  user_agent: string | null
+}
+
+async function fetchOfficeAccess() {
+  const db = createClient()
+  const [devices, rejections] = await Promise.all([
+    db.from('attendance_devices').select('id, user_id, user_agent, ip, status, created_at, last_used_at').order('created_at', { ascending: false }),
+    db.from('attendance_rejections').select('id, user_id, at, action, reason, ip, user_agent').order('at', { ascending: false }).limit(30),
+  ])
+  if (devices.error) throw devices.error
+  if (rejections.error) throw rejections.error
+  return { devices: devices.data as DeviceRow[], rejections: rejections.data as RejectionRow[] }
+}
+
+/** Manager: the PCs staff clock from (approve a new one, stop a lost one) and the attempts that were refused. */
+function OfficeAccess({ settings }: { settings: AttendanceSettings }) {
+  const { t, members, profile } = useApp()
+  const { mutate } = useSWRConfig()
+  const { data, mutate: reload } = useSWR('attendance-office-access', fetchOfficeAccess)
+  const name = (id: string) => {
+    const m = members.find((x) => x.id === id)
+    return m ? memberName(m) : id.slice(0, 8)
+  }
+  const when = (iso: string | null) => (iso ? `${iso.slice(5, 10)} ${timeIn(iso, settings.timezone)}` : '—')
+  const done = async (error: unknown, message = t.attSaved) => {
+    if (error) {
+      console.error('[v0] attendance office access failed:', error)
+      toast.error(t.attFailed)
+      return
+    }
+    toast.success(message)
+    await reload()
+  }
+  const setStatus = async (device: DeviceRow, status: DeviceRow['status']) => {
+    const { error } = await createClient()
+      .from('attendance_devices')
+      .update({ status, decided_by_email: profile.email, decided_at: new Date().toISOString() })
+      .eq('id', device.id)
+    await done(error)
+  }
+  const remove = async (device: DeviceRow) => {
+    const { error } = await createClient().from('attendance_devices').delete().eq('id', device.id)
+    await done(error)
+  }
+  const allow = async (ip: string) => {
+    const db = createClient()
+    const next = [...new Set([...settings.allowedNetworks, networkFor(ip)])]
+    const { error } = await db.from('attendance_settings').update({ allowed_networks: next, updated_at: new Date().toISOString() }).eq('id', 1)
+    if (!error) await db.from('attendance_rejections').delete().eq('ip', ip)
+    await mutate(SETTINGS_KEY)
+    await done(error, t.attAllowed)
+  }
+  const statusText = { pending: t.attDevicePending, approved: t.attDeviceApproved, revoked: t.attDeviceRevoked }
+  const statusStyle = {
+    pending: 'bg-warning/20 text-warning-foreground border-transparent',
+    approved: 'bg-success/15 text-success border-transparent',
+    revoked: 'bg-muted text-muted-foreground border-transparent',
+  }
+  const devices = data?.devices ?? []
+  const rejections = data?.rejections ?? []
+  return (
+    <section aria-labelledby="att-office-title" className="flex flex-col gap-3 rounded-md border bg-card p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 id="att-office-title" className="text-sm font-semibold">
+          {t.attOfficeTitle}
+        </h3>
+        <p className="font-mono text-[11px] text-muted-foreground">
+          {settings.allowedNetworks.length ? settings.allowedNetworks.join(' · ') : '—'}
+          {settings.requireDevice && ` · ${t.attDevicesTitle}`}
+        </p>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <h4 className="text-xs font-semibold text-muted-foreground">{t.attDevicesTitle}</h4>
+          {devices.length === 0 && <p className="text-xs text-muted-foreground">{t.attNoneYet}</p>}
+          <ul className="flex flex-col divide-y text-xs" aria-label={t.attDevicesTitle}>
+            {devices.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-2 py-1.5" data-device={d.status}>
+                <span className="font-medium">{name(d.user_id)}</span>
+                <span>{deviceLabel(d.user_agent)}</span>
+                <Badge variant="outline" className={statusStyle[d.status]}>
+                  {statusText[d.status]}
+                </Badge>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {t.attDeviceLastUsed} {when(d.last_used_at ?? d.created_at)} · {d.ip ?? '—'}
+                </span>
+                <span className="ml-auto flex gap-1">
+                  {d.status !== 'approved' && (
+                    <Button size="xs" variant="outline" onClick={() => setStatus(d, 'approved')}>
+                      {t.attDeviceApprove}
+                    </Button>
+                  )}
+                  {d.status === 'approved' && (
+                    <Button size="xs" variant="outline" onClick={() => setStatus(d, 'revoked')}>
+                      {t.attDeviceRevoke}
+                    </Button>
+                  )}
+                  <Button size="xs" variant="ghost" onClick={() => remove(d)}>
+                    {t.attDeviceDelete}
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <h4 className="text-xs font-semibold text-muted-foreground">{t.attRejectionsTitle}</h4>
+          {rejections.length === 0 && <p className="text-xs text-muted-foreground">{t.attNoneYet}</p>}
+          <ul className="flex flex-col divide-y text-xs" aria-label={t.attRejectionsTitle}>
+            {rejections.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                <span className="font-mono text-[11px]">{when(r.at)}</span>
+                <span className="font-medium">{name(r.user_id)}</span>
+                <span>{r.action === 'in' ? t.attCheckIn : t.attCheckOut}</span>
+                <span className="text-destructive">{r.reason === 'network' ? t.attRejectNetwork : t.attRejectDevice}</span>
+                <span className="text-muted-foreground">{deviceLabel(r.user_agent)}</span>
+                <span className="font-mono text-[11px]">{r.ip ?? '—'}</span>
+                {r.reason === 'network' && r.ip && (
+                  <Button size="xs" variant="outline" className="ml-auto" onClick={() => allow(r.ip as string)}>
+                    {t.attAllowIp}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function AttendanceTab() {
   const { t, role, profile, members } = useApp()
   const isManager = role === 'admin'
@@ -760,6 +949,8 @@ export function AttendanceTab() {
           </div>
         </section>
       )}
+
+      {isManager && <OfficeAccess settings={settings} />}
 
       {isManager && settingsOpen && (
         <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} settings={settings} />

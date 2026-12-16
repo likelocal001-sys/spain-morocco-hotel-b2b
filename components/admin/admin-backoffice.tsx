@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { setPreviewReadOnly } from '@/lib/preview-guard'
 import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
+import { AttendanceReminder } from './attendance-reminder'
 import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
@@ -41,6 +42,8 @@ export function AdminBackoffice() {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Staff themselves (never the manager's preview of them) are asked to clock in and out. */}
+      {role === 'staff' && <AttendanceReminder />}
       {staff.length > 0 && !viewed && (
         <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
           <Eye className="size-4 text-muted-foreground" aria-hidden="true" />

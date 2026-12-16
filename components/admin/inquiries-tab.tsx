@@ -9,7 +9,7 @@ import { useAgencyRef } from './spanish-email-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { canHandleStay, staffRef } from '@/lib/assignee'
 import { formatMonth, formatShortDate, getStays, nightsBetween } from '@/lib/format'
@@ -480,20 +480,29 @@ function byHotel(list: Located[]) {
 
 function HotelPicker({ id, hotels, value, onChange }: { id: string; hotels: Hotel[]; value: string; onChange: (id: string) => void }) {
   const { t } = useApp()
-  const items = hotels.map((h) => ({
-    value: h.id,
-    label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}`,
-  }))
+  const label = (h: Hotel) => `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}`
+  // Grouped by category, highest first; alphabetical inside each group.
+  const sorted = [...hotels].sort((a, b) => b.stars - a.stars || a.nameEs.localeCompare(b.nameEs))
+  const groups = [...new Set(sorted.map((h) => h.stars))].map((stars) => ({ stars, hotels: sorted.filter((h) => h.stars === stars) }))
+  const items = sorted.map((h) => ({ value: h.id, label: label(h) }))
   return (
     <Select items={items} value={value} onValueChange={(v) => v && onChange(v as string)}>
       <SelectTrigger id={id} className="w-full">
         <SelectValue placeholder={t.inqChooseHotel} />
       </SelectTrigger>
       <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
+        {groups.map((g, i) => (
+          <SelectGroup key={g.stars}>
+            {i > 0 && <SelectSeparator />}
+            <SelectLabel className="font-semibold text-foreground">
+              {g.stars}★ · {g.hotels.length}
+            </SelectLabel>
+            {g.hotels.map((h) => (
+              <SelectItem key={h.id} value={h.id}>
+                {label(h)}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         ))}
       </SelectContent>
     </Select>

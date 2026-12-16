@@ -1162,6 +1162,9 @@ test.describe('hotel inquiries', () => {
     await page.keyboard.press('Escape')
     await starGroup.getByRole('button', { name: /^전체 등급/ }).click()
     await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    // The list is grouped by category, 5★ first.
+    await expect(page.getByRole('option')).toHaveText([/Hotel Segundo · 5★/, /Hotel Prueba · 4★/])
+    await expect(page.getByRole('group', { name: '5★ · 1' })).toBeVisible()
     await page.getByRole('option', { name: /Hotel Prueba/ }).click()
     await expect(page.getByRole('button', { name: '메일 만들기 (2팀)' })).toBeVisible()
     // Untick a whole month from its heading.

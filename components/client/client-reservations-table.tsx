@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getDeadline, stayPayments, unseenRevisions } from '@/lib/format'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
+import { useOrderSheetViewer } from '@/components/order-sheet-viewer'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Reservation } from '@/lib/types'
@@ -40,6 +41,7 @@ export function ClientReservationsTable({
 }) {
   const { t } = useApp()
   const download = useAttachmentDownload()
+  const orderSheet = useOrderSheetViewer()
   const [proofId, setProofId] = useState<string | null>(null)
 
   if (reservations.length === 0) {
@@ -48,6 +50,7 @@ export function ClientReservationsTable({
 
   return (
     <>
+    {orderSheet.dialog}
     {proofId && <ProofReviewDialog reservationId={proofId} onClose={() => setProofId(null)} />}
     <Table className="min-w-[900px]">
       <TableHeader>
@@ -204,7 +207,7 @@ export function ClientReservationsTable({
                       variant="ghost"
                       size="xs"
                       title={r.orderFile.name}
-                      onClick={() => r.orderFile && download(r.orderFile)}
+                      onClick={() => orderSheet.show(r)}
                     >
                       <FileSpreadsheet aria-hidden="true" />
                       {t.orderFileBtn}

@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { blockProgress, formatEUR, formatShortDate, getDeadline, negotiationProgress, stayPayments, unseenRevisions } from '@/lib/format'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
+import { useOrderSheetViewer } from '@/components/order-sheet-viewer'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Reservation, ReservationStatus } from '@/lib/types'
@@ -61,6 +62,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
   const [deletingRes, setDeletingRes] = useState<Reservation | null>(null)
   const [trashOpen, setTrashOpen] = useState(false)
   const download = useAttachmentDownload()
+  const orderSheet = useOrderSheetViewer()
   const [status, setStatus] = useState<ReservationStatus | 'all'>('all')
   const [agency, setAgency] = useState('all')
   const [query, setQuery] = useState('')
@@ -155,6 +157,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
 
   return (
     <section ref={sectionRef} className="scroll-mt-28 rounded-md border bg-card">
+      {orderSheet.dialog}
       <DepartureCheckPanel reservations={byAgency} onOpen={setWorkspaceId} />
       <div className="flex flex-col gap-2 border-b p-3 lg:flex-row lg:flex-wrap lg:items-center">
         <label htmlFor="admin-search" className="sr-only">
@@ -382,7 +385,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                     {r.orderFile && (
                       <button
                         type="button"
-                        onClick={() => r.orderFile && download(r.orderFile)}
+                        onClick={() => orderSheet.show(r)}
                         title={r.orderFile.name}
                         className="mt-1 inline-flex w-fit items-center gap-1 rounded-sm border border-brand/40 bg-brand/5 px-1.5 py-0.5 text-left text-[11px] font-semibold text-brand hover:bg-brand/10"
                       >

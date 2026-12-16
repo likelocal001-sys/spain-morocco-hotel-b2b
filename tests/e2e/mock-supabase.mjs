@@ -231,6 +231,12 @@ async function handle(req, res) {
   const sign = path.match(/^\/storage\/v1\/object\/sign\/attachments\/(.+)$/)
   if (sign && req.method === 'POST') return send(res, 200, { signedURL: `/object/sign/attachments/${sign[1]}?token=t` })
   if (sign && req.method === 'GET') {
+    // A file uploaded in this run is served back as it was (e.g. an order Excel to show in the page).
+    const stored = state.files?.[decodeURIComponent(sign[1])]
+    if (stored) {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+      return res.end(stored)
+    }
     res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Disposition': 'attachment; filename="proof.png"' })
     return res.end(PNG)
   }
@@ -239,7 +245,25 @@ async function handle(req, res) {
 
   const upload = path.match(/^\/storage\/v1\/object\/attachments\/(.+)$/)
   if (upload && req.method === 'POST') {
-    await readBody(req).catch(() => null)
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const raw = Buffer.concat(chunks)
+    // Browsers send the file as multipart form data: keep the bytes of its file part.
+    const boundary = (req.headers['content-type'] ?? '').match(/boundary=(.+)$/)?.[1]
+    let file = raw
+    if (boundary) {
+      const sep = Buffer.from(`--${boundary}`)
+      const parts = []
+      for (let at = raw.indexOf(sep); at !== -1; ) {
+        const next = raw.indexOf(sep, at + sep.length)
+        if (next === -1) break
+        parts.push(raw.subarray(at + sep.length + 2, next - 2))
+        at = next
+      }
+      const part = parts.find((p) => /filename=/.test(p.subarray(0, 300).toString())) ?? parts.at(-1)
+      if (part) file = part.subarray(part.indexOf('\r\n\r\n') + 4)
+    }
+    state.files = { ...(state.files ?? {}), [decodeURIComponent(upload[1])]: file }
     return send(res, 200, { Key: `attachments/${upload[1]}`, Id: upload[1] })
   }
 
@@ -382,6 +406,13 @@ async function handle(req, res) {
       }
       agency.billing_log = [...agency.billing_log, { action: args.p_approve ? 'approved' : 'rejected', at, byName: user.full_name, note: args.p_note }]
       return send(res, 200, agency)
+    }
+    if (rpc[1] === 'create_reservation') {
+      const id = `SPM-E2E-${state.reservations.length + 1}`
+      const data = { ...args.payload, id, agencyId: user.agency_id ?? 'ag-1', status: 'pending', paid: false, createdAt: new Date().toISOString() }
+      const row = { id, agency_id: data.agencyId, status: 'pending', data, version: 0 }
+      state.reservations.unshift(row)
+      return send(res, 200, rowWithData(row).data)
     }
     return send(res, 404, { message: `rpc ${rpc[1]} not mocked` })
   }

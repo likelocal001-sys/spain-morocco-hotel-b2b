@@ -2,7 +2,7 @@
 
 import { Menu } from '@base-ui/react/menu'
 import { Bus, CalendarDays, Check, ExternalLink, Plane, Ship, TrainFront } from 'lucide-react'
-import { useAttachmentDownload } from '@/hooks/use-attachment-download'
+import { useOrderSheetViewer } from '@/components/order-sheet-viewer'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { TRANSPORT_MODES, modeFromScheduleText, stayLegs, type Leg } from '@/lib/transport'
@@ -200,7 +200,7 @@ export function ScheduleButton({ reservation, open, onToggle }: { reservation: R
 /** The order's SCHEDULE table, as the agency wrote it, with the move of each day. */
 export function SchedulePanel({ reservation }: { reservation: Reservation }) {
   const { t, lang } = useApp()
-  const download = useAttachmentDownload()
+  const orderSheet = useOrderSheetViewer()
   const label = useModeLabel()
   const legs = stayLegs(reservation)
   const days = reservation.schedule ?? []
@@ -210,6 +210,7 @@ export function SchedulePanel({ reservation }: { reservation: Reservation }) {
   }
   return (
     <section className="rounded-md border bg-card p-3" aria-label={t.scheduleTitle}>
+      {orderSheet.dialog}
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">
           {t.scheduleTitle} · {reservation.groupName}
@@ -219,7 +220,7 @@ export function SchedulePanel({ reservation }: { reservation: Reservation }) {
           {reservation.orderFile && (
             <button
               type="button"
-              onClick={() => reservation.orderFile && download(reservation.orderFile)}
+              onClick={() => orderSheet.show(reservation)}
               className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
             >
               {t.scheduleOpenFile}

@@ -186,14 +186,24 @@ export function attendanceReminder(
   return null
 }
 
+/** Milliseconds until today's end of work in the office's time zone (undefined once it has passed). */
+export function msUntilWorkEnd(settings: AttendanceSettings, now = Date.now()): number | undefined {
+  const end = new Date(zonedToUtc(todayIn(settings.timezone, now), settings.workEnd, settings.timezone)).getTime()
+  return end > now ? end - now : undefined
+}
+
 /** Office address lines typed by the manager: one per line (or comma), blanks dropped. */
 export function parseNetworks(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean))]
 }
 
-/** The range to allow for an address seen on a refused attempt: the IPv4 itself, or the IPv6 /64 of the office line. */
+/**
+ * The range to allow for an address seen on a refused attempt: the office line's IPv4 block (/24, since the
+ * provider moves the office between several addresses in it, e.g. .23, .75, .216) or its IPv6 /64. The
+ * registered-PC check still applies inside the block.
+ */
 export function networkFor(ip: string): string {
-  if (!ip.includes(':')) return `${ip}/32`
+  if (!ip.includes(':')) return `${ip.split('.').slice(0, 3).join('.')}.0/24`
   const [head = '', tail = ''] = ip.split('::')
   const h = head ? head.split(':') : []
   const t = ip.includes('::') && tail ? tail.split(':') : []

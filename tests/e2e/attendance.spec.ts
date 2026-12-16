@@ -53,7 +53,7 @@ test('outside the office network clocking is refused; the manager can allow the 
   await expect(refused).toContainText('사무실 밖 인터넷')
   await refused.getByRole('button', { name: '이 주소 허용' }).click()
   await expect(manager.getByText('사무실 주소에 추가했습니다.')).toBeVisible()
-  expect((await state()).attendance_settings[0].allowed_networks).toEqual(['41.92.115.23/32', '41.92.115.216/32'])
+  expect((await state()).attendance_settings[0].allowed_networks).toEqual(['41.92.115.23/32', '41.92.115.0/24'])
 
   await page.getByRole('dialog').getByRole('button', { name: '출근하기' }).click()
   await expect(page.getByText('출근이 기록되었습니다.')).toBeVisible()

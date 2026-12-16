@@ -284,7 +284,7 @@ async function handle(req, res) {
         state.attendance_rejections.push({ id: Date.now() + Math.random(), user_id: user.id, at: new Date().toISOString(), action, reason, ip, user_agent: ua, device_id })
         return send(res, 200, { refused: reason })
       }
-      if (settings.allowed_networks.length && !settings.allowed_networks.some((n) => n.split('/')[0] === ip)) return refuse('network')
+      if (settings.allowed_networks.length && !settings.allowed_networks.some((n) => (n.endsWith('.0/24') ? ip.startsWith(n.slice(0, -4)) : n.split('/')[0] === ip))) return refuse('network')
       if (settings.require_device) {
         const token = args.p_device
         if (!token || token.length < 20) return refuse('device')

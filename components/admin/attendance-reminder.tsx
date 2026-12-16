@@ -5,24 +5,28 @@ import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DEFAULT_SETTINGS, attendanceReminder, todayIn } from '@/lib/attendance'
+import { DEFAULT_SETTINGS, attendanceReminder, msUntilWorkEnd, todayIn } from '@/lib/attendance'
 import { useApp } from '@/lib/store'
 import { SETTINGS_KEY, fetchSettings, fetchToday, usePunch } from './attendance-tab'
 
 const SNOOZE_KEY = 'attendance-snooze'
 const SNOOZE_MS = 30 * 60 * 1000
 
-function snoozedUntil(): number {
+type Snooze = { due: 'in' | 'out'; until: number } | null
+
+/** "Later" hides only the reminder it was pressed on: putting off clocking in never hides the 18:00 clock-out. */
+function readSnooze(): Snooze {
   try {
-    return Number(sessionStorage.getItem(SNOOZE_KEY)) || 0
+    const v = JSON.parse(sessionStorage.getItem(SNOOZE_KEY) ?? 'null')
+    return v && (v.due === 'in' || v.due === 'out') && typeof v.until === 'number' ? v : null
   } catch {
-    return 0
+    return null
   }
 }
 
 /**
- * Staff only: as soon as the system opens on a workday without a check-in, a window asks to clock in (and,
- * after the end of the day, to clock out). "Later" hides it for 30 minutes; it comes back on every visit.
+ * Staff only: as soon as the system opens on a workday without a check-in, a window asks to clock in; at the
+ * end of the day (18:00 on the dot) it asks to clock out. "Later" hides it for 30 minutes.
  */
 export function AttendanceReminder() {
   const { t, profile } = useApp()
@@ -30,9 +34,10 @@ export function AttendanceReminder() {
   const today = todayIn(settings.timezone)
   const { data: record, isLoading: loadingToday } = useSWR(['attendance-today', profile.id, today] as [string, string, string], fetchToday, {
     refreshInterval: 5 * 60 * 1000,
+    revalidateOnFocus: true,
   })
   const [now, setNow] = useState(() => Date.now())
-  const [snooze, setSnooze] = useState(snoozedUntil)
+  const [snooze, setSnooze] = useState<Snooze>(readSnooze)
   const { punch, busy } = usePunch()
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
@@ -40,12 +45,29 @@ export function AttendanceReminder() {
   const notified = useRef<string | null>(null)
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60 * 1000)
-    return () => clearInterval(id)
+    const tick = () => setNow(Date.now())
+    const id = setInterval(tick, 30 * 1000)
+    // Back to the tab (or the PC wakes up): check at once instead of at the next tick.
+    const onVisible = () => document.visibilityState === 'visible' && tick()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', tick)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', tick)
+    }
   }, [])
 
+  // The clock-out window opens at the end of work exactly, not up to a tick later.
+  useEffect(() => {
+    const wait = msUntilWorkEnd(settings)
+    if (wait === undefined || wait > 24 * 60 * 60 * 1000) return
+    const id = setTimeout(() => setNow(Date.now()), wait + 200)
+    return () => clearTimeout(id)
+  }, [settings, today])
+
   const due = isLoading || loadingToday ? null : attendanceReminder(record, settings, now)
-  const open = due !== null && now >= snooze
+  const open = due !== null && !(snooze?.due === due && now < snooze.until)
 
   // A system notification too, once per reminder, when the browser allows it.
   useEffect(() => {
@@ -62,13 +84,14 @@ export function AttendanceReminder() {
   }, [open, permission, due, today, t])
 
   const later = () => {
-    const until = Date.now() + SNOOZE_MS
+    if (!due) return
+    const next = { due, until: Date.now() + SNOOZE_MS }
     try {
-      sessionStorage.setItem(SNOOZE_KEY, String(until))
+      sessionStorage.setItem(SNOOZE_KEY, JSON.stringify(next))
     } catch {
       // Private mode: the snooze lasts for this page only.
     }
-    setSnooze(until)
+    setSnooze(next)
   }
 
   const enableNotifications = async () => {

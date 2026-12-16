@@ -67,11 +67,7 @@ function initialState() {
     reservation('E2E-3', { groupName: 'Conflict Group', createdAt: '2026-12-01T07:00:00.000Z' }),
   ]
   return {
-    profiles: [
-      ...Object.values(USERS),
-      // A staff member who never signs in during tests: the manager previews their screen.
-      { id: '33333333-3333-4333-8333-333333333333', email: 'said@test.local', full_name: 'Said', role: 'staff', agency_id: null },
-    ].map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
+    profiles: [...Object.values(USERS)].map((u) => ({ ...u, company: null, created_at: '2026-11-01T00:00:00Z' })),
     agencies: [{ id: 'ag-1', name_ko: '테스트여행사', name_es: 'Agencia Test', billing: null, billing_pending: null, billing_log: [] }],
     hotels: [
       { id: hotel.id, data: hotel, version: 0, updated_at: '2026-11-01T00:00:00Z' },
@@ -103,6 +99,15 @@ function initialState() {
       { id: 3, user_id: USERS.admin.id, reservation_id: 'E2E-2', kind: 'new_reservation', detail: { group: 'Claim Group' }, created_at: new Date().toISOString(), read_at: null },
     ],
     member_change_log: [],
+    // Every day a workday, so the reminder shows whatever day the tests run.
+    attendance_settings: [
+      { id: 1, work_start: '00:00:00', work_end: '23:59:00', grace_minutes: 0, timezone: 'Africa/Casablanca', workdays: [0, 1, 2, 3, 4, 5, 6], allowed_networks: ['41.92.115.23/32'], require_device: true },
+    ],
+    attendance: [],
+    attendance_devices: [],
+    attendance_rejections: [],
+    // The address the stand-in server "sees" for every request (Cloudflare's cf-connecting-ip).
+    clientIp: '41.92.115.23',
     recoveries: [],
     passwordChanges: [],
     failNextPatch: null,
@@ -188,6 +193,10 @@ async function handle(req, res) {
     return send(res, 200, { ok: true })
   }
   if (path === '/__state') return send(res, 200, state)
+  if (path === '/__set') {
+    Object.assign(state, await readBody(req))
+    return send(res, 200, { ok: true })
+  }
   if (path === '/__failNextPatch') {
     state.failNextPatch = (await readBody(req)).message
     return send(res, 200, { ok: true })
@@ -239,6 +248,46 @@ async function handle(req, res) {
   if (rpc) {
     const args = await readBody(req)
     if (rpc[1] === 'notify_departure_checks') return send(res, 200, 0)
+    if (rpc[1] === 'clock_in' || rpc[1] === 'clock_out') {
+      // Same rules as public.attendance_gate: office address, then a PC registered for this person.
+      const settings = state.attendance_settings[0]
+      const action = rpc[1] === 'clock_in' ? 'in' : 'out'
+      const ip = state.clientIp
+      const ua = req.headers['user-agent'] ?? ''
+      const refuse = (reason, device_id = null) => {
+        state.attendance_rejections.push({ id: Date.now() + Math.random(), user_id: user.id, at: new Date().toISOString(), action, reason, ip, user_agent: ua, device_id })
+        return send(res, 200, { refused: reason })
+      }
+      if (settings.allowed_networks.length && !settings.allowed_networks.some((n) => n.split('/')[0] === ip)) return refuse('network')
+      if (settings.require_device) {
+        const token = args.p_device
+        if (!token || token.length < 20) return refuse('device')
+        let device = state.attendance_devices.find((d) => d.token_hash === token)
+        if (device && device.user_id !== user.id) return refuse('device', device.id)
+        if (!device) {
+          const first = !/android|iphone|ipad|ipod|mobile/i.test(ua) && !state.attendance_devices.some((d) => d.user_id === user.id && d.status === 'approved')
+          device = { id: state.attendance_devices.length + 1, user_id: user.id, token_hash: token, user_agent: ua, ip, status: first ? 'approved' : 'pending', created_at: new Date().toISOString(), last_used_at: null }
+          state.attendance_devices.push(device)
+        }
+        if (device.status !== 'approved') return refuse('device', device.id)
+        device.last_used_at = new Date().toISOString()
+      }
+      const date = new Intl.DateTimeFormat('en-CA', { timeZone: settings.timezone }).format(new Date())
+      let row = state.attendance.find((r) => r.user_id === user.id && r.work_date === date)
+      const now = new Date().toISOString()
+      if (action === 'in') {
+        if (!row) {
+          row = { id: state.attendance.length + 1, user_id: user.id, work_date: date, check_in: now, check_out: null, kind: 'work', note: null, edited_by_email: null, edited_at: null, check_in_ip: ip, check_out_ip: null }
+          state.attendance.push(row)
+        }
+        row.check_in ??= now
+      } else {
+        if (!row?.check_in) return send(res, 400, { message: 'not clocked in', code: 'P0001' })
+        row.check_out = now
+        row.check_out_ip = ip
+      }
+      return send(res, 200, row)
+    }
     if (rpc[1] === 'set_city_owner') {
       const body = args
       state.city_owners = state.city_owners.filter((c) => c.city.toLowerCase() !== body.p_city.toLowerCase())

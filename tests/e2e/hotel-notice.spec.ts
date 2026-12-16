@@ -5,7 +5,7 @@ test.beforeEach(async () => {
   await resetMock()
 })
 
-test('hotel notice: one prefilled Outlook email per hotel, marked sent for the whole team', async ({ browser }) => {
+test('hotel notice: one prefilled Outlook email per hotel; opening it marks it sent for the whole team', async ({ browser }) => {
   const context = await browser.newContext({ deviceScaleFactor: 1, viewport: { width: 1400, height: 900 } })
   await context.route('https://outlook.office.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>outlook</p>' }))
   await signIn(context, 'admin')
@@ -30,21 +30,26 @@ test('hotel notice: one prefilled Outlook email per hotel, marked sent for the w
   expect(body).toMatch(/Un cordial saludo,\n\n$/)
   expect(body).not.toMatch(/Marruecos|Maroc|Tanger/)
   await popup.close()
+  // Opening the email ticked it as sent; the row stays so a wrong tick can be undone.
+  await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 1 / 2')
+  await expect(dialog.getByRole('checkbox', { name: /^보냄 · / }).first()).toBeChecked()
+  await dialog.getByRole('checkbox', { name: /^보냄 · / }).first().click()
+  await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 0 / 2')
 
   // Month filter: only the hotel of the March group.
   await dialog.getByRole('combobox', { name: '예약이 있는 달' }).click()
   await page.getByRole('option', { name: '2027년 3월 · 1' }).click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 0 / 1')
-  await expect(dialog.getByRole('button', { name: '보냄 표시' })).toHaveCount(1)
+  await expect(dialog.getByRole('checkbox', { name: /^보냄 · / })).toHaveCount(1)
   await dialog.getByRole('combobox', { name: '예약이 있는 달' }).click()
   await page.getByRole('option', { name: '전체 월' }).click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 0 / 2')
 
-  await dialog.getByRole('button', { name: '보냄 표시' }).first().click()
+  // Already sent yesterday without the mark: tick the boxes.
+  await dialog.getByRole('checkbox', { name: '보냄 · Hotel Segundo' }).click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 1 / 2')
-  await dialog.getByRole('button', { name: '보냄 표시' }).click()
+  await dialog.getByRole('checkbox', { name: '보냄 · Hotel Prueba' }).click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 2 / 2')
-  await expect(dialog).toContainText('보낼 호텔이 없습니다')
   await expect
     .poll(async () => {
       const state = await mock('/__state')
@@ -54,7 +59,7 @@ test('hotel notice: one prefilled Outlook email per hotel, marked sent for the w
 
   // Undo from the full list.
   await dialog.getByRole('checkbox', { name: '안 보낸 호텔만' }).click()
-  await dialog.getByRole('button', { name: '취소' }).first().click()
+  await dialog.getByRole('checkbox', { name: '보냄 · Hotel Prueba' }).click()
   await expect(dialog.getByTestId('notice-progress')).toHaveText('보냄 1 / 2')
   await context.close()
 })

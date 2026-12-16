@@ -1,7 +1,7 @@
 'use client'
 
 import { Fragment, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, PenLine, ShieldAlert, Upload, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, PenLine, RefreshCw, ShieldAlert, Upload, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -9,7 +9,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ProductUrlText } from '@/components/product-url'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { buildBookingInput, formNights, formRooms, type BookingFormState } from '@/components/client/booking-form'
+import { buildBookingInput, formNights, formRooms, initialForm, type BookingFormState } from '@/components/client/booking-form'
+import {
+  findExistingBooking,
+  mergeOrderForm,
+  nearbyBookings,
+  orderChanges,
+  type MatchHow,
+  type OrderChange,
+} from '@/components/client/order-update'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { editableView, needsApproval } from '@/lib/proposal'
+import type { NewReservationInput } from '@/lib/store'
 import { NewBookingDialog } from '@/components/client/new-booking-dialog'
 import { describeCondition } from '@/lib/conditions'
 import { DEFAULT_BLOCK } from '@/lib/pax-files'
@@ -27,7 +38,7 @@ import { canonicalCity, resolveCity, suggestCities } from '@/lib/city-match'
 import { useCitiesInUse } from '@/components/city-input'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { AttachedFile, OrderFlight, RequestTag, RoomCounts, ScheduleDay } from '@/lib/types'
+import type { AttachedFile, OrderFlight, RequestTag, Reservation, RoomCounts, ScheduleDay } from '@/lib/types'
 import { uploadAttachment } from '@/lib/attachments'
 import type { StayDraft } from '@/components/client/stay-editor'
 
@@ -46,8 +57,21 @@ interface ImportItem {
   schedule: ScheduleDay[]
   flights: OrderFlight[]
   duplicate: boolean
+  /** Booking this sheet updates ('' = a new booking): the agency uploading its order Excel again. */
+  target: string
+  match?: MatchHow
   /** Set after ordering. */
-  result?: { id: string } | { failed: true }
+  result?: { id: string; updated?: boolean } | { failed: true }
+}
+
+const NEW_BOOKING = 'new'
+
+/** What placing an item does: a new booking, or the update of an existing one with the sheet laid over it. */
+interface Plan {
+  existing?: Reservation
+  form: BookingFormState
+  built: { error: string } | { input: NewReservationInput }
+  changes: OrderChange[]
 }
 
 type Step = 'upload' | 'review' | 'confirm' | 'done'
@@ -350,6 +374,58 @@ function EvidenceLine({ evidence }: { evidence?: Evidence }) {
   )
 }
 
+function ChangeList({ changes, existing }: { changes: OrderChange[]; existing: Reservation }) {
+  const { t, lang } = useApp()
+  const city = (c: string) => cityLabel(c, lang)
+  const range = (a: string, b: string) => `${formatShortDate(a, lang)}–${formatShortDate(b, lang)}`
+  const text = (c: OrderChange) => {
+    switch (c.kind) {
+      case 'stayAdded':
+        return `${t.reuploadStayAdded}: ${city(c.city)} ${range(c.checkIn, c.checkOut)}`
+      case 'stayRemoved':
+        return `${t.reuploadStayRemoved}: ${city(c.city)} ${range(c.checkIn, c.checkOut)}${c.hadHotel ? ` · ${t.reuploadHadHotel}` : ''}`
+      case 'stayDates':
+        return `${city(c.city)}: ${range(...c.from)} → ${range(...c.to)}`
+      case 'stayStars':
+        return `${city(c.city)}: ${c.from}★ → ${c.to}★`
+      case 'stayNote':
+        return `${city(c.city)}: ${t.reuploadNote}`
+      case 'conditions':
+        return t.reuploadConditions
+      case 'schedule':
+        return t.reuploadSchedule
+      case 'flights':
+        return t.reuploadFlights
+      case 'productUrl':
+        return t.reuploadUrl
+      case 'file':
+        return t.reuploadFile
+    }
+  }
+  if (!changes.length) return <p className="text-xs text-muted-foreground">{t.reuploadNoChange}</p>
+  return (
+    <div className="flex flex-col gap-1">
+      <ul className="flex flex-col gap-0.5 text-xs">
+        {changes.map((c, i) => (
+          <li
+            key={i}
+            className={cn(
+              'flex items-center gap-1',
+              c.kind === 'stayRemoved' ? 'font-semibold text-destructive' : c.kind === 'file' ? 'text-muted-foreground' : 'font-medium',
+            )}
+          >
+            <RefreshCw className="size-3 shrink-0" aria-hidden="true" />
+            {text(c)}
+          </li>
+        ))}
+      </ul>
+      {needsApproval(existing) && changes.some((c) => !['schedule', 'flights', 'file', 'productUrl'].includes(c.kind)) && (
+        <p className="text-xs text-warning-foreground">{t.reuploadNeedsApproval}</p>
+      )}
+    </div>
+  )
+}
+
 function RoomInputs({ rooms, onChange, idPrefix }: { rooms: RoomCounts; onChange: (r: RoomCounts) => void; idPrefix: string }) {
   return (
     <div className="flex items-center gap-1.5">
@@ -375,7 +451,7 @@ function RoomInputs({ rooms, onChange, idPrefix }: { rooms: RoomCounts; onChange
 
 /** Agency uploads its order Excel (one sheet per group), reviews and fixes each group, then places the orders. */
 export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t, lang, reservations, currentAgencyId, addReservation } = useApp()
+  const { t, lang, reservations, currentAgencyId, addReservation, editReservation } = useApp()
   const citiesInUse = useCitiesInUse()
   const [step, setStep] = useState<Step>('upload')
   const [items, setItems] = useState<ImportItem[]>([])
@@ -389,23 +465,32 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
   const [bulkRooms, setBulkRooms] = useState<RoomCounts>({ single: 0, twin: 0, triple: 0 })
   const [submitting, setSubmitting] = useState(false)
 
-  const existingNames = useMemo(
-    () =>
-      new Set(
-        reservations
-          .filter((r) => r.agencyId === currentAgencyId && r.status !== 'cancelled')
-          .map((r) => r.groupName.trim()),
-      ),
+  const agencyBookings = useMemo(
+    () => reservations.filter((r) => r.agencyId === currentAgencyId && r.status !== 'cancelled'),
     [reservations, currentAgencyId],
   )
 
+  const planOf = (item: ImportItem): Plan => {
+    const existing = item.target ? agencyBookings.find((r) => r.id === item.target) : undefined
+    if (!existing) return { form: item.form, built: buildBookingInput(item.form, t, citiesInUse), changes: [] }
+    const form = mergeOrderForm(initialForm(editableView(existing)), item.form)
+    const built = buildBookingInput(form, t, citiesInUse)
+    return { existing, form, built, changes: 'input' in built ? orderChanges(existing, built.input, item) : [] }
+  }
+  const plans = new Map(items.map((i) => [i.key, planOf(i)]))
+  const plan = (item: ImportItem) => plans.get(item.key)!
+
   const included = items.filter((i) => i.include && !('id' in (i.result ?? {})))
+  const targetCount = new Map<string, number>()
+  for (const i of included) if (i.target) targetCount.set(i.target, (targetCount.get(i.target) ?? 0) + 1)
   const problems = new Map(
     items.map((i) => {
-      const built = buildBookingInput(i.form, t, citiesInUse)
-      return [i.key, 'error' in built ? built.error : null]
+      const built = plan(i).built
+      if ('error' in built) return [i.key, built.error]
+      return [i.key, i.target && (targetCount.get(i.target) ?? 0) > 1 ? t.reuploadSameTarget : null]
     }),
   )
+  const updates = included.filter((i) => i.target).length
   const canConfirm = included.length > 0 && included.every((i) => !problems.get(i.key))
 
   function reset() {
@@ -443,14 +528,28 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
       setFileName(file.name)
       setOrderFile(file)
       setFailedSheets(failed.map((f) => f.sheet))
+      // Sheets of an order already placed update that booking instead of adding it again.
+      const taken = new Set<string>()
       setItems(
         orders.map((o) => {
-          const duplicate = existingNames.has(o.groupName)
+          const found = findExistingBooking(o.groupName, o.stays[0]?.checkIn, agencyBookings.filter((r) => !taken.has(r.id)))
+          if (found) taken.add(found.id)
+          const existing = found && agencyBookings.find((r) => r.id === found.id)
+          const form = toForm(o, citiesInUse)
+          const changed =
+            !existing ||
+            (() => {
+              const merged = buildBookingInput(mergeOrderForm(initialForm(editableView(existing)), form), t, citiesInUse)
+              return 'error' in merged || orderChanges(existing, merged.input, o).length > 0
+            })()
+          const duplicate = !found && agencyBookings.some((r) => r.groupName.trim() === o.groupName)
           return {
             key: `${o.sheet}-${Math.random().toString(36).slice(2, 6)}`,
             sheet: o.sheet,
-            include: !duplicate,
-            form: toForm(o, citiesInUse),
+            include: !duplicate && changed,
+            form,
+            target: found?.id ?? '',
+            match: found?.how,
             hotelText: o.hotelText,
             excelNights: o.nights,
             area: o.area,
@@ -484,12 +583,21 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
       }
     }
     let ok = 0
+    let updated = 0
     for (const item of included) {
-      const built = buildBookingInput(item.form, t, citiesInUse)
+      const { built, existing } = plan(item)
       if ('error' in built) continue
       const fromSheet = {
         ...(item.schedule.length ? { schedule: item.schedule } : {}),
         ...(item.flights.length ? { flights: item.flights } : {}),
+      }
+      if (existing) {
+        // Same booking: the sheet's content goes through the usual edit (approval once hotels are involved);
+        // schedule, flights and the new file are saved with it.
+        editReservation(existing.id, built.input, { ...fromSheet, ...(attached ? { orderFile: attached, orderSheet: item.sheet } : {}) })
+        updated++
+        patch(item.key, { result: { id: existing.id, updated: true } })
+        continue
       }
       const created = await addReservation(
         attached ? { ...built.input, ...fromSheet, orderFile: attached, orderSheet: item.sheet } : { ...built.input, ...fromSheet },
@@ -500,6 +608,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
     setSubmitting(false)
     setStep('done')
     if (ok) toast.success(t.importDoneToast.replace('{n}', String(ok)))
+    if (updated) toast.success(t.reuploadDoneToast.replace('{n}', String(updated)))
   }
 
   const period = (form: BookingFormState) =>
@@ -556,6 +665,10 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                 <span className="text-sm font-medium text-primary">{parsing ? t.importReading : t.importChoose}</span>
                 <span className="text-xs text-muted-foreground">{t.importHint}</span>
               </label>
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                <RefreshCw className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                {t.reuploadHint}
+              </p>
             </div>
           )}
 
@@ -582,7 +695,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                   variant="outline"
                   disabled={bulkRooms.single + bulkRooms.twin + bulkRooms.triple === 0}
                   onClick={() =>
-                    setItems((prev) => prev.map((i) => (i.include ? { ...i, form: { ...i.form, rooms: { ...bulkRooms } } } : i)))
+                    setItems((prev) => prev.map((i) => (i.include && !i.target ? { ...i, form: { ...i.form, rooms: { ...bulkRooms } } } : i)))
                   }
                 >
                   {t.importApplyAll}
@@ -592,6 +705,13 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
               <ul className="flex flex-col gap-2">
                 {items.filter((i) => !(i.result && 'id' in i.result)).map((item) => {
                   const problem = problems.get(item.key)
+                  const { existing, changes } = plan(item)
+                  const choices = nearbyBookings(item.form.stays[0]?.checkIn, agencyBookings)
+                  if (existing && !choices.includes(existing)) choices.unshift(existing)
+                  const targetItems = [
+                    { value: NEW_BOOKING, label: t.reuploadAsNew },
+                    ...choices.map((r) => ({ value: r.id, label: `${r.groupName} · ${r.id} · ${formatShortDate(r.checkIn, lang)}` })),
+                  ]
                   return (
                     <li
                       key={item.key}
@@ -607,12 +727,21 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           onCheckedChange={(on) => patch(item.key, { include: Boolean(on) })}
                           aria-label={`${t.importInclude}: ${item.form.groupName}`}
                         />
-                        <Input
-                          value={item.form.groupName}
-                          onChange={(e) => patch(item.key, { form: { ...item.form, groupName: e.target.value } })}
-                          aria-label={t.groupName}
-                          className="h-8 w-44 font-mono text-sm font-semibold"
-                        />
+                        {existing ? (
+                          <span className="flex items-center gap-1.5 font-mono text-sm font-semibold">
+                            <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-primary">
+                              {t.reuploadBadge}
+                            </span>
+                            {existing.groupName}
+                          </span>
+                        ) : (
+                          <Input
+                            value={item.form.groupName}
+                            onChange={(e) => patch(item.key, { form: { ...item.form, groupName: e.target.value } })}
+                            aria-label={t.groupName}
+                            className="h-8 w-44 font-mono text-sm font-semibold"
+                          />
+                        )}
                         <span className="font-mono text-xs text-muted-foreground">
                           {t.importSheet} {item.sheet} · {period(item.form)} · {formNights(item.form)}
                           {t.nightsUnit}
@@ -626,6 +755,40 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           <PenLine aria-hidden="true" />
                           {t.importEdit}
                         </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/20 bg-secondary/40 px-2.5 py-2">
+                        <Label htmlFor={`${item.key}-target`} className="text-xs font-medium">
+                          {t.reuploadTarget}
+                        </Label>
+                        <Select
+                          items={targetItems}
+                          value={item.target || NEW_BOOKING}
+                          onValueChange={(v) => {
+                            const target = !v || v === NEW_BOOKING ? '' : String(v)
+                            patch(item.key, { target, match: undefined, include: true })
+                          }}
+                        >
+                          <SelectTrigger id={`${item.key}-target`} size="sm" className="min-w-0 flex-1 bg-card sm:max-w-md">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {targetItems.map((o) => (
+                              <SelectItem key={o.value} value={o.value}>
+                                {o.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {item.match && (
+                          <span className="text-[11px] text-muted-foreground">
+                            {item.match === 'name' ? t.reuploadByName : item.match === 'ref' ? t.reuploadByRef : t.reuploadByDate}
+                          </span>
+                        )}
+                        {existing && (
+                          <div className="w-full">
+                            <ChangeList changes={changes} existing={existing} />
+                          </div>
+                        )}
                       </div>
                       {item.form.productUrl && (
                         <p className="flex flex-wrap items-baseline gap-x-2 text-xs">
@@ -665,6 +828,9 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           snippets={item.evidence.map((e) => e.snippet)}
                         />
                       </div>
+                      {existing ? (
+                        <p className="text-xs text-muted-foreground">{t.reuploadKeeps}</p>
+                      ) : (
                       <div className="flex flex-wrap items-center gap-3">
                         <span className="text-xs font-medium">{t.roomsByType}</span>
                         <RoomInputs
@@ -677,6 +843,7 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                           {t.roomsUnit}
                         </span>
                       </div>
+                      )}
                       {(item.duplicate || item.warnings.length > 0) && (
                         <ul className="flex flex-col gap-0.5 text-xs text-warning-foreground">
                           {item.duplicate && (
@@ -706,17 +873,25 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
           {step === 'confirm' && (
             <div className="flex flex-col gap-3">
               <ol className="flex flex-col divide-y rounded-lg border">
-                {included.map((item, n) => (
+                {included.map((item, n) => {
+                  const { existing, changes, form } = plan(item)
+                  return (
                   <li key={item.key} className="flex flex-col gap-1 px-3 py-2.5">
                     <p className="flex flex-wrap items-baseline gap-2">
                       <span className="font-mono text-xs text-muted-foreground">{n + 1}.</span>
-                      <span className="font-mono font-semibold">{item.form.groupName}</span>
+                      {existing && (
+                        <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                          {t.reuploadBadge} · {existing.id}
+                        </span>
+                      )}
+                      <span className="font-mono font-semibold">{form.groupName}</span>
                       <span className="font-mono text-xs text-muted-foreground">
-                        {period(item.form)} · {formNights(item.form)}
-                        {t.nightsUnit} · {formRooms(item.form)}
-                        {t.roomsUnit} (S{item.form.rooms.single} / T{item.form.rooms.twin} / Tr{item.form.rooms.triple})
+                        {period(form)} · {formNights(form)}
+                        {t.nightsUnit} · {formRooms(form)}
+                        {t.roomsUnit} (S{form.rooms.single} / T{form.rooms.twin} / Tr{form.rooms.triple})
                       </span>
                     </p>
+                    {existing && <ChangeList changes={changes} existing={existing} />}
                     <StayCheckTable form={item.form} excelNights={item.excelNights} />
                     {item.form.specialConditions.map((c) => (
                       <p key={c.id} className="text-xs font-semibold text-destructive">
@@ -724,10 +899,12 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                       </p>
                     ))}
                   </li>
-                ))}
+                  )
+                })}
               </ol>
               <p className="rounded-md border-2 border-primary/30 bg-secondary/60 px-3 py-2 text-sm">
-                {t.importConfirmNote.replace('{n}', String(included.length))}
+                {t.importConfirmNote.replace('{n}', String(included.length - updates))}
+                {updates > 0 && ` ${t.reuploadConfirmNote.replace('{n}', String(updates))}`}
               </p>
             </div>
           )}
@@ -743,9 +920,9 @@ export function ExcelImportDialog({ open, onOpenChange }: { open: boolean; onOpe
                     ) : (
                       <XCircle className="size-4 text-destructive" aria-hidden="true" />
                     )}
-                    <span className="font-mono font-semibold">{i.form.groupName}</span>
+                    <span className="font-mono font-semibold">{plan(i).existing?.groupName ?? i.form.groupName}</span>
                     <span className="ml-auto font-mono text-xs text-muted-foreground">
-                      {'id' in i.result! ? i.result.id : t.importFailed}
+                      {'id' in i.result! ? `${i.result.updated ? `${t.reuploadUpdated} · ` : ''}${i.result.id}` : t.importFailed}
                     </span>
                   </li>
                 ))}

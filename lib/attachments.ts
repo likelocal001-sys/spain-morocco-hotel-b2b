@@ -67,3 +67,13 @@ export async function downloadAttachment(file: AttachedFile): Promise<DownloadRe
   link.remove()
   return 'ok'
 }
+
+/** The stored file's bytes (e.g. to show an order Excel in the page). */
+export async function readAttachment(file: AttachedFile): Promise<ArrayBuffer> {
+  if (!file.path) throw new Error('legacy')
+  const { data, error } = await createClient().storage.from(ATTACHMENT_BUCKET).createSignedUrl(file.path, 60)
+  if (error || !data?.signedUrl) throw error ?? new Error('sign')
+  const res = await fetch(data.signedUrl)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.arrayBuffer()
+}

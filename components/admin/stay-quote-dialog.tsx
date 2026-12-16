@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'quote'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'quote' | 'confirmBy'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -56,6 +56,7 @@ export function StayQuoteDialog({
           depositPercent: (current.deposit ?? 0) > 0 ? current.deposit : undefined,
           evidence: current.quote.evidence,
           mailUrl: current.quote.mailUrl,
+          confirmBy: current.confirmBy,
         }
       : { rates: {} },
   )
@@ -64,7 +65,7 @@ export function StayQuoteDialog({
   const confirmed = confirmedKey === key
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
-  const problems = checkQuote(draft, rooms, confirmed)
+  const problems = checkQuote(draft, rooms, confirmed, stay.checkIn)
   const has = (code: QuoteProblem['code']) => tried && problems.some((p) => p.code === code)
   const rateBad = (k: RoomType) => tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
   const total = stayTotal(draft.rates, rooms, nights)
@@ -111,6 +112,7 @@ export function StayQuoteDialog({
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
         deposit,
+        confirmBy: draft.confirmBy,
         quote: {
           at: new Date().toISOString(),
           byId: by.id,
@@ -205,6 +207,22 @@ export function StayQuoteDialog({
             </div>
           </fieldset>
 
+          <div className="flex flex-col gap-1 border-t pt-3">
+            <Label htmlFor="sq-confirm-by" className={cn('text-xs font-semibold', (has('confirmBy') || has('confirmByRange')) && 'text-destructive')}>
+              {t.sq.confirmBy}
+            </Label>
+            <Input
+              id="sq-confirm-by"
+              type="date"
+              value={draft.confirmBy ?? ''}
+              max={stay.checkIn}
+              onChange={(e) => setDraft((d) => ({ ...d, confirmBy: e.target.value || undefined }))}
+              aria-invalid={has('confirmBy') || has('confirmByRange') || undefined}
+              className="h-8 w-44 font-mono text-xs"
+            />
+            <p className="text-[11px] text-muted-foreground">{t.sq.confirmByHint}</p>
+          </div>
+
           <div className="flex flex-col gap-1.5 border-t pt-3">
             <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>{t.sq.evidence}</span>
             <p className="text-[11px] text-muted-foreground">{t.sq.evidenceHint}</p>
@@ -276,6 +294,11 @@ export function StayQuoteDialog({
               {total != null && (
                 <p className="text-xs">
                   {t.sq.total(nights)}: <span className="font-mono font-semibold">{formatEUR(total, lang)}</span>
+                </p>
+              )}
+              {draft.confirmBy && (
+                <p className="text-xs">
+                  {t.sq.confirmBy}: <span className="font-mono font-semibold">{formatDate(draft.confirmBy, lang)}</span>
                 </p>
               )}
               <p className="text-xs font-medium">

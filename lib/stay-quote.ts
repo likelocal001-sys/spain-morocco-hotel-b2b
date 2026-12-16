@@ -14,6 +14,8 @@ export interface QuoteDraft {
   depositPercent?: number
   evidence?: AttachedFile
   mailUrl?: string
+  /** The date the agency must confirm by (when the hotel's block expires). */
+  confirmBy?: string
 }
 
 export type QuoteProblem =
@@ -22,11 +24,19 @@ export type QuoteProblem =
   | { code: 'deposit' }
   | { code: 'depositPercent' }
   | { code: 'evidence' }
+  | { code: 'confirmBy' }
+  | { code: 'confirmByRange' }
   | { code: 'mailUrl' }
   | { code: 'confirm' }
 
 /** Everything that stops the quote from being saved, in reading order. */
-export function checkQuote(q: QuoteDraft, rooms: RoomCounts, confirmed: boolean): QuoteProblem[] {
+export function checkQuote(
+  q: QuoteDraft,
+  rooms: RoomCounts,
+  confirmed: boolean,
+  checkIn = '9999-12-31',
+  today = new Date().toISOString().slice(0, 10),
+): QuoteProblem[] {
   const problems: QuoteProblem[] = []
   for (const type of TYPES) {
     if (!(rooms[type] > 0)) continue
@@ -40,6 +50,9 @@ export function checkQuote(q: QuoteDraft, rooms: RoomCounts, confirmed: boolean)
     if (p == null || !Number.isInteger(p) || p < 1 || p > 100) problems.push({ code: 'depositPercent' })
   }
   if (!q.evidence) problems.push({ code: 'evidence' })
+  // The agency needs time to decide, and the block cannot outlast the stay.
+  if (!q.confirmBy) problems.push({ code: 'confirmBy' })
+  else if (q.confirmBy < today || q.confirmBy > checkIn) problems.push({ code: 'confirmByRange' })
   if (q.mailUrl?.trim() && !/^https:\/\/\S+$/i.test(q.mailUrl.trim())) problems.push({ code: 'mailUrl' })
   if (!confirmed) problems.push({ code: 'confirm' })
   return problems

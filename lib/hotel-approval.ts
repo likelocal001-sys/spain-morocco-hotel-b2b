@@ -1,6 +1,8 @@
-// What the agency sees of each stay's hotel, and its approval of it. While a hotel is only being
-// negotiated the agency sees "(negotiating)", never the name; once booked (block secured, or the whole
-// booking confirmed) it sees the name, the category and the single/twin rates, and approves them.
+// What the agency sees of each stay's hotel, and its final say on it. We block a hotel first (to hold the
+// rooms), then record this booking's quote (rates of these dates, deposit, the hotel's email and the date the
+// block expires); the agency is notified and confirms the hotel, or turns it down with a reason. While a hotel
+// is only being negotiated the agency sees "(negotiating)", never the name. Nothing that costs money (the
+// hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
 import { getStays, isBlockSecured } from './format'
 import type { Hotel, Reservation, Stay } from './types'
 
@@ -8,7 +10,7 @@ import type { Hotel, Reservation, Stay } from './types'
 export const hotelBooked = (r: Reservation, stay: Pick<Stay, 'id' | 'hotelId'>) =>
   Boolean(stay.hotelId) && (r.status === 'confirmed' || isBlockSecured(r, stay.id))
 
-/** Single and twin rate of the stay: as negotiated, else the hotel's own rates. */
+/** Single and twin rate of the stay: as quoted, else the hotel's own rates. */
 export function stayRates(r: Reservation, stay: Pick<Stay, 'id'>, hotel?: Pick<Hotel, 'rates'>) {
   const n = r.negotiation?.[stay.id]
   return {
@@ -17,28 +19,47 @@ export function stayRates(r: Reservation, stay: Pick<Stay, 'id'>, hotel?: Pick<H
   }
 }
 
-export type ApprovalState = 'negotiating' | 'unassigned' | 'pending' | 'approved'
+/**
+ * - unassigned / negotiating: nothing for the agency to decide yet
+ * - noQuote: booked, but this booking's quote is not recorded yet
+ * - pending: waiting for the agency to confirm (or turn down)
+ * - approved: the agency confirmed this hotel at these rates, deposit and email
+ * - rejected: the agency turned this hotel (this quote) down
+ */
+export type ApprovalState = 'negotiating' | 'unassigned' | 'noQuote' | 'pending' | 'approved' | 'rejected'
 
-/** The agency's approval counts only for the hotel and rates it was given for. */
+/** The agency's confirmation counts only for the hotel, rates, deposit and email it was given for. */
 export function approvalState(r: Reservation, stay: Stay, hotel?: Hotel): ApprovalState {
   if (!stay.hotelId) return 'unassigned'
   if (!hotelBooked(r, stay)) return 'negotiating'
+  const n = r.negotiation?.[stay.id]
   const a = r.hotelApprovals?.[stay.id]
   const rates = stayRates(r, stay, hotel)
-  const n = r.negotiation?.[stay.id]
-  // The deposit and the hotel's email are part of what was approved once the booking has its own quote.
   const quoteSame = !n?.quote || ((a?.deposit ?? 0) === (n.deposit ?? 0) && a?.quotePath === n.quote.evidence?.path)
-  return a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin && quoteSame ? 'approved' : 'pending'
+  if (a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin && quoteSame) return 'approved'
+  if (!n?.quote) return 'noQuote'
+  const no = r.hotelRejections?.[stay.id]
+  if (no && no.hotelId === stay.hotelId && no.quotePath === n.quote.evidence?.path) return 'rejected'
+  return 'pending'
 }
 
-/** Booked hotels still waiting for the agency's approval. */
+/** Booked hotels waiting for the agency's confirmation. */
 export function staysToApprove(r: Reservation, hotelById: (id?: string) => Hotel | undefined) {
   if (r.status === 'cancelled') return []
   return getStays(r).filter((s) => approvalState(r, s, hotelById(s.hotelId)) === 'pending')
 }
 
-/** Every stay has a booked hotel and the agency approved them all. */
+/** Every stay has a booked hotel and the agency confirmed them all. */
 export function allApproved(r: Reservation, hotelById: (id?: string) => Hotel | undefined) {
   const stays = getStays(r)
   return stays.length > 0 && stays.every((s) => approvalState(r, s, hotelById(s.hotelId)) === 'approved')
+}
+
+/** Days left to confirm (negative = the date has passed), when a date was given. */
+export function daysToConfirm(r: Reservation, stayId: string, today = new Date().toISOString().slice(0, 10)) {
+  const by = r.negotiation?.[stayId]?.confirmBy
+  if (!by) return undefined
+  const [y1, m1, d1] = by.split('-').map(Number)
+  const [y2, m2, d2] = today.split('-').map(Number)
+  return Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86_400_000)
 }

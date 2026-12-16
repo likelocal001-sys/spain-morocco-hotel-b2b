@@ -5,9 +5,13 @@ import { HotelInfoDialog } from '@/components/hotel-info-dialog'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
 import { FlightLine, LegIcon, TransportIcon, useModeLabel } from '@/components/transport'
-import { AlertTriangle, CheckCheck, CheckCircle2, Clock, Mail, Square } from 'lucide-react'
+import { AlertTriangle, CheckCheck, CheckCircle2, Clock, Mail, Square, XCircle } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
-import { approvalState, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
+import { approvalState, daysToConfirm, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
 import { downloadAttachment } from '@/lib/attachments'
 import { stayQuote } from '@/lib/stay-quote'
@@ -25,7 +29,7 @@ import {
 import { useApp } from '@/lib/store'
 import { stayLegs, tripFlights } from '@/lib/transport'
 import { cn } from '@/lib/utils'
-import type { Hotel, Reservation, ReservationStatus } from '@/lib/types'
+import type { Hotel, Reservation, ReservationStatus, Stay } from '@/lib/types'
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
   pending: 'border-border text-muted-foreground',
@@ -142,7 +146,7 @@ export function HotelCell({
   /** Operations can change how the group reaches each city. */
   editTransport?: boolean
 }) {
-  const { t, lang, hotelById, role, approveHotels } = useApp()
+  const { t, lang, hotelById, role, approveHotels, rejectHotel } = useApp()
   const agency = role === 'client'
   const modeLabel = useModeLabel()
   const [approving, setApproving] = useState(false)
@@ -152,6 +156,19 @@ export function HotelCell({
     const ok = await approveHotels(reservation.id, stayIds)
     setApproving(false)
     if (ok) toast.success(t.approveDone(stayIds.length))
+  }
+  const [rejecting, setRejecting] = useState<{ stay: Stay; hotel: Hotel } | null>(null)
+  const [rejectNote, setRejectNote] = useState('')
+  async function reject() {
+    if (!rejecting || !rejectNote.trim()) return
+    setApproving(true)
+    const ok = await rejectHotel(reservation.id, rejecting.stay.id, rejectNote.trim())
+    setApproving(false)
+    if (ok) {
+      toast.success(t.rejectDone)
+      setRejecting(null)
+      setRejectNote('')
+    }
   }
   const stays = getStays(reservation)
   const legs = stayLegs(reservation)
@@ -163,6 +180,28 @@ export function HotelCell({
   return (
     <ul className="flex min-w-0 flex-col gap-0.5">
       {info && <HotelInfoDialog hotel={info.hotel} booked={info.booked} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
+      {rejecting && (
+        <Dialog open onOpenChange={(o) => !o && setRejecting(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t.rejectTitle}</DialogTitle>
+              <DialogDescription>{t.rejectDesc(cityLabel(rejecting.stay.city, lang), rejecting.hotel.nameEs)}</DialogDescription>
+            </DialogHeader>
+            <Label htmlFor="reject-note" className="text-xs">
+              {t.rejectNote}
+            </Label>
+            <Textarea id="reject-note" value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} className="min-h-20 text-sm" />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setRejecting(null)}>
+                {t.cancel}
+              </Button>
+              <Button variant="destructive" disabled={!rejectNote.trim() || approving} onClick={() => void reject()}>
+                {t.rejectSend}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {showBooked && reservation.status !== 'cancelled' && (
         <li
           className={cn(
@@ -198,6 +237,7 @@ export function HotelCell({
         const approval = approvalState(reservation, stay, assigned)
         const rates = hotel && hotelBooked(reservation, stay) ? stayRates(reservation, stay, hotel) : undefined
         const quote = stayQuote(reservation, stay.id)
+        const confirmDays = daysToConfirm(reservation, stay.id)
         return (
           <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -270,20 +310,52 @@ export function HotelCell({
                   {t.approved}
                 </span>
               )}
-              {agency && approval === 'pending' && (
-                <button
-                  type="button"
-                  disabled={approving}
-                  onClick={() => approve([stay.id])}
-                  aria-label={`${t.approveOne}: ${cityLabel(stay.city, lang)} · ${hotel?.nameEs ?? ''}`}
-                  className="flex shrink-0 items-center gap-1 self-center rounded-sm border border-primary px-1 py-px text-[10px] font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+              {approval === 'rejected' && (
+                <span
+                  title={reservation.hotelRejections?.[stay.id]?.note}
+                  className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-destructive px-1 py-px text-[10px] font-bold text-destructive"
                 >
-                  <Square className="size-3" aria-hidden="true" />
-                  {t.approveOne}
-                </button>
+                  <XCircle className="size-3" aria-hidden="true" />
+                  {t.rejected}
+                </span>
+              )}
+              {approval === 'noQuote' && <span className="shrink-0 text-[10px] text-muted-foreground">({t.quotePreparing})</span>}
+              {approval === 'pending' && !agency && (
+                <span className="shrink-0 rounded-sm bg-warning/20 px-1 py-px text-[10px] font-semibold text-warning-foreground">{t.confirmPending}</span>
+              )}
+              {agency && (approval === 'pending' || approval === 'rejected') && (
+                <>
+                  <button
+                    type="button"
+                    disabled={approving}
+                    onClick={() => approve([stay.id])}
+                    aria-label={`${t.approveOne}: ${cityLabel(stay.city, lang)} · ${hotel?.nameEs ?? ''}`}
+                    className="flex shrink-0 items-center gap-1 self-center rounded-sm border border-primary px-1 py-px text-[10px] font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                  >
+                    <Square className="size-3" aria-hidden="true" />
+                    {t.approveOne}
+                  </button>
+                  {approval === 'pending' && hotel && (
+                    <button
+                      type="button"
+                      disabled={approving}
+                      onClick={() => setRejecting({ stay, hotel })}
+                      aria-label={`${t.rejectOne}: ${cityLabel(stay.city, lang)} · ${hotel.nameEs}`}
+                      className="flex shrink-0 items-center gap-1 self-center rounded-sm border border-destructive/60 px-1 py-px text-[10px] font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                    >
+                      <XCircle className="size-3" aria-hidden="true" />
+                      {t.rejectOne}
+                    </button>
+                  )}
+                </>
               )}
               <HotelMapButton hotel={hotel} compact className="self-center" />
             </div>
+            {approval === 'pending' && confirmDays !== undefined && (
+              <span className={cn('text-[10px] font-semibold', confirmDays <= 1 ? 'text-destructive' : 'text-warning-foreground')}>
+                {t.confirmBy(formatShortDate(reservation.negotiation![stay.id].confirmBy!, lang), confirmDays)}
+              </span>
+            )}
             {showRequests && <RequestTagChips tags={stay.requestTags ?? []} note={stay.requestNote} compact />}
             <RouteLink from={hotel} to={nextHotel} label={`${t.routeShort} → ${cityLabel(stays[index + 1]?.city ?? '', lang)}`} />
           </li>

@@ -118,6 +118,8 @@ export interface StayNegotiation {
   rates?: Partial<Record<RoomType, number>>
   /** Deposit the hotel asks for this booking, % of the total (0 = none). */
   deposit?: number
+  /** The agency must confirm the hotel by this date (the hotel's block expires then). */
+  confirmBy?: string
   /**
    * Who entered this booking's quoted rates and deposit. `evidence` is the hotel's email as the agency sees it
    * (commission and signatures hidden): the agency reads the other terms there.
@@ -335,6 +337,8 @@ export interface Reservation {
   proofAckLog?: (ProofAck & { stayId: string })[]
   /** Stay id → the agency approved this booked hotel at these rates (written by the server only). */
   hotelApprovals?: Record<string, HotelApproval>
+  /** Stay id → the agency turned this hotel down, with its reason (written by the server only). */
+  hotelRejections?: Record<string, HotelRejection>
   /** Stay id → request key → the agency's answers, oldest first (server-stamped). */
   requestFollowUps?: Record<string, Record<string, RequestFollowUp[]>>
   /** Row version from the database (concurrent-edit check); never stored inside the data. */
@@ -589,6 +593,16 @@ export interface HotelBanChange {
   brand: string
   action: 'ban' | 'lift' | 'edit'
   except?: string[]
+}
+
+/** The agency turned down a booked hotel (written by the server only, reject_hotel). */
+export interface HotelRejection {
+  hotelId: string
+  quotePath?: string
+  note: string
+  at: string
+  byId?: string
+  byName?: string
 }
 
 export interface HotelApproval {

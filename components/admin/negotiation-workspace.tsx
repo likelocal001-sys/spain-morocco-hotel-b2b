@@ -62,6 +62,7 @@ import { HotelTermsPanel } from './hotel-terms'
 import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
+import { banFor, banLabel } from '@/lib/hotel-bans'
 
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
@@ -137,6 +138,10 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
 
   function assignHotel(stayId: string, hotelId: string | undefined) {
     if (!r) return
+    const target = hotelById(hotelId)
+    const ban = banFor(target, r.groupName)
+    // The agency does not allow this hotel: lifted only in the hotel record.
+    if (target && ban) return void toast.error(t.banBlocked(r.groupName, target.nameEs, banLabel(ban, t.banExceptWord)))
     save(assignHotelPatch(r, stayId, hotelId, hotelById), Boolean(hotelId))
   }
 
@@ -385,7 +390,10 @@ function StayCard({
     { value: 'none', label: t.hotelNone },
     ...cityHotels.map((h) => ({
       value: h.id,
-      label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}`,
+      label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
+        const ban = banFor(h, reservation.groupName)
+        return ban ? ` · ${t.banBadge(banLabel(ban, t.banExceptWord))}` : ''
+      })()}`,
     })),
   ]
   const done = requiredDone(negotiation)
@@ -511,6 +519,11 @@ function StayCard({
                 ))}
               </SelectContent>
             </Select>
+            {hotel && banFor(hotel, reservation.groupName) && (
+              <p role="alert" className="rounded-md border border-destructive bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
+                ⛔ {t.banAssigned(banLabel(banFor(hotel, reservation.groupName)!, t.banExceptWord))}
+              </p>
+            )}
             {hotel && !hotelComplete(hotel) && (
               <p role="alert" className="rounded-md border border-destructive bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
                 {t.stayHotelIncomplete}

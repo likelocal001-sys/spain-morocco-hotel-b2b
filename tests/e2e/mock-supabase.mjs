@@ -31,6 +31,8 @@ const hotel2 = {
   nameEs: 'Hotel Segundo',
   stars: 5,
   rates: { single: 90, twin: 110, triple: 130 },
+  // Not allowed by KCT groups.
+  bans: [{ brand: 'KCT' }],
 }
 
 function reservation(id, extra = {}) {
@@ -319,14 +321,14 @@ async function handle(req, res) {
       return send(res, 200, 0)
     }
     if (rpc[1] === 'visible_hotels') {
-      // Same rules as public.visible_hotels: agencies never get notes, bank history, or the commission of hotels they have not booked.
+      // Same rules as public.visible_hotels: agencies never get notes, bank history, bans, rate proof, or the commission of hotels they have not booked.
       const booked = new Set(visible('reservations', user).flatMap((r) => [r.data.hotelId, ...(r.data.stays ?? []).map((s) => s.hotelId)]))
       return send(
         res,
         200,
         state.hotels.map((h) => {
           if (user.role !== 'client') return h
-          const { notes: _n, bankHistory: _b, feeRate, ...data } = h.data
+          const { notes: _n, bankHistory: _b, bans: _x, banHistory: _y, ratesEvidence: _e, ratesMailUrl: _m, ratesUpdatedBy: _u, feeRate, ...data } = h.data
           return { ...h, data: booked.has(h.id) ? { ...data, feeRate } : data }
         }),
       )

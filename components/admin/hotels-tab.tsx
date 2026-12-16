@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Bus, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
+import { Ban, Bus, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
 import { HotelMapButton } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -13,6 +13,7 @@ import { formatEUR, getStays } from '@/lib/format'
 import { cityLabel, cityOptions } from '@/lib/i18n'
 import { busAccessOf, byHotelName, hotelInfoGaps, type HotelInfoGap } from '@/lib/hotel-terms'
 import { hasLocation } from '@/lib/maps'
+import { banLabel } from '@/lib/hotel-bans'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import type { Hotel } from '@/lib/types'
@@ -36,6 +37,7 @@ export function HotelsTab() {
   const [editing, setEditing] = useState<Hotel | 'new' | null>(null)
 
   const [onlyIncomplete, setOnlyIncomplete] = useState(false)
+  const [onlyBanned, setOnlyBanned] = useState(false)
   const cityItems = [{ value: 'all', label: t.allCities }, ...cityOptions(lang, hotels.map((h) => h.city))]
   const gapLabel: Record<HotelInfoGap, string> = {
     address: t.gapAddress,
@@ -63,6 +65,7 @@ export function HotelsTab() {
       (city === 'all' || h.city === city) &&
       (!onlyParador || h.parador) &&
       (!onlyIncomplete || hotelInfoGaps(h).length > 0) &&
+      (!onlyBanned || Boolean(h.bans?.length)) &&
       (!q || h.nameEs.toLowerCase().includes(q))
     )
   }).sort(byHotelName)
@@ -103,6 +106,10 @@ export function HotelsTab() {
           {incompleteCount > 0 && (
             <span className="rounded-sm bg-destructive px-1.5 py-px font-mono text-[10px] font-bold text-white">{incompleteCount}</span>
           )}
+        </Label>
+        <Label className="flex w-fit items-center gap-2 text-xs font-normal">
+          <Checkbox checked={onlyBanned} onCheckedChange={(on) => setOnlyBanned(Boolean(on))} />
+          {t.banFilterOnly}
         </Label>
         <span className="text-xs text-muted-foreground sm:ml-auto">
           {rows.length}
@@ -146,6 +153,12 @@ export function HotelsTab() {
                       {t.paradorLabel}
                     </span>
                   )}
+                  {h.bans?.map((b) => (
+                    <span key={b.brand} className="flex items-center gap-0.5 rounded-sm border border-destructive px-1.5 py-px text-[10px] font-bold text-destructive">
+                      <Ban className="size-3" aria-hidden="true" />
+                      {t.banBadge(banLabel(b, t.banExceptWord))}
+                    </span>
+                  ))}
                   {gaps.length > 0 && (
                     <span className="rounded-sm bg-destructive px-1.5 py-px text-[10px] font-bold text-white">
                       {t.hotelIncomplete}

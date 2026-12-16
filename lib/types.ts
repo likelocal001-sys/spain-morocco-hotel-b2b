@@ -439,6 +439,10 @@ export interface Hotel {
   /** Who last changed the rates or their terms, and when. */
   ratesUpdatedAt?: string
   ratesUpdatedBy?: string
+  /** Agencies (by group-name brand, e.g. TON, KCT) that do not allow this hotel. */
+  bans?: HotelBan[]
+  /** Bans set and lifted, for the record. */
+  banHistory?: HotelBanChange[]
   /** Breakfast per person per night when it is not included. */
   breakfastPrice?: number
   /** Rooms can be released without penalty up to this many days before arrival. */
@@ -558,4 +562,22 @@ export interface PaxUpdate {
   fileName?: string
   /** Head count before this file (absent the first time). */
   prev?: number
+}
+
+/** A brand of groups (first word of the group name) that must not be placed in a hotel. */
+export interface HotelBan {
+  brand: string
+  /** Product codes of that brand still allowed (last word of the group name, e.g. TW in "TON 0305 02 TW"). */
+  except?: string[]
+  at?: string
+  by?: string
+  note?: string
+}
+
+export interface HotelBanChange {
+  at: string
+  by: string
+  brand: string
+  action: 'ban' | 'lift' | 'edit'
+  except?: string[]
 }

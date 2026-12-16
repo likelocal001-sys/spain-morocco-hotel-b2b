@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, FileCheck2, Landmark, Upload, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { banFor, banLabel } from '@/lib/hotel-bans'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -108,6 +109,8 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
   function handleSave(e: React.FormEvent) {
     e.preventDefault()
     if (drafts.some((d) => !d.stay.hotelId)) return setError(t.errHotel)
+    const banned = drafts.map((d) => hotelById(d.stay.hotelId)).find((h) => banFor(h, reservation.groupName))
+    if (banned) return setError(t.banBlocked(reservation.groupName, banned.nameEs, banLabel(banFor(banned, reservation.groupName)!, t.banExceptWord)))
     if (hasOpenCancelRequest(reservation)) return setError(t.errCancelRequestOpen)
     if (hasOpenRoomChange(reservation)) return setError(t.errRoomChangeOpen)
     if (openConditions(reservation, hotelById, drafts.map((d) => d.stay)).length) return setError(t.errConditionsOpen)
@@ -402,7 +405,10 @@ function StayPaymentRow({
   const hotelItems = hotels
     .filter((h) => h.city === stay.city)
     .sort((a, b) => Number(b.stars === stay.stars) - Number(a.stars === stay.stars))
-    .map((h) => ({ value: h.id, label: `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}` }))
+    .map((h) => {
+      const ban = banFor(h, reservation.groupName)
+      return { value: h.id, label: `${ban ? '⛔ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${ban ? ` · ${t.banBadge(banLabel(ban, t.banExceptWord))}` : ''}` }
+    })
   const base = `confirm-${stay.id}`
 
   return (

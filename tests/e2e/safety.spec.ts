@@ -886,6 +886,69 @@ test.describe('hotel rates in the hotel record', () => {
   })
 })
 
+test.describe('hotels an agency does not allow', () => {
+  test('marked in the hotel list, set and lifted in the hotel form; the hotel is never asked about those groups', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    for (const [id, name] of [
+      ['E2E-1', 'KCT 0310 LM'],
+      ['E2E-2', 'TON 0310 05 TW'],
+    ]) {
+      await mock('/__edit', {
+        id,
+        patch: {
+          groupName: name,
+          status: 'pending',
+          assignee: me,
+          stays: [{ id: `${id}-s1`, city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+          negotiation: {},
+        },
+      })
+    }
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    const segundo = page.getByRole('row').filter({ hasText: 'Hotel Segundo' })
+    await expect(segundo.getByText('KCT 금지')).toBeVisible()
+    await page.getByRole('checkbox', { name: '금지 호텔만' }).check()
+    await expect(page.getByRole('button', { name: /^수정: / })).toHaveCount(1)
+
+    // Ban TON too, except TW groups.
+    await page.getByRole('button', { name: '수정: Hotel Segundo' }).click()
+    const form = page.getByRole('dialog')
+    await expect(form.getByRole('checkbox', { name: 'KCT 단체 금지' })).toBeChecked()
+    await form.getByRole('checkbox', { name: 'TON 단체 금지' }).check()
+    await form.getByLabel(/^TON · 예외 코드/).fill('TON TW')
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form).toBeHidden()
+    await expect(segundo.getByText('TON (TW 제외) 금지')).toBeVisible()
+    let saved = (await (await fetch(`${MOCK}/__state`)).json()).hotels.find((h: { id: string }) => h.id === 'h-e2e-2').data
+    expect(saved.bans).toMatchObject([{ brand: 'KCT' }, { brand: 'TON', except: ['TW'] }])
+    expect(saved.banHistory).toMatchObject([{ brand: 'TON', action: 'ban', except: ['TW'] }])
+
+    // Inquiries: the KCT group is not offered to Hotel Segundo; the TW group (exception) is.
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await expect(page.getByRole('button', { name: '메일 만들기 (1팀)' })).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: 'KCT 0310 LM 2027-03-10' })).toBeDisabled()
+    await expect(page.getByText(/이 호텔 금지 · KCT 금지/)).toBeVisible()
+
+    // Lift the KCT ban: the group can be asked again.
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    await page.getByRole('button', { name: '수정: Hotel Segundo' }).click()
+    await form.getByRole('checkbox', { name: 'KCT 단체 금지' }).uncheck()
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form).toBeHidden()
+    saved = (await (await fetch(`${MOCK}/__state`)).json()).hotels.find((h: { id: string }) => h.id === 'h-e2e-2').data
+    expect(saved.bans).toMatchObject([{ brand: 'TON', except: ['TW'] }])
+    expect(saved.banHistory.map((c: { brand: string; action: string }) => `${c.brand}:${c.action}`)).toEqual(['TON:ban', 'KCT:lift'])
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await expect(page.getByRole('button', { name: '메일 만들기 (2팀)' })).toBeVisible()
+  })
+})
+
 test.describe('hotel meals, agency comments and the month filter', () => {
   test('meal fields are saved; comments stay between operations and that agency; lists filter by month', async ({ browser }) => {
     const opsContext = await browser.newContext({ deviceScaleFactor: 1 })

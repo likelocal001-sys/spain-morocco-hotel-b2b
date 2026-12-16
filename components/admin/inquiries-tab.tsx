@@ -16,6 +16,7 @@ import { formatMonth, formatShortDate, getStays, nightsBetween } from '@/lib/for
 import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
 import { byHotelName } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
+import { banFor, banLabel, isBanned } from '@/lib/hotel-bans'
 import {
   acceptPatch,
   belowStars,
@@ -132,7 +133,9 @@ export function InquiriesTab() {
     inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (isWaiting(l.inquiry) || l.inquiry.status === 'declined'))
 
   // Groups this hotel can be asked about: mine, and not asked (or turned down) there yet.
-  const eligible = (id: string, items: OpenStay[]) => items.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id))
+  // Groups whose agency does not allow the hotel are never offered to it.
+  const eligible = (id: string, items: OpenStay[]) =>
+    items.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id) && !isBanned(hotelById(id), r.groupName))
   const chooseHotel = (id: string) => {
     setHotelId(id)
     setPicked(new Set(eligible(id, shown).map(({ stay }) => stay.id)))
@@ -179,6 +182,8 @@ export function InquiriesTab() {
     const h = hotelById(l.inquiry.hotelId)
     if (!h) return
     if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
+    const ban = banFor(h, l.r.groupName)
+    if (ban) return toast.error(t.banBlocked(l.r.groupName, h.nameEs, banLabel(ban, t.banExceptWord)))
     if (!(await setStatus([l.inquiry.id], 'accepted'))) return
     updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile)))
     const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && isWaiting(o.inquiry)).length
@@ -346,13 +351,14 @@ export function InquiriesTab() {
               const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released')
               const low = hotel && belowStars(hotel, stay)
               const asked = hotel && askedHere(stay.id, hotel.id)
+              const ban = hotel && banFor(hotel, r.groupName)
               return (
                 <li key={stay.id} className={cn('flex flex-col gap-1 p-2.5 text-sm sm:flex-row sm:items-start sm:gap-3', !mineRow && 'opacity-60')}>
                   <label className="flex min-w-0 flex-1 items-start gap-2">
                     <input
                       type="checkbox"
                       className="mt-1"
-                      disabled={!hotel || !mineRow || Boolean(asked)}
+                      disabled={!hotel || !mineRow || Boolean(asked) || Boolean(ban)}
                       checked={picked.has(stay.id)}
                       onChange={(e) => toggle(stay.id, e.target.checked)}
                       aria-label={`${r.groupName} ${stay.checkIn}`}
@@ -367,6 +373,7 @@ export function InquiriesTab() {
                         {t.nightsUnit} · {paxLine(r.rooms)} · {stay.stars}★ · {r.breakfast ? 'AD' : 'SA'}
                       </span>
                       {stayPeticiones(stay) && <span className="text-xs text-muted-foreground">{stayPeticiones(stay)}</span>}
+                      {ban && <span className="text-xs font-semibold text-destructive">⛔ {t.banInquiry} · {t.banBadge(banLabel(ban, t.banExceptWord))}</span>}
                       {low && <span className="text-xs font-semibold text-destructive">{t.inqBelowStars(hotel.stars, stay.stars)}</span>}
                       {!mineRow && stay.owner && <span className="text-xs text-muted-foreground">{t.cityOwnerOnly(stay.owner.name)}</span>}
                       <SpecialDateChip reservation={{ ...r, stays: [stay] }} />
@@ -494,7 +501,10 @@ function byHotel(list: Located[]) {
 
 function HotelPicker({ id, hotels, value, onChange }: { id: string; hotels: Hotel[]; value: string; onChange: (id: string) => void }) {
   const { t } = useApp()
-  const label = (h: Hotel) => `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}`
+  const label = (h: Hotel) =>
+    `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}${
+      h.bans?.length ? ` · ⛔ ${t.banBadge(h.bans.map((b) => banLabel(b, t.banExceptWord)).join(' / '))}` : ''
+    }`
   // Grouped by category, highest first; alphabetical inside each group.
   const sorted = [...hotels].sort((a, b) => b.stars - a.stars || a.nameEs.localeCompare(b.nameEs))
   const groups = [...new Set(sorted.map((h) => h.stars))].map((stars) => ({ stars, hotels: sorted.filter((h) => h.stars === stars) }))

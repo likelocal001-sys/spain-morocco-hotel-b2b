@@ -18,6 +18,7 @@ async function fillQuote(page: Page, { single, twin, deposit, save = '저장' }:
     await dep.getByText('있음', { exact: true }).click()
     await q.getByLabel('총액의 %').fill(String(deposit))
   } else await dep.getByText('없음', { exact: true }).click()
+  await q.getByLabel('고객사 확정 기한 (필수)').fill('2027-01-15')
   await q.locator('input[type=file]').setInputFiles({ name: 'cotizacion.png', mimeType: 'image/png', buffer: Buffer.from('png') })
   await expect(q.getByRole('button', { name: 'cotizacion.png' })).toBeVisible()
   await q.getByRole('region', { name: /저장될 견적/ }).getByRole('checkbox').check()
@@ -317,6 +318,7 @@ test.describe('negotiation checklist', () => {
     await expect(alert).toContainText('싱글 요금')
     await expect(alert).toContainText('디파짓 있음/없음')
     await expect(alert).toContainText('호텔 메일 캡쳐')
+    await expect(alert).toContainText('고객사 확정 기한')
     // A room count typed as the price is refused.
     await q.locator('#sq-twin').fill('10')
     await q.locator('#sq-single').fill('90')
@@ -1078,9 +1080,9 @@ test.describe('booked hotels in the pipeline', () => {
     await signIn(context, 'admin')
     await page.goto('/')
     const row = rowOf(page, 'E2E-3')
-    await expect(row.getByText('확정 호텔 1/2')).toBeVisible()
-    await expect(row.getByText('예약 확정', { exact: true })).toHaveCount(1)
-    await expect(row.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
+    await expect(row.getByText('블록 확보 1/2')).toBeVisible()
+    await expect(row.getByText('객실 블록 확보', { exact: true })).toHaveCount(1)
+    await expect(row.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('객실 블록 확보')
   })
 })
 
@@ -1095,7 +1097,7 @@ test.describe('hotel details for agencies', () => {
 
     // Proof Group's hotel is booked (block secured): its working details are shown.
     const booked = page.getByRole('row').filter({ hasText: 'Proof Group' })
-    await expect(booked.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
+    await expect(booked.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('객실 블록 확보')
     await booked.getByRole('button', { name: 'Hotel Prueba', exact: true }).click()
     const info = page.getByRole('dialog')
     await expect(info.getByRole('region', { name: '호텔 상세 정보' })).toBeVisible()
@@ -1115,7 +1117,8 @@ test.describe('hotel details for agencies', () => {
 })
 
 test.describe('agency approval of booked hotels', () => {
-  test('a booked hotel shows its category and single/twin rates; the agency approves one, then all at once', async ({ browser }) => {
+  test('the agency sees a booked hotel with its quote and confirms it, turns one down with a reason, or confirms all at once', async ({ browser }) => {
+    const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     await mock('/__edit', {
       id: 'E2E-3',
       patch: {
@@ -1125,21 +1128,15 @@ test.describe('agency approval of booked hotels', () => {
           { id: 'E2E-3-s2', city: 'Madrid', checkIn: '2027-05-03', checkOut: '2027-05-04', stars: 5, hotelId: 'h-e2e-2' },
           { id: 'E2E-3-s3', city: 'Madrid', checkIn: '2027-05-04', checkOut: '2027-05-05', stars: 4, hotelId: 'h-e2e-2' },
           { id: 'E2E-3-s4', city: 'Madrid', checkIn: '2027-05-05', checkOut: '2027-05-06', stars: 4, hotelId: 'h-e2e' },
+          { id: 'E2E-3-s5', city: 'Madrid', checkIn: '2027-05-06', checkOut: '2027-05-07', stars: 4, hotelId: 'h-e2e' },
         ],
         negotiation: {
-          'E2E-3-s1': {
-            steps: ['optionHeld'],
-            rates: { single: 85, twin: 105 },
-            deposit: 30,
-            quote: { at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path: 'evidence/q1.png' } },
-          },
-          'E2E-3-s2': { steps: ['optionHeld'] },
-          'E2E-3-s3': { steps: ['optionHeld'], rates: { single: 70, twin: 99 } },
-          'E2E-3-s4': {
-            steps: ['quoteRequested'],
-            deposit: 50,
-            quote: { at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'secreto.png', size: 3, path: 'evidence/q4.png' } },
-          },
+          'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 30, confirmBy: '2027-04-01', quote: quote('evidence/q1.png') },
+          'E2E-3-s2': { steps: ['optionHeld'], rates: { single: 90, twin: 110 }, deposit: 0, quote: quote('evidence/q2.png') },
+          'E2E-3-s3': { steps: ['optionHeld'], rates: { single: 70, twin: 99 }, deposit: 0, quote: quote('evidence/q3.png') },
+          'E2E-3-s4': { steps: ['quoteRequested'], deposit: 50, quote: quote('evidence/q4.png') },
+          // Booked, but this booking's quote is not in yet: nothing to decide.
+          'E2E-3-s5': { steps: ['optionHeld'] },
         },
       },
     })
@@ -1148,49 +1145,65 @@ test.describe('agency approval of booked hotels', () => {
     const page = await context.newPage()
     await page.goto('/')
     const row = rowOf(page, 'E2E-3')
-    const stay = (n: number) => row.getByRole('listitem').filter({ hasText: n === 4 ? '(협의중)' : n === 1 ? 'Hotel Prueba' : n === 2 ? '€110' : '€99' })
-    // Booked: name, category, single and twin (negotiated, else the hotel's own rates).
+    const stay = (n: number) =>
+      row.getByRole('listitem').filter({ hasText: n === 4 ? '(협의중)' : n === 5 ? '조건 준비중' : n === 1 ? '€105' : n === 2 ? '€110' : '€99' })
+    // Booked: name, category, single and twin, the deposit, the hotel's email, and the date to confirm by.
+    await expect(stay(1)).toContainText('Hotel Prueba')
     await expect(stay(1)).toContainText('4★')
     await expect(stay(1)).toContainText('S €85')
-    await expect(stay(1)).toContainText('T €105')
-    // This booking's deposit and the hotel's email, for the agency to decide.
     await expect(stay(1)).toContainText('디파짓 30%')
+    await expect(stay(1)).toContainText('04.01까지 확정')
     await expect(stay(1).getByRole('button', { name: '호텔 메일 보기' })).toBeVisible()
-    await expect(row.getByRole('listitem').filter({ hasText: '(협의중)' }).getByRole('button', { name: '호텔 메일 보기' })).toHaveCount(0)
-    await expect(row.getByText('디파짓 50%')).toHaveCount(0)
     await expect(stay(2)).toContainText('Hotel Segundo')
     await expect(stay(2)).toContainText('5★')
-    await expect(stay(2)).toContainText('S €90')
-    // Still negotiated: no name.
+    await expect(stay(2)).toContainText('디파짓 없음')
+    // Still negotiated: no name, no email, no deposit.
     await expect(row.getByText('(협의중)')).toHaveCount(1)
-    await expect(row.getByRole('listitem').filter({ hasText: '(협의중)' })).not.toContainText('Hotel Prueba')
+    await expect(stay(4)).not.toContainText('Hotel Prueba')
+    await expect(stay(4).getByRole('button', { name: '호텔 메일 보기' })).toHaveCount(0)
+    await expect(row.getByText('디파짓 50%')).toHaveCount(0)
+    await expect(stay(5).getByRole('button', { name: /^확정: / })).toHaveCount(0)
+    await expect(row.getByRole('button', { name: '전체 확정 (3곳)' })).toBeVisible()
 
-    // Approve one hotel, then the remaining two at once.
-    await stay(1).getByRole('button', { name: /^승인: / }).click()
-    await expect(page.getByText('호텔 1곳을 승인했습니다.')).toBeVisible()
-    await expect(stay(1).getByText('승인 완료')).toBeVisible()
-    await row.getByRole('button', { name: '전체 승인 (2곳)' }).click()
-    await expect(page.getByText('호텔 2곳을 승인했습니다.')).toBeVisible()
-    await expect(row.getByText('승인 완료')).toHaveCount(3)
-    await expect(row.getByRole('button', { name: /전체 승인/ })).toHaveCount(0)
+    // Turn one down: a reason is required.
+    await stay(3).getByRole('button', { name: /^거부: / }).click()
+    const dialog = page.getByRole('dialog', { name: '이 호텔을 거부합니다' })
+    await expect(dialog.getByRole('button', { name: '거부하기' })).toBeDisabled()
+    await dialog.getByLabel('거부 사유 (필수)').fill('시내에서 너무 멉니다')
+    await dialog.getByRole('button', { name: '거부하기' }).click()
+    await expect(page.getByText('호텔을 거부했습니다', { exact: false })).toBeVisible()
+    await expect(stay(3).getByText('고객사 거부')).toBeVisible()
+
+    // Confirm one, then the rest at once.
+    await stay(1).getByRole('button', { name: /^확정: / }).click()
+    await expect(page.getByText('호텔 1곳을 확정했습니다.')).toBeVisible()
+    await expect(stay(1).getByText('고객사 확정')).toBeVisible()
+    await stay(2).getByRole('button', { name: /^확정: / }).click()
+    await expect(row.getByText('고객사 확정')).toHaveCount(2)
+    await expect(row.getByRole('button', { name: /전체 확정/ })).toHaveCount(0)
     const saved = (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
     expect(saved.hotelApprovals['E2E-3-s1']).toMatchObject({ hotelId: 'h-e2e', single: 85, twin: 105, deposit: 30, quotePath: 'evidence/q1.png' })
-    expect(saved.hotelApprovals['E2E-3-s2']).toMatchObject({ hotelId: 'h-e2e-2', single: 90, twin: 110 })
-    expect(saved.hotelApprovals['E2E-3-s4']).toBeUndefined()
-    // The hotel asks for another deposit: the agency approves again.
+    expect(saved.hotelApprovals['E2E-3-s3']).toBeUndefined()
+    expect(saved.hotelRejections['E2E-3-s3']).toMatchObject({ hotelId: 'h-e2e-2', note: '시내에서 너무 멉니다', quotePath: 'evidence/q3.png' })
+    // The hotel asks for another deposit: the agency confirms again.
     await mock('/__edit', { id: 'E2E-3', patch: { negotiation: { ...saved.negotiation, 'E2E-3-s1': { ...saved.negotiation['E2E-3-s1'], deposit: 50 } } } })
     await page.reload()
     await expect(stay(1)).toContainText('디파짓 50%')
-    await expect(stay(1).getByRole('button', { name: /^승인: / })).toBeVisible()
+    await expect(stay(1).getByRole('button', { name: /^확정: / })).toBeVisible()
     await context.close()
 
-    // Operations see the approvals; a changed rate asks the agency again.
-    await mock('/__edit', { id: 'E2E-3', patch: { negotiation: { ...saved.negotiation, 'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 115 } } } } })
+    // Operations see who is confirmed, waiting or turned down, and why.
     const ops = await browser.newContext({ deviceScaleFactor: 1 })
     await signIn(ops, 'admin')
     const opsPage = await ops.newPage()
     await opsPage.goto('/')
-    await expect(rowOf(opsPage, 'E2E-3').getByText('승인 완료')).toHaveCount(2)
+    const opsRow = rowOf(opsPage, 'E2E-3')
+    await expect(opsRow.getByText('고객사 확정', { exact: true })).toHaveCount(1)
+    await expect(opsRow.getByText('고객사 확정 대기')).toHaveCount(1)
+    await expect(opsRow.getByText('고객사 거부')).toHaveCount(1)
+    await opsPage.getByRole('tab', { name: '호텔 문의' }).click()
+    await expect(opsPage.getByRole('heading', { name: /고객사 확정 대기 · 거부/ })).toBeVisible()
+    await expect(opsPage.getByText('고객사 거부: 시내에서 너무 멉니다')).toBeVisible()
     await ops.close()
   })
 })
@@ -1315,6 +1328,23 @@ test.describe('hotel invoice', () => {
     await dialog.getByRole('button', { name: '모두 펼치기' }).click()
     await expect(dialog.getByText('단가 재협상 (선택)')).toBeVisible()
     await expect(dialog.getByText('3/4')).toBeVisible()
+    // Not before the agency confirmed this hotel (no quote yet, so it has not been asked).
+    await expect(dialog.getByText('고객사가 이 호텔을 확정한 뒤 체크할 수 있습니다', { exact: false })).toBeVisible()
+    await page.keyboard.press('Escape')
+    const quote = { at: '2026-12-02T11:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno', evidence: { name: 'q.png', size: 3, path: 'evidence/q.png' } }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        negotiation: {
+          'E2E-2-s1': { steps: ['quoteRequested', 'quoteReceived', 'optionHeld'], checks: { optionHeld: block }, rates: { single: 90, twin: 110 }, deposit: 0, quote },
+        },
+        hotelApprovals: { 'E2E-2-s1': { hotelId: 'h-e2e', single: 90, twin: 110, deposit: 0, quotePath: 'evidence/q.png', at: '2026-12-02T12:00:00.000Z' } },
+      },
+    })
+    await page.reload()
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByText('✓ 고객사 확정')).toBeVisible()
     await dialog.getByLabel(/호텔 인보이스 수령 · /).setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
     await expect(dialog.getByText('4/4')).toBeVisible()
     await expect

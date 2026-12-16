@@ -81,6 +81,7 @@ interface AppContextValue {
   ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
   /** Agency: approve booked hotels (name, category and rates) of a reservation. */
   approveHotels: (reservationId: string, stayIds: string[]) => Promise<boolean>
+  rejectHotel: (reservationId: string, stayId: string, note: string) => Promise<boolean>
   answerRequest: (
     reservationId: string,
     stayId: string,
@@ -378,6 +379,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
         no_block_proof: t.cbNoBlockProof,
         no_invoice: t.cbNoInvoice,
         agency_not_checked: t.cbAgencyNotChecked,
+        hotel_not_confirmed: t.cbHotelNotConfirmed,
         pending_change: t.cbPendingChange,
         open_room_change: t.cbOpenRoomChange,
         open_cancel_request: t.cbOpenCancel,
@@ -514,6 +516,24 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
       reservationsRef.current = updated
       mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
+      return true
+    },
+    [mutateReservations, failed],
+  )
+
+  const rejectHotel = useCallback(
+    async (reservationId: string, stayId: string, note: string) => {
+      const { data, error } = await supabase().rpc('reject_hotel', { p_reservation: reservationId, p_stay: stayId, p_note: note })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      const saved = data as Reservation
+      const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
       return true
     },
     [mutateReservations, failed],
@@ -715,12 +735,11 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   // New notifications for others may be waiting to be emailed (e.g. right after sign-in).
   // The D-30 출확 alarms are created here too: whoever opens the app first each day makes them (once per group).
   useEffect(() => {
-    supabase()
-      .rpc('notify_departure_checks')
-      .then(({ data }) => {
-        if (typeof data === 'number' && data > 0) mutateNotifications()
-        requestNotificationEmails()
-      })
+    // Likewise the reminders the day before a hotel must be confirmed by the agency.
+    Promise.all([supabase().rpc('notify_departure_checks'), supabase().rpc('notify_hotel_confirm_due')]).then((results) => {
+      if (results.some(({ data }) => typeof data === 'number' && data > 0)) mutateNotifications()
+      requestNotificationEmails()
+    })
   }, [mutateNotifications])
 
   const commissionFor = useCallback(
@@ -882,6 +901,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       createAgency,
       ackHotelProof,
       approveHotels,
+      rejectHotel,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -922,6 +942,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       createAgency,
       ackHotelProof,
       approveHotels,
+      rejectHotel,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -983,6 +1004,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       createAgency: later(null),
       ackHotelProof: later(false),
       approveHotels: later(false),
+      rejectHotel: later(false),
       answerRequest: later(false),
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),

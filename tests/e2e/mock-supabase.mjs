@@ -359,6 +359,7 @@ async function handle(req, res) {
         const neg = row.data.negotiation?.[stay.id]
         if (!stay.hotelId || !(row.status === 'confirmed' || neg?.steps?.includes('optionHeld')))
           return send(res, 400, { message: 'hotel not booked yet', code: 'P0001' })
+        if (!neg?.quote) return send(res, 400, { message: 'no quote yet', code: 'P0001' })
         const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
         const single = neg?.rates?.single ?? neg?.rate ?? hotel?.rates?.single
         const twin = neg?.rates?.twin ?? neg?.rate ?? hotel?.rates?.twin
@@ -366,10 +367,28 @@ async function handle(req, res) {
         add[stay.id] = { hotelId: stay.hotelId, single, twin, ...quote, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       }
       if (!Object.keys(add).length) return send(res, 400, { message: 'nothing to approve', code: 'P0001' })
-      row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add } }
+      const rejections = { ...(row.data.hotelRejections ?? {}) }
+      for (const id of Object.keys(add)) delete rejections[id]
+      row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add }, hotelRejections: rejections }
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'reject_hotel') {
+      // Same rules as public.reject_hotel: a booked hotel with its quote, before the booking is confirmed, with a reason.
+      const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
+      if (!row || user.role !== 'client' || ['cancelled', 'confirmed'].includes(row.status)) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const stay = (row.data.stays ?? []).find((s) => s.id === args.p_stay)
+      const neg = row.data.negotiation?.[args.p_stay]
+      if (!stay?.hotelId || !neg?.steps?.includes('optionHeld') || !neg.quote || !String(args.p_note ?? '').trim())
+        return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const approvals = { ...(row.data.hotelApprovals ?? {}) }
+      delete approvals[args.p_stay]
+      const rejection = { hotelId: stay.hotelId, quotePath: neg.quote.evidence?.path, note: String(args.p_note).trim(), at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+      row.data = { ...row.data, hotelApprovals: approvals, hotelRejections: { ...(row.data.hotelRejections ?? {}), [args.p_stay]: rejection } }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    if (rpc[1] === 'notify_hotel_confirm_due') return send(res, 200, 0)
     if (rpc[1] === 'answer_request') {
       // Same rules as public.answer_request: the agency answers the hotel's refusal of the current round.
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)

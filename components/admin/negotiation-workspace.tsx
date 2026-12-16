@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import {
   blockProgress,
+  formatDate,
   formatEUR,
   formatShortDate,
   getStays,
@@ -62,6 +63,7 @@ import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { downloadAttachment } from '@/lib/attachments'
+import { approvalState, daysToConfirm } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
 
 
@@ -397,6 +399,8 @@ function StayCard({
     })),
   ]
   const done = requiredDone(negotiation)
+  const approval = approvalState(reservation, stay, hotel)
+  const confirmDays = daysToConfirm(reservation, stay.id)
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
   const estimate = perNight > 0 ? perNight * nights : undefined
@@ -577,7 +581,23 @@ function StayCard({
               )}
             </div>
             {!negotiation.quote && (
-              <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] text-warning-foreground text-pretty">{t.sq.none}</p>
+              <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] text-warning-foreground text-pretty">
+                {t.sq.none} {t.noQuoteYet}
+              </p>
+            )}
+            {approval === 'pending' && (
+              <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] font-semibold text-warning-foreground">
+                {t.confirmPending}
+                {confirmDays !== undefined && ` · ${t.confirmBy(formatDate(negotiation.confirmBy!, lang), confirmDays)}`}
+              </p>
+            )}
+            {approval === 'approved' && (
+              <p className="rounded-md bg-success/10 px-2.5 py-1.5 text-[11px] font-semibold text-success">✓ {t.approved}</p>
+            )}
+            {approval === 'rejected' && (
+              <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
+                {t.rejectedFind(reservation.hotelRejections?.[stay.id]?.note ?? '')}
+              </p>
             )}
             <div className="grid grid-cols-3 gap-2">
               {ROOM_TYPES.map(({ key, label }) => {
@@ -677,8 +697,8 @@ function StayCard({
                   checked={checked}
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
-                  disabled={!hotel}
-                  disabledHint={i === 0 ? t.selectHotelFirst : undefined}
+                  disabled={!hotel || (step === 'invoiceReceived' && !checked && approval !== 'approved')}
+                  disabledHint={!hotel ? (i === 0 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
                   onChange={(on, record) =>
                     onPatch(
                       {

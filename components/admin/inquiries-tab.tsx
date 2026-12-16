@@ -17,6 +17,7 @@ import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
 import { byHotelName } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { banFor, banLabel, isBanned } from '@/lib/hotel-bans'
+import { approvalState, daysToConfirm } from '@/lib/hotel-approval'
 import {
   acceptPatch,
   belowStars,
@@ -472,6 +473,8 @@ export function InquiriesTab() {
 
       <BlockProofPanel city={current} scope={scope} />
 
+      <AgencyConfirmPanel scope={scope} />
+
       <DeclinedList located={located.filter((l) => l.inquiry.status === 'declined' && !l.stay.hotelId && mine(l))} onUndo={(id) => setStatus([id], 'asked')} />
 
       {quoting && hotelById(quoting.inquiry.hotelId) && (
@@ -721,6 +724,64 @@ function ReleaseEmailDialog({
  * One confirmation email from a hotel often covers several groups: attach it once and every ticked group
  * gets "block secured" with that proof.
  */
+/** Booked hotels the agency still has to confirm, or turned down: the next step is ours or theirs. */
+function AgencyConfirmPanel({ scope }: { scope: 'mine' | 'all' }) {
+  const { t, lang, profile, reservations, hotelById } = useApp()
+  const rank = { rejected: 0, noQuote: 1, pending: 2 } as Record<string, number>
+  const list = reservations
+    .filter((r) => r.status === 'pending' || r.status === 'in_progress')
+    .flatMap((r) => getStays(r).map((stay) => ({ r, stay, state: approvalState(r, stay, hotelById(stay.hotelId)) })))
+    .filter(({ r, stay, state }) => state in rank && (scope === 'all' || canHandleStay(r, stay, profile)))
+    .sort(
+      (a, b) =>
+        rank[a.state] - rank[b.state] ||
+        (a.r.negotiation?.[a.stay.id]?.confirmBy ?? '9999').localeCompare(b.r.negotiation?.[b.stay.id]?.confirmBy ?? '9999') ||
+        a.stay.checkIn.localeCompare(b.stay.checkIn),
+    )
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">
+        {t.agencyConfirmTitle} {list.length}
+      </h3>
+      {list.length === 0 ? (
+        <p className="rounded-md border bg-card p-3 text-sm text-muted-foreground">{t.agencyConfirmEmpty}</p>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-md border bg-card">
+          {list.map(({ r, stay, state }) => {
+            const days = daysToConfirm(r, stay.id)
+            const note = r.hotelRejections?.[stay.id]?.note
+            return (
+              <li key={`${r.id}-${stay.id}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                <span className="font-medium">{r.groupName}</span>
+                <span className="text-xs text-muted-foreground">
+                  {cityLabel(stay.city, lang)} · {hotelById(stay.hotelId)?.nameEs} · {formatShortDate(stay.checkIn, lang)} – {formatShortDate(stay.checkOut, lang)}
+                </span>
+                {state === 'rejected' ? (
+                  <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                    {t.rejected}: {note}
+                  </span>
+                ) : state === 'noQuote' ? (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{t.noQuoteYet}</span>
+                ) : (
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                      days !== undefined && days <= 1 ? 'bg-destructive/10 text-destructive' : 'bg-warning/20 text-warning-foreground',
+                    )}
+                  >
+                    {t.confirmPending}
+                    {days !== undefined && ` · ${t.confirmBy(formatShortDate(r.negotiation![stay.id].confirmBy!, lang), days)}`}
+                  </span>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' | 'all' }) {
   const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
   const fileRef = useRef<HTMLInputElement>(null)

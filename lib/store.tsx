@@ -79,6 +79,8 @@ interface AppContextValue {
   createAgency: (nameKo: string, nameEs: string) => Promise<Agency | null>
   /** Agency: answer a shared hotel confirmation email ('issue' needs a note). */
   ackHotelProof: (reservationId: string, stayId: string, status: 'ok' | 'issue', note?: string) => Promise<boolean>
+  /** Agency: approve booked hotels (name, category and rates) of a reservation. */
+  approveHotels: (reservationId: string, stayIds: string[]) => Promise<boolean>
   answerRequest: (
     reservationId: string,
     stayId: string,
@@ -501,6 +503,22 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [mutateReservations, failed],
   )
 
+  const approveHotels = useCallback(
+    async (reservationId: string, stayIds: string[]) => {
+      const { data, error } = await supabase().rpc('approve_hotels', { p_reservation: reservationId, p_stays: stayIds })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      const saved = data as Reservation
+      const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      return true
+    },
+    [mutateReservations, failed],
+  )
+
   const answerRequest = useCallback(
     async (reservationId: string, stayId: string, key: string, forSig: string, status: 'ok' | 'retry', note?: string) => {
       const { data, error } = await supabase().rpc('answer_request', {
@@ -863,6 +881,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      approveHotels,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -902,6 +921,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       restoreDeleted,
       createAgency,
       ackHotelProof,
+      approveHotels,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -962,6 +982,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       restoreDeleted: later(false),
       createAgency: later(null),
       ackHotelProof: later(false),
+      approveHotels: later(false),
       answerRequest: later(false),
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),

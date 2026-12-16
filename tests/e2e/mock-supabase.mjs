@@ -350,6 +350,25 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'approve_hotels') {
+      // Same rules as public.approve_hotels: the agency approves booked hotels only; rates stamped by the server.
+      const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
+      if (!row || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const add = {}
+      for (const stay of (row.data.stays ?? []).filter((s) => args.p_stays.includes(s.id))) {
+        const neg = row.data.negotiation?.[stay.id]
+        if (!stay.hotelId || !(row.status === 'confirmed' || neg?.steps?.includes('optionHeld')))
+          return send(res, 400, { message: 'hotel not booked yet', code: 'P0001' })
+        const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
+        const single = neg?.rates?.single ?? neg?.rate ?? hotel?.rates?.single
+        const twin = neg?.rates?.twin ?? neg?.rate ?? hotel?.rates?.twin
+        add[stay.id] = { hotelId: stay.hotelId, single, twin, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+      }
+      if (!Object.keys(add).length) return send(res, 400, { message: 'nothing to approve', code: 'P0001' })
+      row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add } }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
     if (rpc[1] === 'answer_request') {
       // Same rules as public.answer_request: the agency answers the hotel's refusal of the current round.
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)

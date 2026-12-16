@@ -999,8 +999,8 @@ test.describe('hotel meals, agency comments and the month filter', () => {
     await expect(page.getByRole('row').filter({ hasText: 'Conflict Group' })).toBeVisible()
     await page.getByLabel('출발 월').selectOption('all')
 
-    // Hotel info from the booking: meals, and only this agency's comments.
-    await page.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Hotel Prueba' }).click()
+    // Hotel info from the booking (Proof Group: booked): meals, and only this agency's comments.
+    await page.getByRole('row').filter({ hasText: 'Proof Group' }).getByRole('button', { name: 'Hotel Prueba', exact: true }).click()
     const info = page.getByRole('dialog')
     await expect(info).toContainText('조식 07:00–10:00')
     await expect(info).toContainText('석식 19:30–22:00 · 뷔페 · 1인')
@@ -1016,7 +1016,7 @@ test.describe('hotel meals, agency comments and the month filter', () => {
     await signIn(opsContext2, 'admin')
     const ops2 = await opsContext2.newPage()
     await ops2.goto('/')
-    await ops2.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Hotel Prueba' }).click()
+    await ops2.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Hotel Prueba', exact: true }).click()
     const opsInfo = ops2.getByRole('dialog')
     await expect(opsInfo).toContainText('석식 뷔페 만족')
     await expect(opsInfo).toContainText('OTHER AGENCY SECRET')
@@ -1061,7 +1061,7 @@ test.describe('hotel details for agencies', () => {
     // Proof Group's hotel is booked (block secured): its working details are shown.
     const booked = page.getByRole('row').filter({ hasText: 'Proof Group' })
     await expect(booked.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('예약 확정')
-    await booked.getByRole('button', { name: 'Hotel Prueba' }).click()
+    await booked.getByRole('button', { name: 'Hotel Prueba', exact: true }).click()
     const info = page.getByRole('dialog')
     await expect(info.getByRole('region', { name: '호텔 상세 정보' })).toBeVisible()
     await expect(info).toContainText('reservas@hotel.test')
@@ -1071,11 +1071,73 @@ test.describe('hotel details for agencies', () => {
     await expect(info).not.toContainText('NOTA INTERNA')
     await page.keyboard.press('Escape')
 
-    // Claim Group's hotel is not booked yet: no details, only a note.
-    await page.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Hotel Prueba' }).click()
-    await expect(info).toContainText('예약이 확정되면')
-    await expect(info).not.toContainText('ES91 2100')
-    await expect(info).not.toContainText('reservas@hotel.test')
+    // Claim Group's hotel is only being negotiated: the agency sees "(협의중)", never the name.
+    const claim = page.getByRole('row').filter({ hasText: 'Claim Group' })
+    await expect(claim.getByText('(협의중)')).toBeVisible()
+    await expect(claim).not.toContainText('Hotel Prueba')
+    await expect(claim.getByRole('button', { name: 'Hotel Prueba', exact: true })).toHaveCount(0)
+  })
+})
+
+test.describe('agency approval of booked hotels', () => {
+  test('a booked hotel shows its category and single/twin rates; the agency approves one, then all at once', async ({ browser }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        status: 'in_progress',
+        stays: [
+          { id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' },
+          { id: 'E2E-3-s2', city: 'Madrid', checkIn: '2027-05-03', checkOut: '2027-05-04', stars: 5, hotelId: 'h-e2e-2' },
+          { id: 'E2E-3-s3', city: 'Madrid', checkIn: '2027-05-04', checkOut: '2027-05-05', stars: 4, hotelId: 'h-e2e-2' },
+          { id: 'E2E-3-s4', city: 'Madrid', checkIn: '2027-05-05', checkOut: '2027-05-06', stars: 4, hotelId: 'h-e2e' },
+        ],
+        negotiation: {
+          'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 } },
+          'E2E-3-s2': { steps: ['optionHeld'] },
+          'E2E-3-s3': { steps: ['optionHeld'], rates: { single: 70, twin: 99 } },
+          'E2E-3-s4': { steps: ['quoteRequested'] },
+        },
+      },
+    })
+    const context = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    const row = rowOf(page, 'E2E-3')
+    const stay = (n: number) => row.getByRole('listitem').filter({ hasText: n === 4 ? '(협의중)' : n === 1 ? 'Hotel Prueba' : n === 2 ? '€110' : '€99' })
+    // Booked: name, category, single and twin (negotiated, else the hotel's own rates).
+    await expect(stay(1)).toContainText('4★')
+    await expect(stay(1)).toContainText('S €85')
+    await expect(stay(1)).toContainText('T €105')
+    await expect(stay(2)).toContainText('Hotel Segundo')
+    await expect(stay(2)).toContainText('5★')
+    await expect(stay(2)).toContainText('S €90')
+    // Still negotiated: no name.
+    await expect(row.getByText('(협의중)')).toHaveCount(1)
+    await expect(row.getByRole('listitem').filter({ hasText: '(협의중)' })).not.toContainText('Hotel Prueba')
+
+    // Approve one hotel, then the remaining two at once.
+    await stay(1).getByRole('button', { name: /^승인: / }).click()
+    await expect(page.getByText('호텔 1곳을 승인했습니다.')).toBeVisible()
+    await expect(stay(1).getByText('승인 완료')).toBeVisible()
+    await row.getByRole('button', { name: '전체 승인 (2곳)' }).click()
+    await expect(page.getByText('호텔 2곳을 승인했습니다.')).toBeVisible()
+    await expect(row.getByText('승인 완료')).toHaveCount(3)
+    await expect(row.getByRole('button', { name: /전체 승인/ })).toHaveCount(0)
+    const saved = (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
+    expect(saved.hotelApprovals['E2E-3-s1']).toMatchObject({ hotelId: 'h-e2e', single: 85, twin: 105 })
+    expect(saved.hotelApprovals['E2E-3-s2']).toMatchObject({ hotelId: 'h-e2e-2', single: 90, twin: 110 })
+    expect(saved.hotelApprovals['E2E-3-s4']).toBeUndefined()
+    await context.close()
+
+    // Operations see the approvals; a changed rate asks the agency again.
+    await mock('/__edit', { id: 'E2E-3', patch: { negotiation: { ...saved.negotiation, 'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 115 } } } } })
+    const ops = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(ops, 'admin')
+    const opsPage = await ops.newPage()
+    await opsPage.goto('/')
+    await expect(rowOf(opsPage, 'E2E-3').getByText('승인 완료')).toHaveCount(2)
+    await ops.close()
   })
 })
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, FileCheck2, Mail, Send, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Euro, ExternalLink, FileCheck2, Mail, Send, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -35,14 +35,16 @@ import { createClient } from '@/lib/supabase/client'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { SpecialDateChip } from './special-dates'
-import { uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { euro, quoteIsStale, quoteNights, quoteTotal } from '@/lib/quotes'
+import { QuoteDialog } from './quote-dialog'
 
 const KEY = 'hotel-inquiries'
 
 async function fetchInquiries(): Promise<Inquiry[]> {
   const { data, error } = await createClient()
     .from('hotel_inquiries')
-    .select('id, batch, hotel_id, reservation_id, stay_id, city, status, asked_at, asked_by_name, answered_at')
+    .select('id, batch, hotel_id, reservation_id, stay_id, city, status, asked_at, asked_by_name, answered_at, quote, quoted_at, quoted_by_name')
     .order('asked_at', { ascending: false })
     .limit(5000)
   if (error) throw error
@@ -178,11 +180,16 @@ export function InquiriesTab() {
     const h = hotelById(l.inquiry.hotelId)
     if (!h) return
     if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
+    const quote = l.inquiry.quote
+    if (!quote) return toast.error(t.qNeedQuote)
+    if (quoteIsStale(quote, l.stay, l.r.rooms)) return toast.error(t.qStale)
     if (!(await setStatus([l.inquiry.id], 'accepted'))) return
-    updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile)))
+    updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile), undefined, quote))
     const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && o.inquiry.status === 'asked').length
     toast.success(t.inqAccepted(l.r.groupName, h.nameEs), { description: others ? t.inqOthersToRelease(others) : undefined })
   }
+
+  const [quoting, setQuoting] = useState<Located | null>(null)
 
   const statusLabel = (l: Located) =>
     mustRelease(l) && l.inquiry.status !== 'released'
@@ -412,6 +419,8 @@ export function InquiriesTab() {
               <ol className="flex flex-col divide-y">
                 {items.map((l, index) => {
                   const mineRow = can(l.r, l.stay)
+                  const quote = l.inquiry.quote
+                  const stale = Boolean(quote && quoteIsStale(quote, l.stay, l.r.rooms))
                   return (
                     <li key={l.inquiry.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                       <span className="font-mono text-xs text-muted-foreground">{index + 1}.</span>
@@ -419,8 +428,22 @@ export function InquiriesTab() {
                       <span className="font-mono text-xs">
                         {formatShortDate(l.stay.checkIn, lang)} – {formatShortDate(l.stay.checkOut, lang)} · {paxLine(l.r.rooms)}
                       </span>
+                      {quote && <QuoteSummary inquiry={l.inquiry} stale={stale} />}
                       <span className="ml-auto flex gap-1.5" inert={!mineRow}>
-                        <Button size="xs" onClick={() => accept(l)}>
+                        <Button
+                          size="xs"
+                          variant={quote && !stale ? 'outline' : 'default'}
+                          onClick={() => setQuoting(l)}
+                        >
+                          <Euro aria-hidden="true" />
+                          {quote ? t.qBtnEdit : t.qBtnEnter}
+                        </Button>
+                        <Button
+                          size="xs"
+                          disabled={!quote || stale}
+                          title={!quote ? t.qNeedQuote : stale ? t.qStale : undefined}
+                          onClick={() => accept(l)}
+                        >
                           <Check aria-hidden="true" />
                           {t.inqYes}
                         </Button>
@@ -437,6 +460,20 @@ export function InquiriesTab() {
           ))
         )}
       </div>
+
+      {quoting && (
+        <QuoteDialog
+          key={quoting.inquiry.id}
+          inquiryId={quoting.inquiry.id}
+          hotelName={hotelById(quoting.inquiry.hotelId)?.nameEs ?? quoting.inquiry.hotelId}
+          groupName={quoting.r.groupName}
+          stay={quoting.stay}
+          rooms={quoting.r.rooms}
+          saved={quoting.inquiry.quote && !quoteIsStale(quoting.inquiry.quote, quoting.stay, quoting.r.rooms) ? quoting.inquiry.quote : null}
+          onClose={() => setQuoting(null)}
+          onSaved={() => mutate()}
+        />
+      )}
 
       <BlockProofPanel city={current} scope={scope} />
 
@@ -468,6 +505,45 @@ export function InquiriesTab() {
         />
       )}
     </section>
+  )
+}
+
+/** The price recorded for a group at a hotel: total for the group, room prices, terms and the proof. */
+function QuoteSummary({ inquiry, stale }: { inquiry: Inquiry; stale: boolean }) {
+  const { t } = useApp()
+  const q = inquiry.quote!
+  const total = quoteTotal(q, q.forStay.rooms, quoteNights(q))
+  const short: Record<string, string> = { single: 'S', twin: 'T', triple: 'Tr' }
+  const term = (v: string) => (v === 'included' ? t.qIncluded : v === 'extra' ? t.qExtra : t.qNone)
+  return (
+    <span
+      className={cn(
+        'flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border px-2 py-0.5 text-xs',
+        stale ? 'border-destructive/50 bg-destructive/5 text-destructive' : 'border-success/40 bg-success/5',
+      )}
+    >
+      <span className="font-mono font-semibold tabular-nums">
+        {Object.entries(q.perRoom)
+          .map(([type, v]) => `${short[type]} ${euro(v!)}`)
+          .join(' · ')}
+      </span>
+      <span className="font-mono font-bold tabular-nums">
+        {t.qTotal} {euro(total.total)}
+      </span>
+      <span className="text-muted-foreground">{t.qTerms(term(q.breakfast), term(q.vat), term(q.cityTax))}</span>
+      <button type="button" onClick={() => void downloadAttachment(q.evidence)} className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline">
+        <FileCheck2 className="size-3" aria-hidden="true" />
+        {t.qViewEvidence}
+      </button>
+      {q.mailUrl && (
+        <a href={q.mailUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand hover:underline">
+          {t.qOpenMail}
+          <ExternalLink className="size-3" aria-hidden="true" />
+        </a>
+      )}
+      {inquiry.quotedByName && <span className="text-muted-foreground">{t.qBy(inquiry.quotedByName)}</span>}
+      {stale && <span className="w-full font-semibold">{t.qStale}</span>}
+    </span>
   )
 }
 

@@ -431,6 +431,14 @@ export interface Hotel {
   ratesValidTo?: string
   /** true = rates include breakfast (BB), false = room only (RO). */
   ratesIncludeBreakfast?: boolean
+  /** true = rates include the 10 % VAT (IVA), false = VAT is added. */
+  ratesIncludeVat?: boolean
+  /** The hotel's email the rates were taken from (screenshot or PDF), and its Outlook link. */
+  ratesEvidence?: AttachedFile
+  ratesMailUrl?: string
+  /** Who last changed the rates or their terms, and when. */
+  ratesUpdatedAt?: string
+  ratesUpdatedBy?: string
   /** Breakfast per person per night when it is not included. */
   breakfastPrice?: number
   /** Rooms can be released without penalty up to this many days before arrival. */

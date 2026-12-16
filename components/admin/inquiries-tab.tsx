@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, FileCheck2, Mail, Send, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, Copy, FileCheck2, Handshake, Mail, Send, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -25,6 +25,7 @@ import {
   buildInquiryEmail,
   buildReleaseEmail,
   fromInquiryRow,
+  isWaiting,
   openStays,
   type Inquiry,
   type InquiryRow,
@@ -98,9 +99,9 @@ export function InquiriesTab() {
   const mustRelease = (l: Located) =>
     l.r.status === 'cancelled' ||
     l.inquiry.status === 'to_release' ||
-    (l.inquiry.status === 'asked' && Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
+    (isWaiting(l.inquiry) && Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
   const mine = (l: Located) => scope === 'all' || can(l.r, l.stay)
-  const waiting = located.filter((l) => l.inquiry.status === 'asked' && !mustRelease(l) && mine(l))
+  const waiting = located.filter((l) => isWaiting(l.inquiry) && !mustRelease(l) && mine(l))
   const toRelease = located.filter((l) => mustRelease(l) && l.inquiry.status !== 'released' && mine(l))
 
   const cities = useMemo(() => {
@@ -128,7 +129,7 @@ export function InquiriesTab() {
   const pickedShown = shown.filter(({ stay }) => picked.has(stay.id))
 
   const askedHere = (stayId: string, id: string) =>
-    inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (l.inquiry.status === 'asked' || l.inquiry.status === 'declined'))
+    inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (isWaiting(l.inquiry) || l.inquiry.status === 'declined'))
 
   // Groups this hotel can be asked about: mine, and not asked (or turned down) there yet.
   const eligible = (id: string, items: OpenStay[]) => items.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id))
@@ -180,7 +181,7 @@ export function InquiriesTab() {
     if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
     if (!(await setStatus([l.inquiry.id], 'accepted'))) return
     updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile)))
-    const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && o.inquiry.status === 'asked').length
+    const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && isWaiting(o.inquiry)).length
     toast.success(t.inqAccepted(l.r.groupName, h.nameEs), { description: others ? t.inqOthersToRelease(others) : undefined })
   }
 
@@ -419,6 +420,9 @@ export function InquiriesTab() {
                       <span className="font-mono text-xs">
                         {formatShortDate(l.stay.checkIn, lang)} – {formatShortDate(l.stay.checkOut, lang)} · {paxLine(l.r.rooms)}
                       </span>
+                      {l.inquiry.status === 'negotiating' && (
+                        <span className="rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">{t.inqStatus.negotiating}</span>
+                      )}
                       <span className="ml-auto flex gap-1.5" inert={!mineRow}>
                         <Button size="xs" onClick={() => accept(l)}>
                           <Check aria-hidden="true" />
@@ -427,6 +431,16 @@ export function InquiriesTab() {
                         <Button size="xs" variant="outline" onClick={() => setStatus([l.inquiry.id], 'declined')}>
                           <X aria-hidden="true" />
                           {t.inqNo}
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant={l.inquiry.status === 'negotiating' ? 'secondary' : 'outline'}
+                          aria-pressed={l.inquiry.status === 'negotiating'}
+                          title={t.inqNegotiatingHint}
+                          onClick={() => setStatus([l.inquiry.id], l.inquiry.status === 'negotiating' ? 'asked' : 'negotiating')}
+                        >
+                          <Handshake aria-hidden="true" />
+                          {t.inqNegotiating}
                         </Button>
                       </span>
                     </li>

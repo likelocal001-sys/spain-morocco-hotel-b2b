@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ClipboardPaste, FileCheck2, Paperclip, History, Loader2, MapPin, Phone, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, ClipboardPaste, FileCheck2, Paperclip, History, Loader2, MapPin, Phone, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { HotelMapEmbed } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
@@ -23,6 +23,7 @@ import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
 import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
 import { ChoiceButtons } from '@/components/choice-buttons'
 import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { BAN_BRANDS, banChanges, parseCodes } from '@/lib/hotel-bans'
 import { checkRates, cityTaxMode, hasRates, rateTermsChanged, termsKey, type RateProblem } from '@/lib/hotel-rates'
 
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
@@ -137,6 +138,19 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
 
   const googleName = form.location?.placeName
 
+  // Agencies that do not allow this hotel: one row per brand, codes still allowed typed as text.
+  const [banText, setBanText] = useState<Record<string, string>>(() =>
+    Object.fromEntries((hotel?.bans ?? []).map((b) => [b.brand, (b.except ?? []).join(', ')])),
+  )
+  const [otherBrand, setOtherBrand] = useState('')
+  const banBrands = [...new Set([...BAN_BRANDS, ...(form.bans ?? []).map((b) => b.brand), ...Object.keys(banText)])]
+  const banned = (brand: string) => (form.bans ?? []).some((b) => b.brand === brand)
+  const toggleBan = (brand: string, on: boolean) => {
+    const rest = (form.bans ?? []).filter((b) => b.brand !== brand)
+    set('bans', on ? [...rest, { brand }] : rest)
+    if (on) setBanText((p) => ({ ...p, [brand]: p[brand] ?? '' }))
+  }
+
   // Rates are entered once here and reused for every group, so a change must state every term and be confirmed.
   const ratesInPlay = hasRates(form) && rateTermsChanged(form, hotel)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
@@ -211,6 +225,15 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       }
       bankHistory.push(entry)
     }
+    const now = new Date().toISOString()
+    const who = profile.fullName || profile.email
+    const savedBans = (form.bans ?? []).map((b) => {
+      const except = parseCodes(banText[b.brand] ?? '', b.brand)
+      const before = hotel?.bans?.find((x) => x.brand === b.brand)
+      const same = before && (before.except ?? []).join(',') === except.join(',')
+      return same ? before : { brand: b.brand, except: except.length ? except : undefined, at: now, by: who }
+    })
+    const banHistory = [...(hotel?.banHistory ?? []), ...banChanges(hotel?.bans, savedBans, now, who)]
     const every = positive(form.foc?.every)
     const free = positive(form.foc?.free)
     const busAccess = form.busAccess ?? 'yes'
@@ -246,6 +269,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       dinnerPrice: positive(form.dinnerPrice),
       dinnerMenu: form.dinnerMenu || undefined,
       paymentDaysBefore: Math.max(0, Math.round(form.paymentDaysBefore ?? DEFAULT_PAYMENT_DAYS)),
+      bans: savedBans.length ? savedBans : undefined,
+      banHistory: banHistory.length ? banHistory : undefined,
       // City and stars were checked in this form.
       unverified: undefined,
       id: hotel?.id ?? `h-${Date.now()}`,
@@ -557,6 +582,71 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               {t.paradorCheck}
             </Label>
           </div>
+
+          <fieldset className={cn('flex flex-col gap-2 rounded-lg border p-3', form.bans?.length && 'border-destructive/60 bg-destructive/5')}>
+            <legend className="flex items-center gap-1.5 px-1 text-sm font-medium">
+              <Ban className="size-4 text-destructive" aria-hidden="true" />
+              {t.banTitle}
+            </legend>
+            <p className="text-[11px] text-muted-foreground">{t.banHint}</p>
+            <ul className="flex flex-col gap-2">
+              {banBrands.map((brand) => (
+                <li key={brand} className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <Checkbox checked={banned(brand)} onCheckedChange={(on) => toggleBan(brand, on === true)} />
+                    {t.banFor(brand)}
+                  </label>
+                  {banned(brand) && (
+                    <Input
+                      aria-label={`${brand} · ${t.banExcept}`}
+                      placeholder={t.banExcept}
+                      value={banText[brand] ?? ''}
+                      onChange={(e) => setBanText((p) => ({ ...p, [brand]: e.target.value }))}
+                      className="h-8 min-w-48 flex-1 font-mono text-xs uppercase"
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center gap-2">
+              <Input
+                aria-label={t.banOtherBrand}
+                placeholder={t.banOtherBrand}
+                value={otherBrand}
+                onChange={(e) => setOtherBrand(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+                className="h-8 w-60 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={otherBrand.length < 2 || banBrands.includes(otherBrand)}
+                onClick={() => {
+                  toggleBan(otherBrand, true)
+                  setOtherBrand('')
+                }}
+              >
+                <Plus aria-hidden="true" />
+                {t.banAdd}
+              </Button>
+            </div>
+            {hotel?.banHistory?.length ? (
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="cursor-pointer">{t.banHistory}</summary>
+                <ul className="mt-1 flex flex-col gap-0.5">
+                  {hotel.banHistory
+                    .slice()
+                    .reverse()
+                    .map((c, i) => (
+                      <li key={i}>
+                        {stamp(c.at, lang)} · {c.by} · {c.brand} {t.banAction[c.action]}
+                        {c.except?.length ? ` (${c.except.join(', ')} ${t.banExceptWord})` : ''}
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            ) : null}
+          </fieldset>
 
           <fieldset className="flex flex-col gap-2 rounded-lg border p-3" aria-describedby="h-rates-hint">
             <legend className="px-1 text-sm font-medium">{t.hotelDefaultRates}</legend>

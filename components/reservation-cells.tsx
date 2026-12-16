@@ -5,10 +5,12 @@ import { HotelInfoDialog } from '@/components/hotel-info-dialog'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
 import { FlightLine, LegIcon, TransportIcon, useModeLabel } from '@/components/transport'
-import { AlertTriangle, CheckCheck, CheckCircle2, Clock, Square } from 'lucide-react'
+import { AlertTriangle, CheckCheck, CheckCircle2, Clock, Mail, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { approvalState, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
+import { downloadAttachment } from '@/lib/attachments'
+import { stayQuote } from '@/lib/stay-quote'
 import {
   type DeadlineLevel,
   formatDate,
@@ -195,6 +197,7 @@ export function HotelCell({
         const isBooked = showBooked && booked(stay.id, hotel)
         const approval = approvalState(reservation, stay, assigned)
         const rates = hotel && hotelBooked(reservation, stay) ? stayRates(reservation, stay, hotel) : undefined
+        const quote = stayQuote(reservation, stay.id)
         return (
           <li key={stay.id} className={cn('flex min-w-0 flex-col gap-0.5 py-0.5', isBooked && '-mx-1 rounded-sm bg-success/10 px-1')}>
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -239,6 +242,21 @@ export function HotelCell({
                     .filter(Boolean)
                     .join(' · ')}
                 </span>
+              )}
+              {rates && quote && (
+                <span className="shrink-0 text-[10px] font-semibold text-foreground">{t.sq.depositShort(quote.deposit)}</span>
+              )}
+              {rates && quote?.evidence && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (quote.evidence && (await downloadAttachment(quote.evidence)) !== 'ok') toast.error(t.downloadFailed)
+                  }}
+                  className="flex shrink-0 items-center gap-0.5 self-center text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  <Mail className="size-3" aria-hidden="true" />
+                  {t.sq.viewMail}
+                </button>
               )}
               {isBooked && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm bg-success px-1 py-px text-[10px] font-bold text-white">

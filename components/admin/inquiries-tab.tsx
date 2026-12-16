@@ -38,6 +38,7 @@ import { createClient } from '@/lib/supabase/client'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { SpecialDateChip } from './special-dates'
+import { StayQuoteDialog, type QuotePatch } from './stay-quote-dialog'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 
 const KEY = 'hotel-inquiries'
@@ -179,14 +180,23 @@ export function InquiriesTab() {
     return true
   }
 
-  const accept = async (l: Located) => {
+  // A yes needs this booking's quote first (rates of these dates, deposit, the hotel's email).
+  const [quoting, setQuoting] = useState<Located | null>(null)
+  const startAccept = (l: Located) => {
     const h = hotelById(l.inquiry.hotelId)
     if (!h) return
     if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
     const ban = banFor(h, l.r.groupName)
     if (ban) return toast.error(t.banBlocked(l.r.groupName, h.nameEs, banLabel(ban, t.banExceptWord)))
+    setQuoting(l)
+  }
+  const accept = async (l: Located, quote: QuotePatch) => {
+    const h = hotelById(l.inquiry.hotelId)
+    if (!h) return
     if (!(await setStatus([l.inquiry.id], 'accepted'))) return
-    updateReservation(l.r.id, acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile)))
+    const patch = acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile))
+    const negotiation = { ...patch.negotiation, [l.stay.id]: { ...(patch.negotiation?.[l.stay.id] ?? { steps: [] }), ...quote } }
+    updateReservation(l.r.id, { ...patch, negotiation })
     const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && isWaiting(o.inquiry)).length
     toast.success(t.inqAccepted(l.r.groupName, h.nameEs), { description: others ? t.inqOthersToRelease(others) : undefined })
   }
@@ -432,7 +442,7 @@ export function InquiriesTab() {
                         <span className="rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">{t.inqStatus.negotiating}</span>
                       )}
                       <span className="ml-auto flex gap-1.5" inert={!mineRow}>
-                        <Button size="xs" onClick={() => accept(l)}>
+                        <Button size="xs" onClick={() => startAccept(l)}>
                           <Check aria-hidden="true" />
                           {t.inqYes}
                         </Button>
@@ -463,6 +473,17 @@ export function InquiriesTab() {
       <BlockProofPanel city={current} scope={scope} />
 
       <DeclinedList located={located.filter((l) => l.inquiry.status === 'declined' && !l.stay.hotelId && mine(l))} onUndo={(id) => setStatus([id], 'asked')} />
+
+      {quoting && hotelById(quoting.inquiry.hotelId) && (
+        <StayQuoteDialog
+          reservation={quoting.r}
+          stay={quoting.stay}
+          hotel={hotelById(quoting.inquiry.hotelId)!}
+          saveLabel={t.sq.saveAccept}
+          onSave={(quote) => accept(quoting, quote)}
+          onClose={() => setQuoting(null)}
+        />
+      )}
 
       {composing && (
         <InquiryEmailDialog

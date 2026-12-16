@@ -197,7 +197,11 @@ export function assignHotelPatch(
 ): Pick<Reservation, 'stays' | 'hotelId' | 'negotiation'> {
   const stays = getStays(r)
   const next = stays.map((s) => (s.id === stayId ? { ...s, hotelId } : s))
-  const current = r.negotiation?.[stayId] ?? { steps: [] }
+  const before0 = r.negotiation?.[stayId] ?? { steps: [] }
+  const changed = stays.find((s) => s.id === stayId)?.hotelId !== hotelId
+  // A quote (rates of these dates, deposit, email) belongs to the hotel that gave it.
+  const current: StayNegotiation =
+    changed && before0.quote ? { ...before0, quote: undefined, deposit: undefined, rates: undefined, rate: undefined } : before0
   const prevRates = hotelById(stays.find((s) => s.id === stayId)?.hotelId)?.rates ?? {}
   const typed = RATE_TYPES.map((key) => current.rates?.[key] ?? current.rate).filter((v): v is number => v != null)
   const negotiated =
@@ -209,9 +213,11 @@ export function assignHotelPatch(
   const hotelRates = hotelById(hotelId)?.rates
   const freshRates = hotelRates && Object.keys(hotelRates).length ? { ...hotelRates } : undefined
   let negotiation =
-    negotiated || (typed.length === 0 && !freshRates)
-      ? r.negotiation
-      : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
+    current !== before0
+      ? { ...r.negotiation, [stayId]: { ...current, rates: freshRates } }
+      : negotiated || (typed.length === 0 && !freshRates)
+        ? r.negotiation
+        : { ...r.negotiation, [stayId]: { ...current, rates: freshRates, rate: undefined } }
   // An invoice belongs to the hotel that sent it.
   const before = negotiation?.[stayId]
   if (before?.checks?.invoiceReceived && stays.find((s) => s.id === stayId)?.hotelId !== hotelId) {

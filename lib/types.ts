@@ -116,6 +116,13 @@ export interface StayNegotiation {
   requestSent?: Record<string, CheckRecord & { sig: string }>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
+  /** Deposit the hotel asks for this booking, % of the total (0 = none). */
+  deposit?: number
+  /**
+   * Who entered this booking's quoted rates and deposit. `evidence` is the hotel's email as the agency sees it
+   * (commission and signatures hidden): the agency reads the other terms there.
+   */
+  quote?: CheckRecord & { mailUrl?: string }
   note?: string
   amount?: number
   paymentLimit?: string
@@ -588,6 +595,9 @@ export interface HotelApproval {
   hotelId: string
   single?: number
   twin?: number
+  /** The deposit % and the hotel's email the agency approved. */
+  deposit?: number
+  quotePath?: string
   at: string
   byId?: string
   byName?: string

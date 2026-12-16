@@ -362,7 +362,8 @@ async function handle(req, res) {
         const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
         const single = neg?.rates?.single ?? neg?.rate ?? hotel?.rates?.single
         const twin = neg?.rates?.twin ?? neg?.rate ?? hotel?.rates?.twin
-        add[stay.id] = { hotelId: stay.hotelId, single, twin, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+        const quote = neg?.quote ? { deposit: neg.deposit ?? 0, quotePath: neg.quote.evidence?.path } : {}
+        add[stay.id] = { hotelId: stay.hotelId, single, twin, ...quote, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       }
       if (!Object.keys(add).length) return send(res, 400, { message: 'nothing to approve', code: 'P0001' })
       row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add } }

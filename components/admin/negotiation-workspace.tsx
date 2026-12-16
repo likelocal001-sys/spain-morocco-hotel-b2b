@@ -413,6 +413,7 @@ function StayCard({
   const fieldId = `neg-${stay.id}`
   const secured = negotiation.steps.includes('optionHeld')
   const [quoting, setQuoting] = useState(false)
+  const [blocking, setBlocking] = useState<Partial<StayNegotiation> | null>(null)
   const hotelRates = hotel?.rates ?? {}
   const isDefault = (type: RoomType) => hotelRates[type] != null && rateFor(type) === hotelRates[type]
 
@@ -668,6 +669,21 @@ function StayCard({
                 )}
               </span>
             </div>
+            {blocking && (
+              <StayQuoteDialog
+                reservation={reservation}
+                stay={stay}
+                hotel={hotel}
+                notice={t.sq.blockNotice}
+                blockEvidence={blocking.checks?.optionHeld?.evidence}
+                saveLabel={t.sq.saveBlock}
+                onSave={(patch) => {
+                  onPatch({ ...blocking, ...patch }, true)
+                  toast.success(t.sq.saved)
+                }}
+                onClose={() => setBlocking(null)}
+              />
+            )}
             {quoting && (
               <StayQuoteDialog
                 reservation={reservation}
@@ -701,15 +717,16 @@ function StayCard({
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
                   disabled={!hotel || (step === 'invoiceReceived' && !checked && approval !== 'approved')}
                   disabledHint={!hotel ? (i === 0 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
-                  onChange={(on, record) =>
-                    onPatch(
-                      {
-                        steps: toggle<NegotiationStep>(negotiation.steps, step, on),
-                        checks: withRecord(negotiation.checks, step, on ? record : undefined),
-                      },
-                      true,
-                    )
-                  }
+                  onChange={(on, record) => {
+                    const patch = {
+                      steps: toggle<NegotiationStep>(negotiation.steps, step, on),
+                      checks: withRecord(negotiation.checks, step, on ? record : undefined),
+                    }
+                    // Securing the block asks the agency to confirm: without this booking's quote (rates, deposit,
+                    // the hotel's email) it has nothing to decide on, so both are saved together.
+                    if (step === 'optionHeld' && on && !negotiation.quote) setBlocking(patch)
+                    else onPatch(patch, true)
+                  }}
                 />
               )
             })}

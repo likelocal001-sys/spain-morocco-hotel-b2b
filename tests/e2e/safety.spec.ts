@@ -1344,6 +1344,52 @@ test.describe('city owners', () => {
   })
 })
 
+test.describe('securing the block', () => {
+  test('ticking the block without this booking\'s quote asks for rates, deposit and the hotel email first', async ({ page, context }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+        negotiation: { 'E2E-2-s1': { steps: ['quoteRequested', 'quoteReceived'] } },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    const blockFile = { name: 'bloqueo.png', mimeType: 'image/png', buffer: Buffer.from('png') }
+    const neg = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1']
+
+    // Closing the quote leaves the block unticked: the agency would be asked with nothing to decide on.
+    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles(blockFile)
+    const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
+    await expect(q.getByRole('note')).toContainText('고객사에 확인 요청이 갑니다')
+    await q.getByRole('button', { name: '취소' }).click()
+    await expect(q).toBeHidden()
+    expect((await neg()).steps).not.toContain('optionHeld')
+
+    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles(blockFile)
+    // Two captures: the block confirmation (internal, just attached) and the conditions the agency sees.
+    await expect(q.getByText('① 블록 확정 메일 캡처')).toBeVisible()
+    await expect(q.getByRole('button', { name: 'bloqueo.png' })).toHaveCount(1)
+    // One email with both: it can be reused as the conditions capture.
+    await q.getByRole('button', { name: '①과 같은 메일 사용' }).click()
+    await expect(q.getByRole('button', { name: 'bloqueo.png' })).toHaveCount(2)
+    await fillQuote(page, { single: '90', twin: '110', deposit: 30, save: '블록 확보 + 고객사 확인 요청' })
+    await expect.poll(neg).toMatchObject({
+      steps: expect.arrayContaining(['optionHeld']),
+      checks: { optionHeld: { evidence: { name: 'bloqueo.png' } } },
+      rates: { single: 90, twin: 110 },
+      deposit: 30,
+      quote: { evidence: { name: 'cotizacion.png' } },
+    })
+  })
+})
+
 test.describe('hotel invoice', () => {
   test('staff must attach the hotel invoice; the agency can open it', async ({ page, context, browser }) => {
     const me = { id: ADMIN_ID, name: 'Ops Uno' }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Check, Megaphone, Paperclip, Undo2 } from 'lucide-react'
+import { Check, Megaphone, Paperclip } from 'lucide-react'
 import useSWR from 'swr'
 import { OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
 import { Button } from '@/components/ui/button'
@@ -47,8 +47,9 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
   // Month of the groups: notify the hotels of the next departures first.
   const [month, setMonth] = useState('all')
   const months = useMemo(() => hotelMonths(reservations, inquiries, hotels), [reservations, inquiries, hotels])
-  // Groups whose draft was opened in this session: they get the [sent] button highlighted.
-  const [opened, setOpened] = useState<Set<string>>(new Set())
+  // Hotels opened or ticked in this session stay on the list (even with "pending only") so a wrong tick can be undone.
+  const [touched, setTouched] = useState<Set<string>>(new Set())
+  const touch = (key: string) => setTouched((s) => new Set(s).add(key))
   const body = useMemo(() => buildNoticeEmail(), [])
   const hasMine = Object.values(owners).includes(profile.id)
 
@@ -62,13 +63,14 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
   const inMonth = month === 'all' ? groups : groups.filter((g) => months.get(g.key)?.has(month))
   const rows = inMonth.filter(
     (g) =>
-      (!onlyPending || !g.sent) &&
+      (!onlyPending || !g.sent || touched.has(g.key)) &&
       (city === 'all' || g.cities.includes(city)) &&
       (!onlyMine || g.cities.some((c) => owners[c] === profile.id)),
   )
   const sentCount = inMonth.filter((g) => g.sent).length
 
   const mark = (g: NoticeGroup, on: boolean) => {
+    touch(g.key)
     const notice = on ? { sentAt: new Date().toISOString(), sentBy: profile.fullName || profile.email } : undefined
     for (const h of g.hotels) if (Boolean(h.notice) !== on) saveHotel({ ...h, notice })
   }
@@ -144,30 +146,25 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
                 </p>
                 {g.shared > 0 && <p className="text-xs text-muted-foreground">{t.noticeShared(g.shared)}</p>}
               </div>
-              {g.sent ? (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1 font-medium text-success">
-                    <Check className="size-3.5" aria-hidden="true" />
-                    {t.noticeSentBy(formatDate(g.sentAt?.slice(0, 10), lang), g.sentBy ?? '')}
-                  </span>
-                  <Button variant="ghost" size="sm" onClick={() => mark(g, false)}>
-                    <Undo2 aria-hidden="true" />
-                    {t.noticeUndo}
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span onClickCapture={() => setOpened((s) => new Set(s).add(g.key))}>
-                    <OutlookButton size="sm" variant={opened.has(g.key) ? 'outline' : 'default'} draft={{ to: g.emails, subject: NOTICE_SUBJECT, body }}>
-                      {t.openMail}
-                    </OutlookButton>
-                  </span>
-                  <Button size="sm" variant={opened.has(g.key) ? 'default' : 'outline'} onClick={() => mark(g, true)}>
-                    <Check aria-hidden="true" />
-                    {t.noticeMarkSent}
-                  </Button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Opening the email marks the hotel as sent: untick it if the email was not sent after all. */}
+                <span onClickCapture={() => !g.sent && mark(g, true)}>
+                  <OutlookButton size="sm" variant={g.sent ? 'outline' : 'default'} draft={{ to: g.emails, subject: NOTICE_SUBJECT, body }}>
+                    {t.openMail}
+                  </OutlookButton>
+                </span>
+                <Label className="flex min-w-36 items-center gap-2 text-xs font-normal">
+                  <Checkbox checked={g.sent} onCheckedChange={(on) => mark(g, Boolean(on))} aria-label={`${t.noticeMarkSent} · ${g.hotels.map((h) => h.nameEs).join(' · ')}`} />
+                  {g.sent ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-success">
+                      <Check className="size-3.5" aria-hidden="true" />
+                      {t.noticeSentBy(formatDate(g.sentAt?.slice(0, 10), lang), g.sentBy ?? '')}
+                    </span>
+                  ) : (
+                    t.noticeMarkSent
+                  )}
+                </Label>
+              </div>
             </li>
           ))}
         </ul>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
-import { proofState, proofSummary, sharedProof } from '@/lib/client-proof'
+import { legacyProofStays, proofState, proofSummary, sharedProof } from '@/lib/client-proof'
 import { byHotelName, hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
 import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
@@ -117,6 +117,25 @@ test('agency check: counts only for the file shared now', () => {
   assert.equal(proofState(booking({ negotiation, proofAcks: { s1: { ...ack, path: 'evidence/old.png' } } }), 's1'), 'awaiting')
   assert.equal(proofState(booking({ negotiation, proofAcks: { s1: { ...ack, status: 'issue', note: 'x' } } }), 's1'), 'issue')
   assert.equal(proofSummary(booking({ stays: [] })).allOk, false, 'nothing to check is not "all checked"')
+})
+
+test('one agency-visible email: the quote\'s conditions capture, checked by confirming the hotel', () => {
+  const quoteFile = { path: 'evidence/conditions.png', name: 'conditions.png', size: 1, type: 'image/png' }
+  const held = { at: '2026-12-02', byId: 'u', byName: 'u', evidence }
+  const neg = (steps: string[]) =>
+    ({ s1: { steps, checks: { optionHeld: held }, clientProof: { shareOriginal: true }, quote: { evidence: quoteFile, at: '2026-12-02', byId: 'u', byName: 'u' } } }) as never
+  // The quote's capture wins over a capture shared before quotes existed.
+  assert.equal(sharedProof((neg(['optionHeld']) as Record<string, never>).s1)?.path, quoteFile.path)
+  const stays = [{ id: 's1', city: 'Madrid', checkIn: '2027-03-01', checkOut: '2027-03-02', hotelId: 'h1' }] as never
+  const r = booking({ stays, negotiation: neg(['optionHeld']) })
+  assert.equal(proofState(r, 's1'), 'awaiting')
+  assert.deepEqual(legacyProofStays(r), [], 'checked in the hotel column, not the review dialog')
+  const approval = { hotelId: 'h1', quotePath: quoteFile.path, at: '2026-12-03', byId: 'a', byName: 'a' } as never
+  assert.equal(proofState(booking({ stays, negotiation: neg(['optionHeld']), hotelApprovals: { s1: approval } }), 's1'), 'ok')
+  const old = { hotelId: 'h1', quotePath: 'evidence/old.png', at: '2026-12-03', byId: 'a', byName: 'a' } as never
+  assert.equal(proofState(booking({ stays, negotiation: neg(['optionHeld']), hotelApprovals: { s1: old } }), 's1'), 'awaiting')
+  const no = { hotelId: 'h1', quotePath: quoteFile.path, note: 'x', at: '2026-12-03', byId: 'a', byName: 'a' } as never
+  assert.equal(proofState(booking({ stays, negotiation: neg(['optionHeld']), hotelRejections: { s1: no } }), 's1'), 'issue')
 })
 
 test('cities: any spelling resolves to the same city; look-alikes need review', () => {

@@ -1,8 +1,18 @@
 import { getStays } from './format'
 import type { AttachedFile, ProofAck, Reservation, Stay, StayNegotiation } from './types'
 
-/** The file the agency may see for a stay: the client-safe capture, or the internal one when shared. */
+/**
+ * The hotel's conditions email (rates, deposit) recorded with this booking's quote: once the block is secured
+ * it is the one email the agency sees for the stay, and confirming the hotel is checking it.
+ */
+export function quoteProof(n: StayNegotiation | undefined): AttachedFile | undefined {
+  return n?.steps?.includes('optionHeld') && n.quote?.evidence?.path ? n.quote.evidence : undefined
+}
+
+/** The file the agency may see for a stay: the quote's conditions email, else (older bookings) the capture shared. */
 export function sharedProof(n: StayNegotiation | undefined): AttachedFile | undefined {
+  const quote = quoteProof(n)
+  if (quote) return quote
   const proof = n?.clientProof
   const blockAt = n?.checks?.optionHeld?.at
   // A client copy made before a newer block confirmation (e.g. after a change) no longer counts.
@@ -14,15 +24,27 @@ export function sharedProof(n: StayNegotiation | undefined): AttachedFile | unde
 
 export type ProofState = 'notShared' | 'awaiting' | 'ok' | 'issue'
 
-/** The agency's answer, only while it is about the file shared now. */
+/** The agency's answer, only while it is about the file shared now (older bookings without a quote). */
 export function currentAck(r: Reservation, stayId: string): ProofAck | undefined {
+  if (quoteProof(r.negotiation?.[stayId])) return undefined
   const file = sharedProof(r.negotiation?.[stayId])
   const ack = r.proofAcks?.[stayId]
   return file && ack && ack.path === file.path ? ack : undefined
 }
 
 export function proofState(r: Reservation, stayId: string): ProofState {
-  if (!sharedProof(r.negotiation?.[stayId])) return 'notShared'
+  const n = r.negotiation?.[stayId]
+  const quote = quoteProof(n)
+  if (quote) {
+    // Checked by confirming (or turning down) the hotel at this quote; the D-30 automatic confirmation counts too.
+    const hotelId = getStays(r).find((s) => s.id === stayId)?.hotelId
+    const yes = r.hotelApprovals?.[stayId]
+    if (yes && yes.hotelId === hotelId && yes.quotePath === quote.path) return 'ok'
+    const no = r.hotelRejections?.[stayId]
+    if (no && no.hotelId === hotelId && no.quotePath === quote.path) return 'issue'
+    return 'awaiting'
+  }
+  if (!sharedProof(n)) return 'notShared'
   return currentAck(r, stayId)?.status ?? 'awaiting'
 }
 
@@ -31,8 +53,12 @@ export function proofStays(r: Reservation): Stay[] {
   return getStays(r).filter((s) => s.hotelId)
 }
 
-export function proofSummary(r: Reservation) {
-  const stays = proofStays(r)
+/** Older bookings whose shared capture the agency checks in the review dialog (the rest it confirms with the hotel). */
+export function legacyProofStays(r: Reservation): Stay[] {
+  return proofStays(r).filter((s) => !quoteProof(r.negotiation?.[s.id]))
+}
+
+export function proofSummary(r: Reservation, stays: Stay[] = proofStays(r)) {
   const states = stays.map((s) => proofState(r, s.id))
   const count = (state: ProofState) => states.filter((x) => x === state).length
   return {

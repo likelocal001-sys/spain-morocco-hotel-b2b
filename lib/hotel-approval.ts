@@ -3,6 +3,7 @@
 // block expires); the agency is notified and confirms the hotel, or turns it down with a reason. While a hotel
 // is only being negotiated the agency sees "(negotiating)", never the name. Nothing that costs money (the
 // hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
+import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured } from './format'
 import type { Hotel, Reservation, Stay } from './types'
 
@@ -55,9 +56,17 @@ export function allApproved(r: Reservation, hotelById: (id?: string) => Hotel | 
   return stays.length > 0 && stays.every((s) => approvalState(r, s, hotelById(s.hotelId)) === 'approved')
 }
 
-/** Days left to confirm (negative = the date has passed), when a date was given. */
-export function daysToConfirm(r: Reservation, stayId: string, today = new Date().toISOString().slice(0, 10)) {
+/** The date the agency must answer by: on the schedule, the D-30 automatic confirmation; otherwise the date given. */
+export function confirmDeadline(r: Reservation, stayId: string) {
+  const s = confirmSchedule(r)
+  if (s.auto) return { date: s.autoOn, auto: true }
   const by = r.negotiation?.[stayId]?.confirmBy
+  return by ? { date: by, auto: false } : undefined
+}
+
+/** Days left to confirm (negative = the date has passed), when there is a date. */
+export function daysToConfirm(r: Reservation, stayId: string, today = new Date().toISOString().slice(0, 10)) {
+  const by = confirmDeadline(r, stayId)?.date
   if (!by) return undefined
   const [y1, m1, d1] = by.split('-').map(Number)
   const [y2, m2, d2] = today.split('-').map(Number)

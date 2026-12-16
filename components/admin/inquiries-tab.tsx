@@ -17,7 +17,7 @@ import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
 import { byHotelName } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { banFor, banLabel, isBanned } from '@/lib/hotel-bans'
-import { approvalState, daysToConfirm } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, daysToConfirm } from '@/lib/hotel-approval'
 import {
   acceptPatch,
   belowStars,
@@ -770,7 +770,7 @@ function AgencyConfirmPanel({ scope }: { scope: 'mine' | 'all' }) {
                     )}
                   >
                     {t.confirmPending}
-                    {days !== undefined && ` · ${t.confirmBy(formatShortDate(r.negotiation![stay.id].confirmBy!, lang), days)}`}
+                    {days !== undefined && ` · ${t.confirmBy(formatShortDate(confirmDeadline(r, stay.id)!.date, lang), days, confirmDeadline(r, stay.id)!.auto)}`}
                   </span>
                 )}
               </li>

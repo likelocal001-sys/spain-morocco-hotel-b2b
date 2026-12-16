@@ -63,7 +63,7 @@ import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { downloadAttachment } from '@/lib/attachments'
-import { approvalState, daysToConfirm } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, daysToConfirm } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
 
 
@@ -588,11 +588,13 @@ function StayCard({
             {approval === 'pending' && (
               <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] font-semibold text-warning-foreground">
                 {t.confirmPending}
-                {confirmDays !== undefined && ` · ${t.confirmBy(formatDate(negotiation.confirmBy!, lang), confirmDays)}`}
+                {confirmDays !== undefined && ` · ${t.confirmBy(formatDate(confirmDeadline(reservation, stay.id)!.date, lang), confirmDays, confirmDeadline(reservation, stay.id)!.auto)}`}
               </p>
             )}
             {approval === 'approved' && (
-              <p className="rounded-md bg-success/10 px-2.5 py-1.5 text-[11px] font-semibold text-success">✓ {t.approved}</p>
+              <p className="rounded-md bg-success/10 px-2.5 py-1.5 text-[11px] font-semibold text-success">
+                ✓ {reservation.hotelApprovals?.[stay.id]?.auto ? t.autoApproved : t.approved}
+              </p>
             )}
             {approval === 'rejected' && (
               <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">

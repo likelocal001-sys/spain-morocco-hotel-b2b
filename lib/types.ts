@@ -339,6 +339,10 @@ export interface Reservation {
   hotelApprovals?: Record<string, HotelApproval>
   /** Stay id → the agency turned this hotel down, with its reason (written by the server only). */
   hotelRejections?: Record<string, HotelRejection>
+  /** The D-32 confirmation request emailed to the agency (written by the server only). */
+  confirmMail?: ConfirmMail
+  /** Hotels the server confirmed at D-30 because the agency had not answered (written by the server only). */
+  autoConfirmed?: { at: string; stays: string[] }
   /** Stay id → request key → the agency's answers, oldest first (server-stamped). */
   requestFollowUps?: Record<string, Record<string, RequestFollowUp[]>>
   /** Row version from the database (concurrent-edit check); never stored inside the data. */
@@ -562,9 +566,20 @@ export interface Agency {
   billingLog?: AgencyBillingLogEntry[]
 }
 
+export interface ConfirmMail {
+  queuedAt: string
+  /** The date the hotels are confirmed automatically if the agency has not answered. */
+  autoOn?: string
+  sentAt?: string
+  from?: string
+  fromName?: string
+  to?: string[]
+}
+
 export interface DepartureConfirmed {
   at: string
-  by: 'agency' | 'ops'
+  /** `auto`: confirmed by the server at D-30. */
+  by: 'agency' | 'ops' | 'auto'
   /** The status sheet (file name, or the pasted-range label) that marked it. */
   fileName?: string
 }
@@ -612,6 +627,8 @@ export interface HotelApproval {
   /** The deposit % and the hotel's email the agency approved. */
   deposit?: number
   quotePath?: string
+  /** Confirmed by the server at D-30: the agency had not answered. */
+  auto?: boolean
   at: string
   byId?: string
   byName?: string

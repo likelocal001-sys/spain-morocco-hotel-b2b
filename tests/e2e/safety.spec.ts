@@ -312,7 +312,9 @@ test.describe('negotiation checklist', () => {
     await expect(dialog.getByText('이번 예약 견적이 아직 없습니다', { exact: false })).toBeVisible()
     await dialog.getByRole('button', { name: '견적 입력' }).click()
     const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
-    // Nothing is filled in for the booker: saving lists everything missing.
+    // The confirm-by date starts at D-30 (the automatic confirmation); nothing else is filled in for the booker.
+    await expect(q.getByLabel('고객사 확정 기한 (필수)')).not.toHaveValue('')
+    await q.getByLabel('고객사 확정 기한 (필수)').fill('')
     await q.getByRole('button', { name: '저장', exact: true }).click()
     const alert = q.getByRole('alert')
     await expect(alert).toContainText('싱글 요금')
@@ -1131,6 +1133,28 @@ test.describe('hotel details for agencies', () => {
 })
 
 test.describe('agency approval of booked hotels', () => {
+  test('the confirmation schedule: operations see the request email, both see the automatic confirmation', async ({ browser }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        confirmMail: { queuedAt: '2026-12-16T06:00:00Z', autoOn: '2027-04-02', sentAt: '2026-12-16T06:20:00Z', from: 'reservas6@toneurasia.com', fromName: 'Yasmine Benyahya' },
+        autoConfirmed: { at: '2027-04-02T06:00:00Z', stays: ['E2E-3-s1'] },
+        departureConfirmed: { at: '2027-04-02T06:00:00Z', by: 'auto' },
+      },
+    })
+    for (const who of ['admin', 'agency'] as const) {
+      const context = await browser.newContext()
+      await signIn(context, who)
+      const page = await context.newPage()
+      await page.goto('/')
+      const row = rowOf(page, 'E2E-3')
+      await expect(row).toContainText('04.02 자동 확정 (고객사 답 없음)')
+      if (who === 'admin') await expect(row).toContainText('고객사 확정 요청 메일 12.16 발송 · Yasmine Benyahya')
+      else await expect(row).not.toContainText('확정 요청 메일')
+      await context.close()
+    }
+  })
+
   test('the agency sees a booked hotel with its quote and confirms it, turns one down with a reason, or confirms all at once', async ({ browser }) => {
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     await mock('/__edit', {
@@ -1166,7 +1190,8 @@ test.describe('agency approval of booked hotels', () => {
     await expect(stay(1)).toContainText('4★')
     await expect(stay(1)).toContainText('S €85')
     await expect(stay(1)).toContainText('디파짓 30%')
-    await expect(stay(1)).toContainText('04.01까지 확정')
+    // On the schedule the agency answers by D-30, whatever date was typed; then it is confirmed automatically.
+    await expect(stay(1)).toContainText(/\d\d\.\d\d까지 확정 \(D-\d+\) · 답이 없으면 자동 확정/)
     await expect(stay(1).getByRole('button', { name: '호텔 메일 보기' })).toBeVisible()
     await expect(stay(2)).toContainText('Hotel Segundo')
     await expect(stay(2)).toContainText('5★')

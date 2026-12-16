@@ -1,31 +1,20 @@
 'use client'
 
-// The hotel's quote for one booking: the rates for these dates and its payment and cancellation terms,
-// entered from the hotel's email and checked like the hotel rates before anything is saved.
+// The hotel's quote for one booking: the rates for these dates, the deposit it asks for and its email (as the
+// agency will see it), checked like the hotel rates before anything is saved.
 import { useRef, useState } from 'react'
-import { ClipboardPaste, FileCheck2, Paperclip, Plus, Trash2 } from 'lucide-react'
+import { ClipboardPaste, FileCheck2, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { ChoiceButtons } from '@/components/choice-buttons'
-import { StayTermsSummary } from '@/components/stay-terms-summary'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { staffRef } from '@/lib/assignee'
 import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
-import { formatDate, formatEUR, getStays, nightsBetween } from '@/lib/format'
-import {
-  checkQuote,
-  emptyTerms,
-  finalTerms,
-  STANDARD_TERMS,
-  stayTotal,
-  type QuoteDraft,
-  type QuoteProblem,
-  type TermsDraft,
-} from '@/lib/stay-quote'
+import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
+import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
 import type { Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -33,10 +22,9 @@ import { cn } from '@/lib/utils'
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'terms' | 'quote'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'quote'>
 
-const num = (v: string) => (v.trim() === '' ? NaN : Number(v))
-const yesNo = (v?: boolean) => (v == null ? undefined : v ? 'yes' : 'no')
+const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
 export function StayQuoteDialog({
   reservation,
@@ -50,37 +38,37 @@ export function StayQuoteDialog({
   stay: Stay
   hotel: Hotel
   saveLabel?: string
-  onSave: (patch: QuotePatch) => void | Promise<void>
+  onSave: (patch: QuotePatch) => void | Promise<unknown>
   onClose: () => void
 }) {
   const { t, lang, profile } = useApp()
   const current = reservation.negotiation?.[stay.id]
   const rooms = reservation.rooms
+  const used = TYPES.filter((k) => rooms[k] > 0)
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
-  // Rates already quoted for this booking, else the hotel's usual rates to start from (to be checked).
-  const [draft, setDraft] = useState<QuoteDraft>(() => ({
-    rates: Object.fromEntries(
-      TYPES.filter((k) => rooms[k] > 0).map((k) => [k, current?.rates?.[k] ?? current?.rate ?? hotel.rates?.[k]]),
-    ) as QuoteDraft['rates'],
-    terms: current?.terms ? { ...current.terms, payments: [...current.terms.payments], cancellation: [...current.terms.cancellation] } : emptyTerms(),
-    evidence: current?.quote?.evidence,
-    mailUrl: current?.quote?.mailUrl,
-  }))
+  // A quote already given for this booking is shown again; otherwise the rates start empty, so the rates of
+  // these dates are always typed from the hotel's email (the usual rate is shown next to each box).
+  const [draft, setDraft] = useState<QuoteDraft>(() =>
+    current?.quote
+      ? {
+          rates: Object.fromEntries(used.map((k) => [k, current.rates?.[k] ?? current.rate])),
+          depositChoice: (current.deposit ?? 0) > 0 ? 'yes' : 'none',
+          depositPercent: (current.deposit ?? 0) > 0 ? current.deposit : undefined,
+          evidence: current.quote.evidence,
+          mailUrl: current.quote.mailUrl,
+        }
+      : { rates: {} },
+  )
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
   const confirmed = confirmedKey === key
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
   const problems = checkQuote(draft, rooms, confirmed)
-  const has = (code: QuoteProblem['code'], index?: number) =>
-    tried && problems.some((p) => p.code === code && (index == null || !('index' in p) || p.index === index))
+  const has = (code: QuoteProblem['code']) => tried && problems.some((p) => p.code === code)
+  const rateBad = (k: RoomType) => tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
   const total = stayTotal(draft.rates, rooms, nights)
-
-  const setTerms = (patch: Partial<TermsDraft>) => setDraft((d) => ({ ...d, terms: { ...d.terms, ...patch } }))
-  const setPayment = (i: number, patch: Partial<TermsDraft['payments'][number]>) =>
-    setTerms({ payments: draft.terms.payments.map((p, j) => (j === i ? { ...p, ...patch } : p)) })
-  const setCancel = (i: number, patch: Partial<TermsDraft['cancellation'][number]>) =>
-    setTerms({ cancellation: draft.terms.cancellation.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
+  const deposit = depositOf(draft)
 
   const P = t.sq.problem
   const room = (k: RoomType) => t.rtRoom[k]
@@ -90,16 +78,6 @@ export function StayQuoteDialog({
         return P.rate(room(p.type))
       case 'rateRange':
         return P.rateRange(room(p.type), formatEUR(p.value, lang))
-      case 'paymentPercent':
-        return P.paymentPercent(p.index + 1)
-      case 'paymentDays':
-        return P.paymentDays(p.index + 1)
-      case 'paymentOrder':
-        return P.paymentOrder(p.index + 1)
-      case 'cancelStep':
-        return P.cancelStep(p.index + 1)
-      case 'cancelOrder':
-        return P.cancelOrder(p.index + 1)
       default:
         return P[p.code]
     }
@@ -130,9 +108,9 @@ export function StayQuoteDialog({
     try {
       const by = staffRef(profile)
       await onSave({
-        rates: Object.fromEntries(TYPES.filter((k) => rooms[k] > 0).map((k) => [k, draft.rates[k]])),
+        rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
-        terms: finalTerms(draft.terms),
+        deposit,
         quote: {
           at: new Date().toISOString(),
           byId: by.id,
@@ -150,7 +128,7 @@ export function StayQuoteDialog({
   const complete = problems.every((p) => p.code === 'confirm')
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t.sq.title}</DialogTitle>
           <DialogDescription>
@@ -163,10 +141,9 @@ export function StayQuoteDialog({
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-xs font-semibold">{t.sq.rates}</legend>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {TYPES.filter((k) => rooms[k] > 0).map((k) => {
+              {used.map((k) => {
                 const v = draft.rates[k]
                 const db = hotel.rates?.[k]
-                const bad = has('rate') && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
                 return (
                   <div key={k} className="flex flex-col gap-1">
                     <Label htmlFor={`sq-${k}`} className="flex justify-between text-xs font-normal">
@@ -182,13 +159,13 @@ export function StayQuoteDialog({
                       inputMode="decimal"
                       min={0}
                       placeholder={t.ratePlaceholder}
-                      value={v == null || Number.isNaN(v) ? '' : v}
-                      aria-invalid={bad || (tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)) || undefined}
+                      value={v ?? ''}
+                      aria-invalid={rateBad(k) || undefined}
                       onChange={(e) => setDraft((d) => ({ ...d, rates: { ...d.rates, [k]: num(e.target.value) } }))}
                       className="h-8 font-mono"
                     />
                     <span className={cn('text-[10px]', db != null && v != null && v !== db ? 'font-semibold text-primary' : 'text-muted-foreground')}>
-                      {db == null ? t.sq.noDbRate : `${t.sq.dbRate(formatEUR(db, lang))} · ${v === db ? t.sq.sameAsDb : t.sq.special}`}
+                      {db == null ? t.sq.noDbRate : `${t.sq.dbRate(formatEUR(db, lang))}${v == null ? '' : ` · ${v === db ? t.sq.sameAsDb : t.sq.special}`}`}
                     </span>
                   </div>
                 )
@@ -196,219 +173,48 @@ export function StayQuoteDialog({
             </div>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-2 border-t pt-3">
-            <legend className="sr-only">{t.sq.payments}</legend>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={cn('text-xs font-semibold', (has('payments') || has('paymentLast')) && 'text-destructive')}>{t.sq.payments}</span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-xs"
-                onClick={() => {
-                  setDraft((d) => ({ ...d, terms: { ...STANDARD_TERMS, note: d.terms.note } }))
-                  toast.info(t.sq.standardDone)
-                }}
-              >
-                {t.sq.standard}
-              </Button>
-            </div>
-            <p className="text-[11px] text-muted-foreground">{t.sq.paymentsHint}</p>
-            <ol className="flex flex-col gap-1.5">
-              {draft.terms.payments.map((p, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-2">
-                  <span className="w-5 font-mono text-xs text-muted-foreground">{i + 1}.</span>
-                  {i === 0 ? (
-                    <ChoiceButtons
-                      size="xs"
-                      label={`${t.sq.payments} ${i + 1}`}
-                      value={p.daysBefore === null ? 'booking' : 'days'}
-                      options={[
-                        { value: 'booking', label: t.sq.atBooking },
-                        { value: 'days', label: t.sq.daysBefore },
-                      ]}
-                      onChange={(v) => setPayment(i, { daysBefore: v === 'booking' ? null : NaN })}
-                    />
-                  ) : null}
-                  {p.daysBefore !== null && (
-                    <Input
-                      type="number"
-                      min={0}
-                      aria-label={`${t.sq.daysBefore} (${i + 1})`}
-                      value={Number.isNaN(p.daysBefore) ? '' : p.daysBefore}
-                      onChange={(e) => setPayment(i, { daysBefore: num(e.target.value) })}
-                      aria-invalid={has('paymentDays', i) || has('paymentOrder', i) || undefined}
-                      className="h-8 w-20 font-mono"
-                    />
-                  )}
-                  {p.daysBefore !== null && <span className="text-xs text-muted-foreground">{t.sq.daysBefore.replace('~', '').trim()}</span>}
+          <fieldset className="flex flex-col gap-1.5 border-t pt-3">
+            <legend className={cn('mb-1 text-xs font-semibold', (has('deposit') || has('depositPercent')) && 'text-destructive')}>{t.sq.deposit}</legend>
+            <div className="flex flex-wrap items-center gap-2">
+              <ChoiceButtons
+                size="xs"
+                label={t.sq.deposit}
+                value={draft.depositChoice}
+                invalid={has('deposit')}
+                options={[
+                  { value: 'none', label: t.sq.depositNone },
+                  { value: 'yes', label: t.sq.depositYes },
+                ]}
+                onChange={(v) => setDraft((d) => ({ ...d, depositChoice: v }))}
+              />
+              {draft.depositChoice === 'yes' && (
+                <>
                   <Input
                     type="number"
                     min={1}
                     max={100}
-                    aria-label={`${t.sq.percentPaid} (${i + 1})`}
-                    value={Number.isNaN(p.percent) ? '' : p.percent}
-                    onChange={(e) => setPayment(i, { percent: num(e.target.value) })}
-                    aria-invalid={has('paymentPercent', i) || has('paymentOrder', i) || undefined}
+                    aria-label={t.sq.depositPercent}
+                    value={draft.depositPercent ?? ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, depositPercent: num(e.target.value) }))}
+                    aria-invalid={has('depositPercent') || undefined}
                     className="h-8 w-20 font-mono"
                   />
-                  <span className="text-xs text-muted-foreground">%</span>
-                  {i > 0 && (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="size-7"
-                      aria-label={`${t.sq.remove} ${i + 1}`}
-                      onClick={() => setTerms({ payments: draft.terms.payments.filter((_, j) => j !== i) })}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ol>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 w-fit px-2 text-xs"
-              onClick={() => setTerms({ payments: [...draft.terms.payments, { percent: NaN, daysBefore: NaN }] })}
-            >
-              <Plus aria-hidden="true" />
-              {t.sq.addPayment}
-            </Button>
-            <div className="flex flex-col gap-1">
-              <span className={cn('text-xs', has('deposit') && 'text-destructive')}>{t.sq.deposit}</span>
-              <ChoiceButtons
-                size="xs"
-                label={t.sq.deposit}
-                value={yesNo(draft.terms.depositNonRefundable)}
-                invalid={has('deposit')}
-                options={[
-                  { value: 'yes', label: t.sq.yes },
-                  { value: 'no', label: t.sq.no },
-                ]}
-                onChange={(v) => setTerms({ depositNonRefundable: v === 'yes' })}
-              />
+                  <span className="text-xs text-muted-foreground">{t.sq.depositPercent}</span>
+                </>
+              )}
             </div>
-            <div className="flex flex-col gap-1">
-              <span className={cn('text-xs', has('autoCancel') && 'text-destructive')}>{t.sq.autoCancel}</span>
-              <ChoiceButtons
-                size="xs"
-                label={t.sq.autoCancel}
-                value={yesNo(draft.terms.autoCancel)}
-                invalid={has('autoCancel')}
-                options={[
-                  { value: 'yes', label: t.sq.yes },
-                  { value: 'no', label: t.sq.no },
-                ]}
-                onChange={(v) => setTerms({ autoCancel: v === 'yes' })}
-              />
-            </div>
-          </fieldset>
-
-          <fieldset className="flex flex-col gap-2 border-t pt-3">
-            <legend className="sr-only">{t.sq.cancelFees}</legend>
-            <span className={cn('text-xs font-semibold', (has('cancelFees') || has('cancelSteps')) && 'text-destructive')}>{t.sq.cancelFees}</span>
-            <ChoiceButtons
-              size="xs"
-              label={t.sq.cancelFees}
-              value={yesNo(draft.terms.cancelFees)}
-              invalid={has('cancelFees')}
-              options={[
-                { value: 'yes', label: t.sq.cancelYes },
-                { value: 'no', label: t.sq.cancelNo },
-              ]}
-              onChange={(v) =>
-                setTerms({
-                  cancelFees: v === 'yes',
-                  cancellation: v === 'yes' && !draft.terms.cancellation.length ? [{ fromDays: NaN, percent: NaN }] : draft.terms.cancellation,
-                })
-              }
-            />
-            {draft.terms.cancelFees && (
-              <>
-                <ol className="flex flex-col gap-1.5">
-                  {draft.terms.cancellation.map((c, i) => (
-                    <li key={i} className="flex flex-wrap items-center gap-2">
-                      <span className="w-5 font-mono text-xs text-muted-foreground">{i + 1}.</span>
-                      <Input
-                        type="number"
-                        min={0}
-                        aria-label={`${t.sq.cancelFrom} (${i + 1})`}
-                        value={Number.isNaN(c.fromDays) ? '' : c.fromDays}
-                        onChange={(e) => setCancel(i, { fromDays: num(e.target.value) })}
-                        aria-invalid={has('cancelStep', i) || has('cancelOrder', i) || undefined}
-                        className="h-8 w-20 font-mono"
-                      />
-                      <span className="text-xs text-muted-foreground">{t.sq.cancelFrom.replace('~', '').trim()}</span>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100}
-                        aria-label={`${t.sq.cancelPercent} (${i + 1})`}
-                        value={Number.isNaN(c.percent) ? '' : c.percent}
-                        onChange={(e) => setCancel(i, { percent: num(e.target.value) })}
-                        aria-invalid={has('cancelStep', i) || has('cancelOrder', i) || undefined}
-                        className="h-8 w-20 font-mono"
-                      />
-                      <span className="text-xs text-muted-foreground">{t.sq.cancelPercent}</span>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="size-7"
-                        aria-label={`${t.sq.remove} ${i + 1}`}
-                        onClick={() => setTerms({ cancellation: draft.terms.cancellation.filter((_, j) => j !== i) })}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </li>
-                  ))}
-                </ol>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-fit px-2 text-xs"
-                  onClick={() => setTerms({ cancellation: [...draft.terms.cancellation, { fromDays: NaN, percent: NaN }] })}
-                >
-                  <Plus aria-hidden="true" />
-                  {t.sq.addCancel}
-                </Button>
-              </>
-            )}
-            <div className="flex flex-col gap-1">
-              <span className={cn('text-xs', has('changes') && 'text-destructive')}>{t.sq.changes}</span>
-              <ChoiceButtons
-                size="xs"
-                label={t.sq.changes}
-                value={yesNo(draft.terms.changesOnRequest)}
-                invalid={has('changes')}
-                options={[
-                  { value: 'yes', label: t.sq.yes },
-                  { value: 'no', label: t.sq.no },
-                ]}
-                onChange={(v) => setTerms({ changesOnRequest: v === 'yes' })}
-              />
-            </div>
-            <Label htmlFor="sq-note" className="text-xs">
-              {t.sq.note}
-            </Label>
-            <Textarea id="sq-note" rows={2} value={draft.terms.note ?? ''} onChange={(e) => setTerms({ note: e.target.value })} className="text-xs" />
           </fieldset>
 
           <div className="flex flex-col gap-1.5 border-t pt-3">
-            <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>{t.rtEvidence}</span>
-            <p className="text-[11px] text-muted-foreground">{t.rtEvidenceHint}</p>
+            <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>{t.sq.evidence}</span>
+            <p className="text-[11px] text-muted-foreground">{t.sq.evidenceHint}</p>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={evidenceRef}
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp"
                 className="sr-only"
-                aria-label={t.rtEvidence}
+                aria-label={t.sq.evidence}
                 onChange={(e) => {
                   void attachEvidence(e.target.files?.[0])
                   e.target.value = ''
@@ -464,9 +270,7 @@ export function StayQuoteDialog({
             <section aria-label={t.sq.summary} className="flex flex-col gap-1.5 rounded-md border-2 border-primary/30 bg-secondary/40 p-2.5">
               <h3 className="text-xs font-semibold">{t.sq.summary}</h3>
               <p className="font-mono text-xs">
-                {TYPES.filter((k) => rooms[k] > 0)
-                  .map((k) => `${room(k)} ${formatEUR(draft.rates[k], lang)} × ${rooms[k]}`)
-                  .join(' · ')}{' '}
+                {used.map((k) => `${room(k)} ${formatEUR(draft.rates[k], lang)} × ${rooms[k]}`).join(' · ')}{' '}
                 <span className="font-sans text-muted-foreground">({t.rtPerRoom})</span>
               </p>
               {total != null && (
@@ -474,7 +278,9 @@ export function StayQuoteDialog({
                   {t.sq.total(nights)}: <span className="font-mono font-semibold">{formatEUR(total, lang)}</span>
                 </p>
               )}
-              <StayTermsSummary terms={finalTerms(draft.terms)} checkIn={stay.checkIn} total={total} />
+              <p className="text-xs font-medium">
+                {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? formatEUR(Math.round(total * deposit) / 100, lang) : '') : t.sq.noDeposit}
+              </p>
               <label className="mt-1 flex items-start gap-2 text-xs font-medium">
                 <Checkbox
                   checked={confirmed}
@@ -510,11 +316,4 @@ export function StayQuoteDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-/** The stay's own rates and terms, for code that only has the reservation. */
-export const stayQuote = (r: Reservation, stayId: string) => {
-  const stay = getStays(r).find((s) => s.id === stayId)
-  const n = r.negotiation?.[stayId]
-  return stay && n?.terms ? { stay, terms: n.terms, quote: n.quote } : undefined
 }

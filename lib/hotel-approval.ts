@@ -25,7 +25,10 @@ export function approvalState(r: Reservation, stay: Stay, hotel?: Hotel): Approv
   if (!hotelBooked(r, stay)) return 'negotiating'
   const a = r.hotelApprovals?.[stay.id]
   const rates = stayRates(r, stay, hotel)
-  return a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin ? 'approved' : 'pending'
+  const n = r.negotiation?.[stay.id]
+  // The deposit and the hotel's email are part of what was approved once the booking has its own quote.
+  const quoteSame = !n?.quote || ((a?.deposit ?? 0) === (n.deposit ?? 0) && a?.quotePath === n.quote.evidence?.path)
+  return a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin && quoteSame ? 'approved' : 'pending'
 }
 
 /** Booked hotels still waiting for the agency's approval. */

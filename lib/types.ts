@@ -116,9 +116,12 @@ export interface StayNegotiation {
   requestSent?: Record<string, CheckRecord & { sig: string }>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
-  /** The hotel's payment and cancellation terms for this booking (they differ by hotel and by date). */
-  terms?: StayTerms
-  /** Who entered this booking's quoted rates and terms, from which email of the hotel. */
+  /** Deposit the hotel asks for this booking, % of the total (0 = none). */
+  deposit?: number
+  /**
+   * Who entered this booking's quoted rates and deposit. `evidence` is the hotel's email as the agency sees it
+   * (commission and signatures hidden): the agency reads the other terms there.
+   */
   quote?: CheckRecord & { mailUrl?: string }
   note?: string
   amount?: number
@@ -127,34 +130,6 @@ export interface StayNegotiation {
   paidAt?: string
   emailSentAt?: string
   emailSignature?: string
-}
-
-/** A payment due: `percent` of the total paid in all by then (cumulative); `daysBefore` null = when booking. */
-export interface PaymentStep {
-  percent: number
-  daysBefore: number | null
-}
-
-/** Cancelling all or part of the booking from `fromDays` days before check-in costs `percent` of what is cancelled. */
-export interface CancelStep {
-  fromDays: number
-  percent: number
-}
-
-/** A hotel's conditions for one booking, as its email states them. */
-export interface StayTerms {
-  payments: PaymentStep[]
-  /** The first payment (deposit) is not refunded in any case. */
-  depositNonRefundable: boolean
-  /** A missed payment may cancel the booking, and what was paid is kept. */
-  autoCancel: boolean
-  /** false = the hotel charges nothing for cancelling. */
-  cancelFees: boolean
-  cancellation: CancelStep[]
-  /** Any change of rooms or dates depends on availability and may change the price. */
-  changesOnRequest: boolean
-  /** Anything else the hotel's email says. */
-  note?: string
 }
 
 export type RoomType = 'single' | 'twin' | 'triple'
@@ -620,8 +595,9 @@ export interface HotelApproval {
   hotelId: string
   single?: number
   twin?: number
-  /** The payment and cancellation terms the agency approved. */
-  terms?: StayTerms
+  /** The deposit % and the hotel's email the agency approved. */
+  deposit?: number
+  quotePath?: string
   at: string
   byId?: string
   byName?: string

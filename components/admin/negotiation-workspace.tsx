@@ -2,13 +2,12 @@
 
 import { LinkedText, ProductUrlText } from '@/components/product-url'
 import { useState } from 'react'
-import { BadgeCheck, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, Mail, Phone } from 'lucide-react'
+import { BadgeCheck, Check, FileCheck2, Receipt, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, Mail, Phone } from 'lucide-react'
 import { toast } from 'sonner'
 import { StatusBadge } from '@/components/reservation-cells'
 import { StayRequestsBox } from '@/components/stay-request-tags'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -39,7 +38,6 @@ import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { CheckItem } from './check-item'
-import { ConfirmAction } from './confirm-action'
 import type {
   CheckRecord,
   GroupCheck,
@@ -63,6 +61,8 @@ import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
+import { downloadAttachment } from '@/lib/attachments'
+import { StayQuoteDialog } from './stay-quote-dialog'
 
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
@@ -408,19 +408,10 @@ function StayCard({
   const anySuspicious = ROOM_TYPES.some(({ key }) => rooms[key] > 0 && suspiciousRate(key))
   const fieldId = `neg-${stay.id}`
   const secured = negotiation.steps.includes('optionHeld')
-  const [confirmingOverwrite, setConfirmingOverwrite] = useState(false)
+  const [quoting, setQuoting] = useState(false)
   const hotelRates = hotel?.rates ?? {}
-  const hasHotelRates = Object.values(hotelRates).some((v) => v != null)
-  const usedTypes = ROOM_TYPES.filter(({ key }) => rooms[key] > 0)
   const isDefault = (type: RoomType) => hotelRates[type] != null && rateFor(type) === hotelRates[type]
-  const anyEdited = ROOM_TYPES.some(({ key }) => rateFor(key) != null && !isDefault(key))
-  const untouched = hasHotelRates && usedTypes.length > 0 && usedTypes.every(({ key }) => isDefault(key))
 
-  function applyHotelRates() {
-    onPatch({ rates: { ...hotelRates }, rate: undefined })
-    toast.success(t.hotelRatesApplied)
-    setConfirmingOverwrite(false)
-  }
 
   return (
     <li
@@ -575,91 +566,67 @@ function StayCard({
           {hotel && <HotelTermsPanel hotel={hotel} stay={stay} rooms={rooms} breakfast={reservation.breakfast} />}
 
           {hotel ? (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="sr-only">{t.ratesByType}</legend>
+          <section aria-label={t.ratesByType} className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span aria-hidden="true" className="text-xs font-medium">
-                {t.ratesByType}
-              </span>
-              {hasHotelRates && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 px-2 text-xs"
-                  onClick={() => (anyEdited ? setConfirmingOverwrite(true) : applyHotelRates())}
-                >
-                  {t.applyHotelRates}
+              <span className="text-xs font-medium">{t.ratesByType}</span>
+              {!locked && (
+                <Button type="button" variant={negotiation.quote ? 'outline' : 'default'} size="sm" className="h-7 px-2 text-xs" onClick={() => setQuoting(true)}>
+                  <Receipt aria-hidden="true" />
+                  {negotiation.quote ? t.sq.edit : t.sq.open}
                 </Button>
               )}
             </div>
+            {!negotiation.quote && (
+              <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] text-warning-foreground text-pretty">{t.sq.none}</p>
+            )}
             <div className="grid grid-cols-3 gap-2">
               {ROOM_TYPES.map(({ key, label }) => {
                 const count = rooms[key]
+                const rate = rateFor(key)
                 return (
-                  <div key={key} className={cn('flex flex-col gap-1', count === 0 && 'opacity-50')}>
-                    <Label htmlFor={`${fieldId}-rate-${key}`} className="flex justify-between text-[11px] font-normal">
+                  <div key={key} className={cn('flex flex-col gap-0.5 rounded-md border px-2 py-1.5', count === 0 && 'opacity-50')}>
+                    <span className="flex justify-between text-[11px]">
                       {label}
                       <span className="font-mono text-muted-foreground">
                         {count}
                         {t.roomsSuffix}
                       </span>
-                    </Label>
-                    <Input
-                      id={`${fieldId}-rate-${key}`}
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      placeholder={t.ratePlaceholder}
-                      aria-invalid={suspiciousRate(key) || undefined}
-                      value={rateFor(key) ?? ''}
-                      onChange={(e) => {
-                        const value = Number(e.target.value)
-                        const next = { ...negotiation.rates, [key]: e.target.value && value >= 0 ? value : undefined }
-                        onPatch({ rates: next, rate: undefined })
-                      }}
-                      className="h-8 font-mono"
-                    />
-                    {hotelRates[key] != null && rateFor(key) != null && (
-                      <span
-                        className={cn(
-                          'text-[10px]',
-                          isDefault(key) ? 'text-muted-foreground' : 'font-medium text-primary',
-                        )}
-                      >
+                    </span>
+                    <span className={cn('font-mono text-sm', suspiciousRate(key) && 'font-semibold text-destructive')}>{rate != null ? formatEUR(rate, lang) : '—'}</span>
+                    {hotelRates[key] != null && rate != null && (
+                      <span className={cn('text-[10px]', isDefault(key) ? 'text-muted-foreground' : 'font-medium text-primary')}>
                         {isDefault(key) ? t.rateDefault : `${t.rateEdited} · ${formatEUR(hotelRates[key]!, lang)}`}
                       </span>
                     )}
-                    {suspiciousRate(key) ? (
+                    {suspiciousRate(key) && (
                       <span role="alert" className="text-[10px] font-semibold text-destructive">
                         {t.rateTooLow}
                       </span>
-                    ) : (
-                      count > 0 &&
-                      rateFor(key) != null && (
-                        <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                          = {formatEUR(rateFor(key)! * count, lang)}
-                        </span>
-                      )
                     )}
                   </div>
                 )
               })}
             </div>
-            {untouched && (
-              <p className="rounded-md bg-warning/15 px-2.5 py-1.5 text-[11px] text-warning-foreground text-pretty">
-                {t.ratesUntouchedWarn}
-              </p>
-            )}
-            {confirmingOverwrite && (
-              <ConfirmAction
-                title={t.overwriteRatesTitle}
-                description={t.overwriteRatesDesc}
-                confirmLabel={t.overwrite}
-                destructive
-                onCancel={() => setConfirmingOverwrite(false)}
-                onConfirm={applyHotelRates}
-              />
+            {negotiation.quote && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                <span className="font-semibold">{t.sq.depositShort(negotiation.deposit ?? 0)}</span>
+                {negotiation.quote.evidence && (
+                  <button
+                    type="button"
+                    onClick={() => negotiation.quote?.evidence && void downloadAttachment(negotiation.quote.evidence)}
+                    className="flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    <FileCheck2 className="size-3.5" aria-hidden="true" />
+                    {t.sq.viewMail}
+                  </button>
+                )}
+                {negotiation.quote.mailUrl && (
+                  <a href={negotiation.quote.mailUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
+                    {t.rtOpenMail}
+                  </a>
+                )}
+                <span className="text-muted-foreground">{t.sq.by(negotiation.quote.at.slice(0, 10), negotiation.quote.byName)}</span>
+              </div>
             )}
             <div className="flex items-center justify-between rounded-md bg-muted/50 px-2.5 py-1.5 text-xs">
               <span className="font-medium">{t.estimate}</span>
@@ -679,7 +646,19 @@ function StayCard({
                 )}
               </span>
             </div>
-          </fieldset>
+            {quoting && (
+              <StayQuoteDialog
+                reservation={reservation}
+                stay={stay}
+                hotel={hotel}
+                onSave={(patch) => {
+                  onPatch(patch)
+                  toast.success(t.sq.saved)
+                }}
+                onClose={() => setQuoting(false)}
+              />
+            )}
+          </section>
           ) : (
             <p className="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] text-muted-foreground">{t.ratesAfterHotel}</p>
           )}

@@ -86,12 +86,19 @@ const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', '
 /** "MARZO 2027": the month heading of an ISO date, as hotels read it. */
 export const monthHeading = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1] ?? ''} ${iso.slice(0, 4)}`
 
-/** Items in date order, split by month of arrival. */
-export function byMonth<T extends { stay: Pick<Stay, 'checkIn'> }>(items: T[]) {
-  const sorted = [...items].sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
+/**
+ * The month a group departs: its first night anywhere. A group leaving on 31 January belongs to January even for
+ * the nights it spends in February, so all of its stays are asked (and listed) together.
+ */
+export const departureMonth = (r: Pick<Reservation, 'checkIn' | 'stays'>, stay?: Pick<Stay, 'checkIn'>) =>
+  ([...(r.stays?.length ? r.stays.map((s) => s.checkIn) : [r.checkIn]), stay?.checkIn].filter(Boolean).sort()[0] ?? '').slice(0, 7)
+
+/** Items in date order, split by the month the group departs (a stay in February of a January group is January). */
+export function byMonth<T extends { r: Pick<Reservation, 'checkIn' | 'stays'>; stay: Pick<Stay, 'checkIn'> }>(items: T[]) {
+  const keyed = items.map((item) => ({ item, month: departureMonth(item.r, item.stay) }))
+  keyed.sort((a, b) => a.month.localeCompare(b.month) || a.item.stay.checkIn.localeCompare(b.item.stay.checkIn))
   const months: { month: string; items: T[] }[] = []
-  for (const item of sorted) {
-    const month = item.stay.checkIn.slice(0, 7)
+  for (const { item, month } of keyed) {
     const last = months.at(-1)
     if (last?.month === month) last.items.push(item)
     else months.push({ month, items: [item] })
@@ -100,23 +107,28 @@ export function byMonth<T extends { stay: Pick<Stay, 'checkIn'> }>(items: T[]) {
 }
 
 /**
- * One email asking a hotel about several groups: by month of arrival (a heading per month), one numbered
+ * One email asking a hotel about several groups: by month of departure (a heading per month), one numbered
  * line per group in date order, numbers running on across months so the hotel can answer "1, 3 y 5 sí".
  */
 export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: AgencyBilling) {
   const months = byMonth(items)
   const first = months[0].items[0]
   const stars = [...new Set(items.map((i) => i.stay.stars))]
+  // A group staying twice in the city (e.g. Lisbon, Porto, Lisbon) is one group with two lines.
+  const groups = new Set(items.map((i) => i.r.id)).size
   const subject = [
     cityName(first.stay.city, 'es'),
     months.map((m) => monthAbbr(`${m.month}-01`).toUpperCase()).join('-'),
     hotel.nameEs,
-    items.length === 1 ? first.r.groupName : `${items.length} GRUPOS`,
+    groups === 1 ? first.r.groupName : `${groups} GRUPOS`,
   ].join(' / ')
   let n = 0
   const lines = months.flatMap(({ month, items: monthItems }, m) => [
     ...(m > 0 ? [''] : []),
-    `=== ${monthHeading(`${month}-01`)} (${monthItems.length} grupo${monthItems.length === 1 ? '' : 's'}) ===`,
+    (() => {
+      const g = new Set(monthItems.map((i) => i.r.id)).size
+      return `=== ${monthHeading(`${month}-01`)} (${g} grupo${g === 1 ? '' : 's'}) ===`
+    })(),
     '',
     ...monthItems.flatMap(({ r, stay }) => {
       n += 1
@@ -130,9 +142,9 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: 
   const body = [
     'Estimados:',
     '',
-    items.length === 1
-      ? `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para el siguiente grupo:`
-      : `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para los siguientes ${items.length} grupos${months.length > 1 ? `, ordenados por mes de llegada` : ''}:`,
+    groups === 1
+      ? `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para el siguiente grupo${items.length > 1 ? ` (${items.length} estancias)` : ''}:`
+      : `De parte de ${HOTEL_CLIENT}, les solicitamos cotización para los siguientes ${groups} grupos${months.length > 1 ? `, ordenados por mes de salida` : ''}:`,
     '',
     `HTL en ${cityName(first.stay.city, 'es')}${stars.length === 1 ? ` ${stars[0]}*` : ''}`,
     '',

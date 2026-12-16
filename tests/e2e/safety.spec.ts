@@ -1363,6 +1363,45 @@ test.describe('hotel inquiries', () => {
     await expect(body).not.toHaveValue(/ABRIL 2027/)
   })
 
+  test('a group back in the city the next month is asked with its departure month', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    // Madrid, Toledo, Madrid again: the second Madrid night falls in April, the group leaves in March.
+    await mock('/__edit', {
+      id: 'E2E-1',
+      patch: {
+        status: 'pending',
+        assignee: me,
+        stays: [
+          { id: 'E2E-1-s1', city: 'Madrid', checkIn: '2027-03-30', checkOut: '2027-03-31', stars: 4, owner: me },
+          { id: 'E2E-1-s2', city: 'Toledo', checkIn: '2027-03-31', checkOut: '2027-04-01', stars: 4, owner: me },
+          { id: 'E2E-1-s3', city: 'Madrid', checkIn: '2027-04-01', checkOut: '2027-04-02', stars: 4, owner: me },
+        ],
+        negotiation: {},
+      },
+    })
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-04-10', checkOut: '2027-04-12', stars: 4, owner: me }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await page.getByRole('button', { name: /^2027년 3월/ }).click()
+    await page.getByRole('button', { name: '메일 만들기 (2팀)' }).click()
+    const body = page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })
+    await expect(body).toHaveValue(/IN: 30[^\n]*OUT: 31/)
+    await expect(body).toHaveValue(/IN: 01[^\n]*OUT: 02/)
+    await expect(body).toHaveValue(/MARZO 2027 \(1 grupo\)/)
+    await expect(body).not.toHaveValue(/ABRIL 2027/)
+  })
+
   test('one email asks a hotel about several groups; a yes places the group, the other hotel must be told', async ({ page, context }) => {
     const me = { id: USERS.admin.id, name: 'Ops Uno' }
     for (const id of ['E2E-1', 'E2E-2']) {

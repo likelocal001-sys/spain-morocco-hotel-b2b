@@ -22,6 +22,7 @@ import {
   belowStars,
   blockProofPatch,
   byMonth,
+  departureMonth,
   unprovenStays,
   buildInquiryEmail,
   buildReleaseEmail,
@@ -119,7 +120,7 @@ export function InquiriesTab() {
   const rows = visible.filter(({ stay }) => stay.city === current)
   const months = byMonth(rows)
   const currentMonth = month && months.some((m) => m.month === month) ? month : null
-  const shown = currentMonth ? rows.filter(({ stay }) => stay.checkIn.startsWith(currentMonth)) : rows
+  const shown = currentMonth ? rows.filter(({ r, stay }) => departureMonth(r, stay) === currentMonth) : rows
   const cityHotels = hotels.filter((h) => current && h.city.toLowerCase() === current.toLowerCase()).sort(byHotelName)
   const hotel = cityHotels.find((h) => h.id === hotelId)
   const starCounts = [...new Set(cityHotels.map((h) => h.stars))].sort((a, b) => b - a).map((s) => [s, cityHotels.filter((h) => h.stars === s).length] as const)
@@ -142,7 +143,7 @@ export function InquiriesTab() {
   }
   const chooseMonth = (m: string | null) => {
     setMonth(m)
-    const items = m ? rows.filter(({ stay }) => stay.checkIn.startsWith(m)) : rows
+    const items = m ? rows.filter(({ r, stay }) => departureMonth(r, stay) === m) : rows
     if (hotel) setPicked(new Set(eligible(hotel.id, items).map(({ stay }) => stay.id)))
   }
   const chooseCity = (c: string) => {

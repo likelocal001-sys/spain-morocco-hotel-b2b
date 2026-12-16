@@ -1,15 +1,13 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Eye, FileCheck2, Hourglass, MailCheck, Paperclip, Upload, X } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, Eye, FileCheck2, Hourglass, MailCheck, Paperclip } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { uploadAttachment, validateAttachment } from '@/lib/attachments'
-import { currentAck, proofState, proofStays, proofSummary, sharedProof, type ProofState } from '@/lib/client-proof'
+import { currentAck, legacyProofStays, proofState, proofSummary, quoteProof, sharedProof, type ProofState } from '@/lib/client-proof'
 import { formatShortDate } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
@@ -42,46 +40,26 @@ function StateChip({ state }: { state: ProofState }) {
   )
 }
 
-/** Operations, in the stay card: what the agency sees of the hotel's confirmation, and its answer. */
+/**
+ * Operations, in the stay card: what the agency sees of the hotel's emails, and its answer. There is one
+ * agency-visible email per stay: the conditions email (② of the quote). Older bookings may still show a capture
+ * shared before quotes existed.
+ */
 export function ClientProofPanel({
   reservation: r,
   stayId,
   negotiation,
-  onPatch,
 }: {
   reservation: Reservation
   stayId: string
   negotiation: StayNegotiation
-  onPatch: (changes: Partial<StayNegotiation>) => void
 }) {
-  const { t, lang, profile } = useApp()
+  const { t, lang } = useApp()
   const download = useAttachmentDownload()
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [uploading, setUploading] = useState(false)
-  const proof = negotiation.clientProof ?? {}
-  const original = negotiation.checks?.optionHeld?.evidence
+  const quote = quoteProof(negotiation)
   const shared = sharedProof(negotiation)
   const state = proofState(r, stayId)
   const ack = currentAck(r, stayId)
-  const by = profile.fullName || profile.email
-
-  const patchProof = (next: StayNegotiation['clientProof']) =>
-    onPatch({ clientProof: { ...next, sharedAt: new Date().toISOString(), sharedBy: by } })
-
-  async function handleFile(file: File | undefined) {
-    if (!file) return
-    const problem = validateAttachment(file, 'evidence')
-    if (problem) return toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
-    setUploading(true)
-    try {
-      const uploaded = await uploadAttachment(file, 'evidence')
-      patchProof({ ...proof, file: uploaded })
-    } catch {
-      toast.error(t.uploadFailed)
-    } finally {
-      setUploading(false)
-    }
-  }
 
   return (
     <section
@@ -98,61 +76,17 @@ export function ClientProofPanel({
         <StateChip state={state} />
       </div>
 
-      {!original && !proof.file ? (
-        <p className="text-[11px] text-muted-foreground">{t.proofNeedsBlock}</p>
-      ) : (
-        <>
-          {original && (
-            <Label className="flex items-center gap-2 text-xs font-normal">
-              <Checkbox
-                checked={Boolean(proof.shareOriginal)}
-                onCheckedChange={(on) => patchProof({ ...proof, shareOriginal: Boolean(on) })}
-              />
-              {t.proofShareOriginal}
-            </Label>
-          )}
-          <p className="flex items-start gap-1 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning-foreground text-pretty">
-            <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden="true" />
-            {t.proofShareWarn}
-          </p>
-        </>
-      )}
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button type="button" size="xs" variant="outline" disabled={uploading} onClick={() => fileRef.current?.click()}>
-          <Upload aria-hidden="true" />
-          {uploading ? t.uploading : proof.file ? t.proofReplaceClient : t.proofUploadClient}
-        </Button>
-        {proof.file && (
-          <Button type="button" size="xs" variant="ghost" onClick={() => patchProof({ ...proof, file: undefined })}>
-            <X aria-hidden="true" />
-            {t.proofRemoveClient}
-          </Button>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp"
-          className="sr-only"
-          tabIndex={-1}
-          aria-label={t.proofUploadClient}
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            void handleFile(file)
-          }}
-        />
-      </div>
-
-      {shared && (
+      {shared ? (
         <button
           type="button"
           onClick={() => download(shared)}
-          className="inline-flex w-fit items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+          className="inline-flex w-fit items-center gap-1 text-left text-[11px] font-medium text-primary hover:underline"
         >
-          <Paperclip className="size-3" aria-hidden="true" />
-          {t.proofSharedFile} ({proof.file?.path ? t.proofClientLabel : t.proofOriginalLabel}): {shared.name}
+          <Paperclip className="size-3 shrink-0" aria-hidden="true" />
+          {quote ? t.proofQuoteFile : t.proofLegacyFile}: {shared.name}
         </button>
+      ) : (
+        <p className="text-[11px] text-muted-foreground text-pretty">{t.proofFromQuote}</p>
       )}
 
       {ack && (
@@ -171,7 +105,8 @@ export function ClientProofPanel({
 export function ProofStatusChip({ reservation: r, onClick }: { reservation: Reservation; onClick: () => void }) {
   const { t } = useApp()
   if (r.status === 'cancelled') return null
-  const s = proofSummary(r)
+  // Hotels with a quote show the agency's confirmation in the hotel column.
+  const s = proofSummary(r, legacyProofStays(r))
   if (!s.issue && !s.awaiting) return null
   return (
     <button
@@ -192,7 +127,8 @@ export function ProofStatusChip({ reservation: r, onClick }: { reservation: Rese
 export function ProofChip({ reservation: r, onClick }: { reservation: Reservation; onClick: () => void }) {
   const { t } = useApp()
   if (r.status === 'cancelled') return null
-  const s = proofSummary(r)
+  // Hotels with a quote are confirmed in the hotel column, with the same email: only older captures are listed here.
+  const s = proofSummary(r, legacyProofStays(r))
   const shared = s.total - s.notShared
   if (shared === 0) return null
   const tone = s.issue ? 'issue' : s.awaiting ? 'awaiting' : s.allOk ? 'ok' : 'partial'
@@ -252,7 +188,7 @@ export function ProofReviewDialog({ reservationId, onClose }: { reservationId: s
         </DialogHeader>
         <p className="rounded-md bg-secondary px-3 py-2 text-xs text-pretty">{t.proofDialogDesc}</p>
         <ul className="flex flex-col gap-2">
-          {proofStays(r).map((stay) => {
+          {legacyProofStays(r).map((stay) => {
             const n = r.negotiation?.[stay.id]
             const file = sharedProof(n)
             const state = proofState(r, stay.id)

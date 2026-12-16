@@ -733,7 +733,7 @@ function StayCard({
           </fieldset>
 
           {hotel && (
-            <ClientProofPanel reservation={reservation} stayId={stay.id} negotiation={negotiation} onPatch={(c) => onPatch(c)} />
+            <ClientProofPanel reservation={reservation} stayId={stay.id} negotiation={negotiation} />
           )}
 
           <div className="flex flex-col gap-1">

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Copy, FileCheck2, Handshake, Mail, Send, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Copy, FileCheck2, Handshake, Mail, Send, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -77,6 +77,7 @@ export function InquiriesTab() {
   const [city, setCity] = useState<string | null>(null)
   const [month, setMonth] = useState<string | null>(null)
   const [hotelId, setHotelId] = useState('')
+  const [openHotels, setOpenHotels] = useState<Set<string>>(() => new Set())
   // Star rating of the hotels offered in the picker (kept when switching city).
   const [stars, setStars] = useState<number | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -421,14 +422,38 @@ export function InquiriesTab() {
         {waiting.length === 0 ? (
           <p className="rounded-md border bg-card p-3 text-sm text-muted-foreground">{t.inqWaitingEmpty}</p>
         ) : (
-          byHotel(waiting).map(([id, items]) => (
+          byHotel(waiting).map(([id, items]) => {
+            // One line per hotel; its groups open under it on click.
+            const open = openHotels.has(id)
+            const negotiating = items.filter((l) => l.inquiry.status === 'negotiating').length
+            return (
             <div key={id} className="flex flex-col rounded-md border bg-card">
-              <p className="flex flex-wrap items-baseline gap-2 border-b px-3 py-2 text-sm">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() =>
+                  setOpenHotels((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(id)) next.delete(id)
+                    else next.add(id)
+                    return next
+                  })
+                }
+                className={cn('flex flex-wrap items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50', open && 'border-b')}
+              >
+                <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden="true" />
                 <span className="font-semibold">{hotelById(id)?.nameEs ?? id}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold">{t.inqGroupsCount(items.length)}</span>
+                {negotiating > 0 && (
+                  <span className="rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
+                    {t.inqStatus.negotiating} {negotiating}
+                  </span>
+                )}
                 <span className="text-xs text-muted-foreground">
                   {cityLabel(items[0].inquiry.city, lang)} · {t.inqAskedOn(formatShortDate(items[0].inquiry.askedAt.slice(0, 10), lang), items[0].inquiry.askedByName)}
                 </span>
-              </p>
+              </button>
+              {open && (
               <ol className="flex flex-col divide-y">
                 {items.map((l, index) => {
                   const mineRow = can(l.r, l.stay)
@@ -466,8 +491,10 @@ export function InquiriesTab() {
                   )
                 })}
               </ol>
+              )}
             </div>
-          ))
+            )
+          })
         )}
       </div>
 

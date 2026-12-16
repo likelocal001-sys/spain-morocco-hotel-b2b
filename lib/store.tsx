@@ -736,9 +736,15 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   // The D-30 출확 alarms are created here too: whoever opens the app first each day makes them (once per group).
   useEffect(() => {
     // Likewise the reminders the day before a hotel must be confirmed by the agency.
-    Promise.all([supabase().rpc('notify_departure_checks'), supabase().rpc('notify_hotel_confirm_due')]).then((results) => {
+    // And the agency's confirmation schedule (D-40 / D-32 / D-30); the server sends the request emails it queues.
+    Promise.all([
+      supabase().rpc('notify_departure_checks'),
+      supabase().rpc('notify_hotel_confirm_due'),
+      supabase().rpc('run_confirm_schedule'),
+    ]).then((results) => {
       if (results.some(({ data }) => typeof data === 'number' && data > 0)) mutateNotifications()
       requestNotificationEmails()
+      guardedFetch('/api/cron/hotel-confirm', { method: 'POST' }).catch(() => {})
     })
   }, [mutateNotifications])
 

@@ -46,6 +46,11 @@ const TITLES: Record<string, TitleKey> = {
   hotel_confirmed: 'nHotelConfirmed',
   hotel_rejected: 'nHotelRejected',
   hotel_confirm_due: 'nHotelConfirmDue',
+  hotel_block_due: 'nHotelBlockDue',
+  hotel_confirm_mail_blocked: 'nHotelConfirmMailBlocked',
+  hotel_confirm_mail_sent: 'nHotelConfirmMailSent',
+  hotel_auto_confirmed: 'nHotelAutoConfirmed',
+  hotel_auto_confirm_blocked: 'nHotelAutoConfirmBlocked',
 }
 
 /** Kinds that ask the reader to act (shown highlighted). */
@@ -66,6 +71,9 @@ export const ACTION_KINDS = new Set([
   'hotel_confirm_requested',
   'hotel_rejected',
   'hotel_confirm_due',
+  'hotel_block_due',
+  'hotel_confirm_mail_blocked',
+  'hotel_auto_confirm_blocked',
 ])
 
 export function notificationTitle(kind: string, t: Dict) {

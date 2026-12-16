@@ -389,6 +389,7 @@ async function handle(req, res) {
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
     if (rpc[1] === 'notify_hotel_confirm_due') return send(res, 200, 0)
+    if (rpc[1] === 'run_confirm_schedule') return send(res, 200, 0)
     if (rpc[1] === 'answer_request') {
       // Same rules as public.answer_request: the agency answers the hotel's refusal of the current round.
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)

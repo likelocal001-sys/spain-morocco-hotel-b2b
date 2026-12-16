@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { staffRef } from '@/lib/assignee'
 import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { confirmSchedule } from '@/lib/confirm-mail'
 import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
@@ -25,6 +26,12 @@ const TYPES: RoomType[] = ['single', 'twin', 'triple']
 export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'quote' | 'confirmBy'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
+
+/** On the confirmation schedule the agency answers by D-30 (lib/confirm-mail.ts); that date is offered first. */
+function defaultConfirmBy(r: Reservation) {
+  const s = confirmSchedule(r)
+  return s.auto && s.autoOn >= new Date().toISOString().slice(0, 10) ? s.autoOn : undefined
+}
 
 export function StayQuoteDialog({
   reservation,
@@ -58,7 +65,7 @@ export function StayQuoteDialog({
           mailUrl: current.quote.mailUrl,
           confirmBy: current.confirmBy,
         }
-      : { rates: {} },
+      : { rates: {}, confirmBy: defaultConfirmBy(reservation) },
   )
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)

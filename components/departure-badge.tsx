@@ -16,7 +16,7 @@ export function DepartureBadge({ reservation, className }: { reservation: Reserv
   if (!c || reservation.status === 'cancelled') return null
   return (
     <span
-      title={`${t.departureConfirmedHint} · ${formatShortDate(c.at.slice(0, 10), lang)}${c.fileName ? ` · ${c.fileName}` : ''}`}
+      title={`${c.by === 'auto' ? t.departureAutoHint : t.departureConfirmedHint} · ${formatShortDate(c.at.slice(0, 10), lang)}${c.fileName ? ` · ${c.fileName}` : ''}`}
       className={cn(
         'mt-1 flex w-fit items-center gap-1 rounded-sm border border-success/40 bg-success/15 px-1.5 py-0.5 text-[11px] font-semibold text-success',
         className,

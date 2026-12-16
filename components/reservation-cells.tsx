@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
-import { approvalState, daysToConfirm, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
+import { confirmSchedule } from '@/lib/confirm-mail'
+import { approvalState, confirmDeadline, daysToConfirm, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
 import { downloadAttachment } from '@/lib/attachments'
 import { stayQuote } from '@/lib/stay-quote'
@@ -212,6 +213,7 @@ export function HotelCell({
           {t.hotelBookedCount.replace('{n}', String(bookedCount)).replace('{total}', String(stays.length))}
         </li>
       )}
+      <ScheduleLine reservation={reservation} agency={agency} />
       {toApprove.length > 1 && (
         <li>
           <button
@@ -307,7 +309,7 @@ export function HotelCell({
               {approval === 'approved' && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-success px-1 py-px text-[10px] font-bold text-success">
                   <CheckCheck className="size-3" aria-hidden="true" />
-                  {t.approved}
+                  {reservation.hotelApprovals?.[stay.id]?.auto ? t.autoApproved : t.approved}
                 </span>
               )}
               {approval === 'rejected' && (
@@ -353,7 +355,7 @@ export function HotelCell({
             </div>
             {approval === 'pending' && confirmDays !== undefined && (
               <span className={cn('text-[10px] font-semibold', confirmDays <= 1 ? 'text-destructive' : 'text-warning-foreground')}>
-                {t.confirmBy(formatShortDate(reservation.negotiation![stay.id].confirmBy!, lang), confirmDays)}
+                {t.confirmBy(formatShortDate(confirmDeadline(reservation, stay.id)!.date, lang), confirmDays, confirmDeadline(reservation, stay.id)!.auto)}
               </span>
             )}
             {showRequests && <RequestTagChips tags={stay.requestTags ?? []} note={stay.requestNote} compact />}
@@ -364,6 +366,47 @@ export function HotelCell({
       {departure && <FlightLine flight={departure} kind="departure" />}
     </ul>
   )
+}
+
+/**
+ * The group's place on the confirmation schedule (lib/confirm-mail.ts): for operations the D-40 booking target
+ * while hotels are missing, the D-32 request email; for both, the D-30 automatic confirmation once it happened.
+ */
+function ScheduleLine({ reservation: r, agency }: { reservation: Reservation; agency: boolean }) {
+  const { t, lang } = useApp()
+  if (r.status === 'cancelled') return null
+  const today = new Date().toISOString().slice(0, 10)
+  const s = confirmSchedule(r)
+  if (s.departure < today) return null
+  const days = (iso: string) => Math.round((Date.parse(iso) - Date.parse(today)) / 86_400_000)
+  const stays = getStays(r)
+  const missing = stays.filter((x) => !hotelBooked(r, x)).length
+  const lines: { text: string; tone: 'muted' | 'warn' | 'bad' | 'ok' }[] = []
+  if (!agency && s.blockBy && missing > 0 && days(s.blockBy) <= 14) {
+    lines.push({ text: t.schedBlockBy(formatShortDate(s.blockBy, lang), days(s.blockBy), missing), tone: days(s.blockBy) <= 0 ? 'bad' : 'warn' })
+  }
+  if (!agency && r.confirmMail) {
+    lines.push(
+      r.confirmMail.sentAt
+        ? { text: t.schedMailSent(formatShortDate(r.confirmMail.sentAt.slice(0, 10), lang), r.confirmMail.fromName ?? r.confirmMail.from ?? ''), tone: 'muted' }
+        : { text: t.schedMailQueued, tone: 'warn' },
+    )
+  }
+  if (r.autoConfirmed?.stays.length) lines.push({ text: t.schedAutoDone(formatShortDate(r.autoConfirmed.at.slice(0, 10), lang)), tone: 'ok' })
+  return lines.map((l) => (
+    <li
+      key={l.text}
+      className={cn(
+        'w-fit rounded-sm px-1.5 py-0.5 text-[10px] font-semibold',
+        l.tone === 'bad' && 'bg-destructive/10 text-destructive',
+        l.tone === 'warn' && 'bg-warning/20 text-warning-foreground',
+        l.tone === 'ok' && 'bg-success/10 text-success',
+        l.tone === 'muted' && 'bg-muted text-muted-foreground',
+      )}
+    >
+      {l.text}
+    </li>
+  ))
 }
 
 export function RoomsCell({ reservation }: { reservation: Reservation }) {

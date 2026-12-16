@@ -27,7 +27,8 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user && !request.nextUrl.pathname.startsWith('/auth')) {
+  // The scheduled job (/api/cron) checks its own secret; it has no session.
+  if (!user && !request.nextUrl.pathname.startsWith('/auth') && !request.nextUrl.pathname.startsWith('/api/cron/')) {
     const url = request.nextUrl.clone()
     url.pathname = '/auth/login'
     url.search = ''

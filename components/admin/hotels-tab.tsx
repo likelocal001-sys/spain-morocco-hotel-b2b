@@ -33,6 +33,7 @@ export function HotelsTab() {
       .map((r) => r.id)
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
+  const [stars, setStars] = useState('all')
   const [onlyParador, setOnlyParador] = useState(false)
   const [editing, setEditing] = useState<Hotel | 'new' | null>(null)
 
@@ -58,11 +59,25 @@ export function HotelsTab() {
   }
   const busLabel = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
   const incompleteCount = hotels.filter((h) => hotelInfoGaps(h).length).length
+  // Star ratings of the hotels in the chosen city, with how many hotels each has.
+  const cityHotels = hotels.filter((h) => city === 'all' || h.city === city)
+  const starItems = [
+    { value: 'all', label: t.allStars },
+    ...[...new Set(cityHotels.map((h) => h.stars ?? 0))]
+      .sort((a, b) => b - a)
+      .map((s) => ({
+        value: String(s),
+        label: `${s ? `${s}★` : t.gapStars} (${cityHotels.filter((h) => (h.stars ?? 0) === s).length})`,
+      })),
+  ]
+  // A rating the chosen city does not have shows every hotel instead of none.
+  const currentStars = starItems.some((i) => i.value === stars) ? stars : 'all'
 
   const rows = hotels.filter((h) => {
     const q = query.trim().toLowerCase()
     return (
       (city === 'all' || h.city === city) &&
+      (currentStars === 'all' || String(h.stars ?? 0) === currentStars) &&
       (!onlyParador || h.parador) &&
       (!onlyIncomplete || hotelInfoGaps(h).length > 0) &&
       (!onlyBanned || Boolean(h.bans?.length)) &&
@@ -90,6 +105,18 @@ export function HotelsTab() {
           </SelectTrigger>
           <SelectContent>
             {cityItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select items={starItems} value={currentStars} onValueChange={(v) => v && setStars(v as string)}>
+          <SelectTrigger className="w-full sm:w-36" aria-label={t.inqStars}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {starItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}
               </SelectItem>

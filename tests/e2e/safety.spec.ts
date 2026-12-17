@@ -882,6 +882,22 @@ test.describe('hotel rates in the hotel record', () => {
     expect(state.hotels.some((h: { data: { nameEs: string } }) => h.data.nameEs === 'Imperial Casablanca')).toBe(false)
   })
 
+  test('hotels can be filtered by star rating, with the count of each', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    const rows = page.getByRole('button', { name: /^수정: / })
+    await expect(rows).toHaveCount(3)
+    await page.getByRole('combobox', { name: '호텔 등급' }).click()
+    await expect(page.getByRole('option', { name: '4★ (1)' })).toBeVisible()
+    await page.getByRole('option', { name: '5★ (1)' }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(page.getByRole('button', { name: '수정: Hotel Segundo' })).toBeVisible()
+    await page.getByRole('combobox', { name: '호텔 등급' }).click()
+    await page.getByRole('option', { name: '전체 등급' }).click()
+    await expect(rows).toHaveCount(3)
+  })
+
   test('a rate change needs every term, the hotel email capture and a confirmation; a later change asks again', async ({ page, context }) => {
     await signIn(context, 'admin')
     await page.goto('/')

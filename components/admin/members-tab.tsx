@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import useSWR, { useSWRConfig } from 'swr'
 import { createClient } from '@/lib/supabase/client'
+import { BackupPanel } from './backup-panel'
 import { CityOwnersPanel } from './city-owners'
 import { ConfirmAction } from './confirm-action'
 import { Badge } from '@/components/ui/badge'
@@ -396,6 +397,8 @@ export function MembersTab() {
       <AgencyBillingReview />
 
       <MemberChangeLog />
+
+      <BackupPanel />
 
       <div className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">{t.agencyNew}</h3>

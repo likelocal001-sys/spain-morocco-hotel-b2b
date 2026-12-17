@@ -112,7 +112,7 @@ export function HotelsTab() {
           </SelectContent>
         </Select>
         <Select items={starItems} value={currentStars} onValueChange={(v) => v && setStars(v as string)}>
-          <SelectTrigger className="w-full sm:w-36" aria-label={t.inqStars}>
+          <SelectTrigger className="w-full sm:w-48" aria-label={t.inqStars}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

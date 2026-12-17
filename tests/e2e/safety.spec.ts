@@ -1372,21 +1372,29 @@ test.describe('securing the block', () => {
     await expect(q).toBeHidden()
     expect((await neg()).steps).not.toContain('optionHeld')
 
-    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles(blockFile)
+    // A long email takes several screenshots: both are kept, in order.
+    const shot = (name: string) => ({ name, mimeType: 'image/png', buffer: Buffer.from('png') })
+    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles([shot('bloqueo-1.png'), shot('bloqueo-2.png')])
     // Two captures: the block confirmation (internal, just attached) and the conditions the agency sees.
     await expect(q.getByText('① 블록 확정 메일 캡처')).toBeVisible()
-    await expect(q.getByRole('button', { name: 'bloqueo.png' })).toHaveCount(1)
-    // One email with both: it can be reused as the conditions capture.
+    await expect(q.getByRole('button', { name: 'bloqueo-1.png' })).toHaveCount(1)
+    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(1)
+    // One email with both: it can be reused as the conditions capture, screenshots and all.
     await q.getByRole('button', { name: '①과 같은 메일 사용' }).click()
-    await expect(q.getByRole('button', { name: 'bloqueo.png' })).toHaveCount(2)
+    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(2)
+    // A screenshot that does not belong to the conditions is taken out; another one is added after the rest.
+    await q.getByRole('button', { name: '캡처 빼기 2' }).click()
+    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(1)
     await fillQuote(page, { single: '90', twin: '110', deposit: 30, save: '블록 확보 + 고객사 확인 요청' })
     await expect.poll(neg).toMatchObject({
       steps: expect.arrayContaining(['optionHeld']),
-      checks: { optionHeld: { evidence: { name: 'bloqueo.png' } } },
+      checks: { optionHeld: { evidence: { name: 'bloqueo-1.png' }, extra: [{ name: 'bloqueo-2.png' }] } },
       rates: { single: 90, twin: 110 },
       deposit: 30,
-      quote: { evidence: { name: 'cotizacion.png' } },
+      quote: { evidence: { name: 'bloqueo-1.png' }, extra: [{ name: 'cotizacion.png' }] },
     })
+    // In the stay card the conditions email opens screenshot by screenshot.
+    await expect(dialog.getByRole('button', { name: '호텔 메일 보기 2/2' }).first()).toBeVisible()
   })
 })
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, ChevronRight, Copy, FileCheck2, Handshake, Mail, Send, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -822,14 +823,26 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
   const hotels = new Map<string, OpenStay[]>()
   for (const item of list) hotels.set(item.stay.hotelId!, [...(hotels.get(item.stay.hotelId!) ?? []), item])
 
-  const attach = async (file: File | undefined) => {
-    if (!file || !target) return
-    const problem = validateAttachment(file, 'evidence')
-    if (problem) return toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+  // One email may take several screenshots: all of them prove the block of every team ticked.
+  const attach = async (picked: File[]) => {
+    if (!picked.length || !target) return
+    if (picked.length > MAX_CAPTURES) return toast.error(t.evidenceMany(MAX_CAPTURES))
+    for (const file of picked) {
+      const problem = validateAttachment(file, 'evidence')
+      if (problem) return toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+    }
     setUploading(true)
     try {
-      const evidence = await uploadAttachment(file, 'evidence')
-      const record = { at: new Date().toISOString(), byId: profile.id, byName: profile.fullName || profile.email, evidence }
+      const uploaded = []
+      for (const file of picked) uploaded.push(await uploadAttachment(file, 'evidence'))
+      const { evidence, extra } = splitFiles(uploaded)
+      const record = {
+        at: new Date().toISOString(),
+        byId: profile.id,
+        byName: profile.fullName || profile.email,
+        evidence,
+        ...(extra ? { extra } : {}),
+      }
       const byBooking = new Map<string, string[]>()
       for (const { r, stay } of list) {
         if (target.stayIds.includes(stay.id)) byBooking.set(r.id, [...(byBooking.get(r.id) ?? []), stay.id])
@@ -857,10 +870,11 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
       <input
         ref={fileRef}
         type="file"
+        multiple
         className="hidden"
         aria-label={t.proofUpload}
         onChange={(e) => {
-          void attach(e.target.files?.[0])
+          void attach([...(e.target.files ?? [])])
           e.target.value = ''
         }}
       />

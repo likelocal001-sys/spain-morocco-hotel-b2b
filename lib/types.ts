@@ -55,7 +55,10 @@ export interface CheckRecord {
   at: string
   byId: string
   byName: string
+  /** The email capture (the first file when the email took several screenshots). */
   evidence?: AttachedFile
+  /** More captures of the same email, in order. */
+  extra?: AttachedFile[]
 }
 
 /** What a hotel answered to one request of a stay. */

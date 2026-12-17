@@ -13,6 +13,8 @@ export interface QuoteDraft {
   depositChoice?: 'none' | 'yes'
   depositPercent?: number
   evidence?: AttachedFile
+  /** Further screenshots of the same email, in order. */
+  extra?: AttachedFile[]
   mailUrl?: string
   /** The date the agency must confirm by (when the hotel's block expires). */
   confirmBy?: string

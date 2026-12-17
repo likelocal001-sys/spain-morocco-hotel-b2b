@@ -1,14 +1,16 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { AlertTriangle, Paperclip, Upload } from 'lucide-react'
+import { AlertTriangle, Paperclip, Plus, Upload } from 'lucide-react'
+import { EvidenceLinks, MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
-import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { recordFiles } from '@/lib/hotel-approval'
 import { useApp } from '@/lib/store'
-import type { CheckRecord } from '@/lib/types'
+import type { AttachedFile, CheckRecord } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ConfirmAction } from './confirm-action'
 
@@ -33,6 +35,7 @@ export function CheckItem({
   evidenceHint,
   disabled = false,
   disabledHint,
+  multiple = true,
   onChange,
 }: {
   label: string
@@ -43,6 +46,8 @@ export function CheckItem({
   /** Blocks ticking (unticking stays possible so a wrong tick can still be undone). */
   disabled?: boolean
   disabledHint?: string
+  /** The email may take several screenshots (not for a single document such as the hotel's invoice). */
+  multiple?: boolean
   onChange: (on: boolean, record?: CheckRecord) => void
 }) {
   const { t, lang, profile } = useApp()
@@ -52,12 +57,19 @@ export function CheckItem({
   const needsEvidence = Boolean(evidenceHint)
   const missingEvidence = needsEvidence && checked && !record?.evidence
 
-  const stamp = (evidence?: CheckRecord['evidence']): CheckRecord => ({
-    at: new Date().toISOString(),
-    byId: profile.id,
-    byName: profile.fullName || profile.email,
-    ...(evidence ? { evidence } : {}),
-  })
+  const stamp = (files: AttachedFile[] = []): CheckRecord => {
+    const { evidence, extra } = splitFiles(files)
+    return {
+      at: new Date().toISOString(),
+      byId: profile.id,
+      byName: profile.fullName || profile.email,
+      ...(evidence ? { evidence } : {}),
+      ...(extra ? { extra } : {}),
+    }
+  }
+  const files = recordFiles(record)
+  // Adding to captures already there keeps who ticked the step and when.
+  const [adding, setAdding] = useState(false)
 
   const locked = disabled && !checked
 
@@ -68,33 +80,39 @@ export function CheckItem({
       else onChange(false)
       return
     }
-    if (needsEvidence) fileRef.current?.click()
+    if (needsEvidence) {
+      setAdding(false)
+      fileRef.current?.click()
+    }
     else onChange(true, stamp())
   }
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return
-    const problem = validateAttachment(file, 'evidence')
-    if (problem) {
-      toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
-      return
+  async function handleFiles(picked: File[], append: boolean) {
+    if (picked.length === 0) return
+    const before = append ? files : []
+    const room = MAX_CAPTURES - before.length
+    if (picked.length > room) toast.error(t.evidenceMany(MAX_CAPTURES))
+    const take = picked.slice(0, Math.max(0, room))
+    for (const file of take) {
+      const problem = validateAttachment(file, 'evidence')
+      if (problem) {
+        toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+        return
+      }
     }
+    if (take.length === 0) return
     setUploading(true)
     try {
-      const evidence = await uploadAttachment(file, 'evidence')
-      onChange(true, stamp(evidence))
+      const uploaded: AttachedFile[] = []
+      for (const file of take) uploaded.push(await uploadAttachment(file, 'evidence'))
+      const all = [...before, ...uploaded]
+      onChange(true, append && record ? { ...record, ...splitFiles(all) } : stamp(all))
       toast.success(t.evidenceAttachedToast)
     } catch {
       toast.error(t.uploadFailed)
     } finally {
       setUploading(false)
     }
-  }
-
-  async function openEvidence() {
-    if (!record?.evidence) return
-    const result = await downloadAttachment(record.evidence)
-    if (result !== 'ok') toast.error(t.downloadFailed)
   }
 
   return (
@@ -137,15 +155,21 @@ export function CheckItem({
               {record.byName} · {formatStamp(record.at, lang)}
             </span>
           )}
-          {record?.evidence && (
-            <button
+          <EvidenceLinks files={files} label={t.evidenceView} />
+          {multiple && needsEvidence && files.length > 0 && files.length < MAX_CAPTURES && (
+            <Button
               type="button"
-              onClick={openEvidence}
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+              variant="ghost"
+              size="xs"
+              disabled={uploading}
+              onClick={() => {
+                setAdding(true)
+                fileRef.current?.click()
+              }}
             >
-              <Paperclip className="size-3" aria-hidden="true" />
-              {t.evidenceView}
-            </button>
+              <Plus aria-hidden="true" />
+              {uploading ? t.uploading : t.evidenceAddMore}
+            </Button>
           )}
           {missingEvidence && (
             <>
@@ -158,7 +182,10 @@ export function CheckItem({
                 variant="outline"
                 size="xs"
                 disabled={uploading}
-                onClick={() => fileRef.current?.click()}
+                onClick={() => {
+                  setAdding(false)
+                  fileRef.current?.click()
+                }}
               >
                 <Upload aria-hidden="true" />
                 {uploading ? t.uploading : t.evidenceUpload}
@@ -173,13 +200,14 @@ export function CheckItem({
           ref={fileRef}
           type="file"
           accept=".pdf,.png,.jpg,.jpeg,.webp"
+          multiple={multiple}
           className="sr-only"
           tabIndex={-1}
           aria-label={`${label} · ${evidenceHint}`}
           onChange={(e) => {
-            const file = e.target.files?.[0]
+            const picked = [...(e.target.files ?? [])]
             e.target.value = ''
-            void handleFile(file)
+            void handleFiles(multiple ? picked : picked.slice(0, 1), adding)
           }}
         />
       )}

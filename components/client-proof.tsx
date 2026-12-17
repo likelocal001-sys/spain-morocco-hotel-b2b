@@ -11,6 +11,8 @@ import { currentAck, legacyProofStays, proofState, proofSummary, quoteProof, sha
 import { formatShortDate } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
+import { EvidenceLinks } from '@/components/evidence-links'
+import { recordFiles } from '@/lib/hotel-approval'
 import type { Reservation, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
@@ -76,14 +78,16 @@ export function ClientProofPanel({
         <StateChip state={state} />
       </div>
 
-      {shared ? (
+      {quote ? (
+        <EvidenceLinks files={recordFiles(negotiation.quote)} label={t.proofQuoteFile} className="text-[11px]" />
+      ) : shared ? (
         <button
           type="button"
           onClick={() => download(shared)}
           className="inline-flex w-fit items-center gap-1 text-left text-[11px] font-medium text-primary hover:underline"
         >
           <Paperclip className="size-3 shrink-0" aria-hidden="true" />
-          {quote ? t.proofQuoteFile : t.proofLegacyFile}: {shared.name}
+          {t.proofLegacyFile}: {shared.name}
         </button>
       ) : (
         <p className="text-[11px] text-muted-foreground text-pretty">{t.proofFromQuote}</p>

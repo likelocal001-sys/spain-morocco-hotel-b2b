@@ -4,6 +4,7 @@
 // agency will see it), checked like the hotel rates before anything is saved.
 import { useRef, useState } from 'react'
 import { ClipboardPaste, FileCheck2, Paperclip } from 'lucide-react'
+import { EvidenceFileList, MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { toast } from 'sonner'
 import { ChoiceButtons } from '@/components/choice-buttons'
 import { Button } from '@/components/ui/button'
@@ -12,8 +13,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { staffRef } from '@/lib/assignee'
-import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { confirmSchedule } from '@/lib/confirm-mail'
+import { quoteKey, recordFiles } from '@/lib/hotel-approval'
 import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
@@ -39,7 +41,7 @@ export function StayQuoteDialog({
   hotel,
   saveLabel,
   notice,
-  blockEvidence,
+  blockFiles,
   onSave,
   onClose,
 }: {
@@ -49,8 +51,8 @@ export function StayQuoteDialog({
   saveLabel?: string
   /** Why the dialog opened (e.g. the block is being secured and the agency will be asked to confirm). */
   notice?: string
-  /** The hotel's block confirmation just attached (internal): shown as the first of the two captures. */
-  blockEvidence?: AttachedFile
+  /** The hotel's block confirmation just attached (internal, one or more screenshots): shown as ①. */
+  blockFiles?: AttachedFile[]
   onSave: (patch: QuotePatch) => void | Promise<unknown>
   onClose: () => void
 }) {
@@ -68,6 +70,7 @@ export function StayQuoteDialog({
           depositChoice: (current.deposit ?? 0) > 0 ? 'yes' : 'none',
           depositPercent: (current.deposit ?? 0) > 0 ? current.deposit : undefined,
           evidence: current.quote.evidence,
+          extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
           confirmBy: current.confirmBy,
         }
@@ -99,14 +102,24 @@ export function StayQuoteDialog({
 
   const evidenceRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
-  async function attachEvidence(file: File | undefined) {
-    if (!file) return
-    const problem = validateAttachment(file, 'evidence')
-    if (problem) return void toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+  const files = recordFiles(draft)
+  const setFiles = (next: AttachedFile[]) => setDraft((d) => ({ ...d, ...splitFiles(next) }))
+  // Long emails take several screenshots: each file picked or pasted is added after the ones already there.
+  async function attachEvidence(picked: File[]) {
+    if (picked.length === 0) return
+    const room = MAX_CAPTURES - files.length
+    if (picked.length > room) toast.error(t.evidenceMany(MAX_CAPTURES))
+    const take = picked.slice(0, Math.max(0, room))
+    for (const file of take) {
+      const problem = validateAttachment(file, 'evidence')
+      if (problem) return void toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
+    }
+    if (take.length === 0) return
     setUploading(true)
     try {
-      const evidence = await uploadAttachment(file, 'evidence')
-      setDraft((d) => ({ ...d, evidence }))
+      const uploaded: AttachedFile[] = []
+      for (const file of take) uploaded.push(await uploadAttachment(file, 'evidence'))
+      setDraft((d) => ({ ...d, ...splitFiles([...recordFiles(d), ...uploaded]) }))
       toast.success(t.rtEvidenceAttached)
     } catch {
       toast.error(t.uploadFailed)
@@ -131,6 +144,7 @@ export function StayQuoteDialog({
           byId: by.id,
           byName: by.name,
           evidence: draft.evidence,
+          ...(draft.extra?.length ? { extra: draft.extra } : {}),
           ...(draft.mailUrl?.trim() ? { mailUrl: draft.mailUrl.trim() } : {}),
         },
       })
@@ -241,48 +255,53 @@ export function StayQuoteDialog({
             <p className="text-[11px] text-muted-foreground">{t.sq.confirmByHint}</p>
           </div>
 
-          {blockEvidence && (
+          {blockFiles && blockFiles.length > 0 && (
             <div className="flex flex-col gap-1 border-t pt-3">
-              <span className="text-xs font-semibold">{t.sq.blockEvidence}</span>
-              <button
-                type="button"
-                onClick={() => void downloadAttachment(blockEvidence)}
-                className="flex w-fit items-center gap-1 text-xs font-medium text-success hover:underline"
-              >
-                <FileCheck2 className="size-3.5" aria-hidden="true" />
-                {blockEvidence.name}
-              </button>
+              <span className="flex items-center gap-1 text-xs font-semibold">
+                <FileCheck2 className="size-3.5 text-success" aria-hidden="true" />
+                {t.sq.blockEvidence}
+              </span>
+              <EvidenceFileList files={blockFiles} />
             </div>
           )}
           <div className="flex flex-col gap-1.5 border-t pt-3">
             <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>
-              {blockEvidence ? `② ${t.sq.evidence}` : t.sq.evidence}
+              {blockFiles?.length ? `② ${t.sq.evidence}` : t.sq.evidence}
             </span>
             <p className="text-[11px] text-muted-foreground">{t.sq.evidenceHint}</p>
+            <p className="text-[11px] text-muted-foreground">{t.evidenceMultiHint}</p>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={evidenceRef}
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp"
+                multiple
                 className="sr-only"
                 aria-label={t.sq.evidence}
                 onChange={(e) => {
-                  void attachEvidence(e.target.files?.[0])
+                  const picked = [...(e.target.files ?? [])]
                   e.target.value = ''
+                  void attachEvidence(picked)
                 }}
               />
-              <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => evidenceRef.current?.click()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={uploading || files.length >= MAX_CAPTURES}
+                onClick={() => evidenceRef.current?.click()}
+              >
                 <Paperclip aria-hidden="true" />
-                {t.rtEvidencePick}
+                {uploading ? t.uploading : files.length ? t.evidenceAddMore : t.rtEvidencePick}
               </Button>
-              {blockEvidence && draft.evidence?.path !== blockEvidence.path && (
+              {blockFiles && blockFiles.length > 0 && quoteKey(draft) !== quoteKey(splitFiles(blockFiles)) && (
                 // The hotel often answers the conditions and the block in one email.
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   title={t.sq.sameMailHint}
-                  onClick={() => setDraft((d) => ({ ...d, evidence: blockEvidence }))}
+                  onClick={() => setFiles(blockFiles)}
                 >
                   {t.sq.sameMail}
                 </Button>
@@ -296,7 +315,7 @@ export function StayQuoteDialog({
                   if (!file) return
                   e.preventDefault()
                   const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'
-                  void attachEvidence(new File([file], `cotizacion-${new Date().toISOString().slice(0, 10)}.${ext}`, { type: file.type }))
+                  void attachEvidence([new File([file], `cotizacion-${new Date().toISOString().slice(0, 10)}-${files.length + 1}.${ext}`, { type: file.type })])
                 }}
                 className="flex min-w-40 flex-1 items-center justify-center gap-1.5 rounded-md border-2 border-dashed px-3 py-1.5 text-xs text-muted-foreground focus:border-primary focus:bg-secondary/50 focus:outline-none"
               >
@@ -304,16 +323,7 @@ export function StayQuoteDialog({
                 {t.rtEvidencePaste}
               </div>
             </div>
-            {draft.evidence && (
-              <button
-                type="button"
-                onClick={() => draft.evidence && void downloadAttachment(draft.evidence)}
-                className="flex w-fit items-center gap-1 text-xs font-medium text-success hover:underline"
-              >
-                <FileCheck2 className="size-3.5" aria-hidden="true" />
-                {draft.evidence.name}
-              </button>
-            )}
+            <EvidenceFileList files={files} onRemove={(i) => setFiles(files.filter((_, j) => j !== i))} />
             <Label htmlFor="sq-mail" className="mt-1 text-xs">
               {t.rtMailUrl}
             </Label>

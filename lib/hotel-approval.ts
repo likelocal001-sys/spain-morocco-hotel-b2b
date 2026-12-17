@@ -5,7 +5,21 @@
 // hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
 import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured } from './format'
-import type { Hotel, Reservation, Stay } from './types'
+import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
+
+/** Every capture of an email, in order: the first file and any further screenshots. */
+export function recordFiles(rec: Pick<CheckRecord, 'evidence' | 'extra'> | undefined): AttachedFile[] {
+  return rec?.evidence ? [rec.evidence, ...(rec.extra ?? [])] : []
+}
+
+/**
+ * What the agency's answer is tied to: the quote's capture paths (as public.quote_key builds it). Adding,
+ * removing or replacing a screenshot is a new quote for the agency to look at.
+ */
+export function quoteKey(quote: Pick<CheckRecord, 'evidence' | 'extra'> | undefined): string | undefined {
+  if (!quote?.evidence?.path) return undefined
+  return [quote.evidence.path, ...(quote.extra ?? []).map((f) => f.path).filter(Boolean)].join('|')
+}
 
 /** The hotel is booked for this stay: the agency may see which one it is. */
 export const hotelBooked = (r: Reservation, stay: Pick<Stay, 'id' | 'hotelId'>) =>
@@ -36,11 +50,11 @@ export function approvalState(r: Reservation, stay: Stay, hotel?: Hotel): Approv
   const n = r.negotiation?.[stay.id]
   const a = r.hotelApprovals?.[stay.id]
   const rates = stayRates(r, stay, hotel)
-  const quoteSame = !n?.quote || ((a?.deposit ?? 0) === (n.deposit ?? 0) && a?.quotePath === n.quote.evidence?.path)
+  const quoteSame = !n?.quote || ((a?.deposit ?? 0) === (n.deposit ?? 0) && a?.quotePath === quoteKey(n.quote))
   if (a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin && quoteSame) return 'approved'
   if (!n?.quote) return 'noQuote'
   const no = r.hotelRejections?.[stay.id]
-  if (no && no.hotelId === stay.hotelId && no.quotePath === n.quote.evidence?.path) return 'rejected'
+  if (no && no.hotelId === stay.hotelId && no.quotePath === quoteKey(n.quote)) return 'rejected'
   return 'pending'
 }
 

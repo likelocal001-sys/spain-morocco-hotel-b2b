@@ -1,4 +1,5 @@
 import { getStays } from './format'
+import { quoteKey } from './hotel-approval'
 import type { AttachedFile, ProofAck, Reservation, Stay, StayNegotiation } from './types'
 
 /**
@@ -39,9 +40,9 @@ export function proofState(r: Reservation, stayId: string): ProofState {
     // Checked by confirming (or turning down) the hotel at this quote; the D-30 automatic confirmation counts too.
     const hotelId = getStays(r).find((s) => s.id === stayId)?.hotelId
     const yes = r.hotelApprovals?.[stayId]
-    if (yes && yes.hotelId === hotelId && yes.quotePath === quote.path) return 'ok'
+    if (yes && yes.hotelId === hotelId && yes.quotePath === quoteKey(n?.quote)) return 'ok'
     const no = r.hotelRejections?.[stayId]
-    if (no && no.hotelId === hotelId && no.quotePath === quote.path) return 'issue'
+    if (no && no.hotelId === hotelId && no.quotePath === quoteKey(n?.quote)) return 'issue'
     return 'awaiting'
   }
   if (!sharedProof(n)) return 'notShared'

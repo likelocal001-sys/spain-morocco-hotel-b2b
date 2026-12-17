@@ -62,8 +62,8 @@ import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
-import { downloadAttachment } from '@/lib/attachments'
-import { approvalState, confirmDeadline, daysToConfirm } from '@/lib/hotel-approval'
+import { EvidenceLinks } from '@/components/evidence-links'
+import { approvalState, confirmDeadline, daysToConfirm, recordFiles } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
 
 
@@ -633,16 +633,7 @@ function StayCard({
             {negotiation.quote && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                 <span className="font-semibold">{t.sq.depositShort(negotiation.deposit ?? 0)}</span>
-                {negotiation.quote.evidence && (
-                  <button
-                    type="button"
-                    onClick={() => negotiation.quote?.evidence && void downloadAttachment(negotiation.quote.evidence)}
-                    className="flex items-center gap-1 font-medium text-primary hover:underline"
-                  >
-                    <FileCheck2 className="size-3.5" aria-hidden="true" />
-                    {t.sq.viewMail}
-                  </button>
-                )}
+                <EvidenceLinks files={recordFiles(negotiation.quote)} label={t.sq.viewMail} icon={FileCheck2} />
                 {negotiation.quote.mailUrl && (
                   <a href={negotiation.quote.mailUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">
                     {t.rtOpenMail}
@@ -675,7 +666,7 @@ function StayCard({
                 stay={stay}
                 hotel={hotel}
                 notice={t.sq.blockNotice}
-                blockEvidence={blocking.checks?.optionHeld?.evidence}
+                blockFiles={recordFiles(blocking.checks?.optionHeld)}
                 saveLabel={t.sq.saveBlock}
                 onSave={(patch) => {
                   onPatch({ ...blocking, ...patch }, true)
@@ -715,6 +706,7 @@ function StayCard({
                   checked={checked}
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
+                  multiple={step !== 'invoiceReceived'}
                   disabled={!hotel || (step === 'invoiceReceived' && !checked && approval !== 'approved')}
                   disabledHint={!hotel ? (i === 0 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
                   onChange={(on, record) => {

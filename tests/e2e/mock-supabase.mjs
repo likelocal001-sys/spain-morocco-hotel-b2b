@@ -55,6 +55,9 @@ function reservation(id, extra = {}) {
   }
 }
 
+// Same as public.quote_key: the quote's capture paths.
+const quoteKey = (q) => (q?.evidence?.path ? [q.evidence.path, ...(q.extra ?? []).map((f) => f.path).filter(Boolean)].join('|') : undefined)
+
 function initialState() {
   const shared = (id) => ({
     [`${id}-s1`]: {
@@ -363,7 +366,7 @@ async function handle(req, res) {
         const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
         const single = neg?.rates?.single ?? neg?.rate ?? hotel?.rates?.single
         const twin = neg?.rates?.twin ?? neg?.rate ?? hotel?.rates?.twin
-        const quote = neg?.quote ? { deposit: neg.deposit ?? 0, quotePath: neg.quote.evidence?.path } : {}
+        const quote = neg?.quote ? { deposit: neg.deposit ?? 0, quotePath: quoteKey(neg.quote) } : {}
         add[stay.id] = { hotelId: stay.hotelId, single, twin, ...quote, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       }
       if (!Object.keys(add).length) return send(res, 400, { message: 'nothing to approve', code: 'P0001' })
@@ -383,7 +386,7 @@ async function handle(req, res) {
         return send(res, 400, { message: 'not allowed', code: 'P0001' })
       const approvals = { ...(row.data.hotelApprovals ?? {}) }
       delete approvals[args.p_stay]
-      const rejection = { hotelId: stay.hotelId, quotePath: neg.quote.evidence?.path, note: String(args.p_note).trim(), at: new Date().toISOString(), byId: user.id, byName: user.full_name }
+      const rejection = { hotelId: stay.hotelId, quotePath: quoteKey(neg.quote), note: String(args.p_note).trim(), at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       row.data = { ...row.data, hotelApprovals: approvals, hotelRejections: { ...(row.data.hotelRejections ?? {}), [args.p_stay]: rejection } }
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })

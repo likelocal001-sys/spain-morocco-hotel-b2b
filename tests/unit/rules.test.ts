@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
 import { legacyProofStays, proofState, proofSummary, sharedProof } from '@/lib/client-proof'
+import { quoteKey, recordFiles } from '@/lib/hotel-approval'
 import { byHotelName, hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
 import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
@@ -136,6 +137,22 @@ test('one agency-visible email: the quote\'s conditions capture, checked by conf
   assert.equal(proofState(booking({ stays, negotiation: neg(['optionHeld']), hotelApprovals: { s1: old } }), 's1'), 'awaiting')
   const no = { hotelId: 'h1', quotePath: quoteFile.path, note: 'x', at: '2026-12-03', byId: 'a', byName: 'a' } as never
   assert.equal(proofState(booking({ stays, negotiation: neg(['optionHeld']), hotelRejections: { s1: no } }), 's1'), 'issue')
+})
+
+test('a quote with several screenshots: the agency answers the whole set', () => {
+  const f = (path: string) => ({ name: path, size: 1, path })
+  assert.equal(quoteKey({ evidence: f('a') }), 'a', 'one file: its path, as answers already given store it')
+  assert.equal(quoteKey({ evidence: f('a'), extra: [f('b'), { name: 'x', size: 1 }, f('c')] }), 'a|b|c')
+  assert.equal(quoteKey({ extra: [f('b')] }), undefined)
+  assert.deepEqual(recordFiles({ evidence: f('a'), extra: [f('b')] }).map((x) => x.path), ['a', 'b'])
+  const stays = [{ id: 's1', city: 'Madrid', checkIn: '2027-03-01', checkOut: '2027-03-02', hotelId: 'h1' }] as never
+  const held = { at: '2026-12-02', byId: 'u', byName: 'u', evidence }
+  const neg = (extra?: unknown[]) =>
+    ({ s1: { steps: ['optionHeld'], checks: { optionHeld: held }, quote: { evidence: f('a'), extra, at: '2026-12-02', byId: 'u', byName: 'u' } } }) as never
+  const approval = { hotelId: 'h1', quotePath: 'a', at: '2026-12-03', byId: 'a', byName: 'a' } as never
+  assert.equal(proofState(booking({ stays, negotiation: neg(), hotelApprovals: { s1: approval } }), 's1'), 'ok')
+  // A screenshot added after the answer: asked again.
+  assert.equal(proofState(booking({ stays, negotiation: neg([f('b')]), hotelApprovals: { s1: approval } }), 's1'), 'awaiting')
 })
 
 test('cities: any spelling resolves to the same city; look-alikes need review', () => {

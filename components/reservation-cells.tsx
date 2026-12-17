@@ -12,9 +12,9 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { confirmSchedule } from '@/lib/confirm-mail'
-import { approvalState, confirmDeadline, daysToConfirm, hotelBooked, stayRates, staysToApprove } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, daysToConfirm, hotelBooked, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
+import { EvidenceLinks } from '@/components/evidence-links'
 import { cityLabel } from '@/lib/i18n'
-import { downloadAttachment } from '@/lib/attachments'
 import { stayQuote } from '@/lib/stay-quote'
 import {
   type DeadlineLevel,
@@ -289,16 +289,12 @@ export function HotelCell({
                 <span className="shrink-0 text-[10px] font-semibold text-foreground">{t.sq.depositShort(quote.deposit)}</span>
               )}
               {rates && quote?.evidence && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (quote.evidence && (await downloadAttachment(quote.evidence)) !== 'ok') toast.error(t.downloadFailed)
-                  }}
-                  className="flex shrink-0 items-center gap-0.5 self-center text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-                >
-                  <Mail className="size-3" aria-hidden="true" />
-                  {t.sq.viewMail}
-                </button>
+                <EvidenceLinks
+                  files={recordFiles(quote.quote)}
+                  label={t.sq.viewMail}
+                  icon={Mail}
+                  className="shrink-0 self-center text-[10px]"
+                />
               )}
               {isBooked && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm bg-success px-1 py-px text-[10px] font-bold text-white">

@@ -268,12 +268,29 @@ class EditConflict extends Error {}
  */
 function versionedSaver(table: 'reservations' | 'hotels') {
   const chains = new Map<string, Promise<number | null>>()
-  return (id: string, baseVersion: number | undefined, data: object, extra: Record<string, unknown> = {}) => {
+  /**
+   * Runs `task` after the saves of this row already queued on this screen. It gets the version to build on
+   * (null when unknown, or when the save before it failed: `afterFailure`) and resolves to the new version.
+   */
+  const enqueue = (
+    id: string,
+    baseVersion: number | undefined,
+    task: (base: number | null, afterFailure: boolean) => Promise<number | null>,
+  ) => {
     const previous = chains.get(id)
-    const run = (previous ?? Promise.resolve(baseVersion ?? null)).then(async (base) => {
-      if (base === null || base === undefined) {
+    const run = (previous ?? Promise.resolve(baseVersion ?? null)).then((base) => task(base, Boolean(previous) && base === null))
+    const settled = run.catch(() => null)
+    chains.set(id, settled)
+    settled.then(() => {
+      if (chains.get(id) === settled) chains.delete(id)
+    })
+    return run
+  }
+  const save = (id: string, baseVersion: number | undefined, data: object, extra: Record<string, unknown> = {}) =>
+    enqueue(id, baseVersion, async (base, afterFailure) => {
+      if (base === null) {
         // Nothing to compare against (first save after an older screen version) or the save before failed.
-        if (previous) return null
+        if (afterFailure) return null
         const { data: rows, error } = await supabase().from(table).update({ data, ...extra }).eq('id', id).select('version')
         if (error) throw error
         return rows?.[0]?.version ?? null
@@ -288,13 +305,11 @@ function versionedSaver(table: 'reservations' | 'hotels') {
       if (!rows?.length) throw new EditConflict()
       return rows[0].version as number
     })
-    const settled = run.catch(() => null)
-    chains.set(id, settled)
-    settled.then(() => {
-      if (chains.get(id) === settled) chains.delete(id)
-    })
-    return run
-  }
+  return Object.assign(save, {
+    enqueue,
+    /** A save of this row is still on its way: what the screen shows is newer than the database. */
+    pending: (id: string) => chains.has(id),
+  })
 }
 
 const saveReservationRow = versionedSaver('reservations')
@@ -334,13 +349,25 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   const role = profile.role
   const isAdmin = role === 'admin'
 
+  // A refresh that started before one of this screen's saves finished brings the row as it was: keep the
+  // newer copy on screen (and its version), or the next save would be refused as someone else's edit.
+  const localReservations = useRef<Reservation[]>(EMPTY_RESERVATIONS)
+  const fetchFreshReservations = useCallback(async () => {
+    const rows = await fetchReservations()
+    const local = new Map(localReservations.current.map((r) => [r.id, r]))
+    return rows.map((row) => {
+      const mine = local.get(row.id)
+      if (!mine) return row
+      return saveReservationRow.pending(row.id) || (mine.rowVersion ?? -1) > (row.rowVersion ?? -1) ? mine : row
+    })
+  }, [])
   const { data: agencies = EMPTY_AGENCIES, mutate: mutateAgencies } = useSWR('agencies', fetchAgencies)
   const { data: hotels = EMPTY_HOTELS, mutate: mutateHotels, isLoading: hotelsLoading } = useSWR('hotels', fetchHotels)
   const {
     data: reservations = EMPTY_RESERVATIONS,
     mutate: mutateReservations,
     isLoading: reservationsLoading,
-  } = useSWR('reservations', fetchReservations, {
+  } = useSWR('reservations', fetchFreshReservations, {
     // Operations poll so cancel requests and agency edits show up without a reload.
     refreshInterval: role && role !== 'client' ? 30_000 : 0,
   })
@@ -354,6 +381,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
 
   const reservationsRef = useRef(reservations)
   reservationsRef.current = reservations
+  localReservations.current = reservations
   const tRef = useRef(t)
   tRef.current = t
 
@@ -458,7 +486,11 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
         },
         (error) => {
           failed(error)
-          mutateReservations()
+          // Reload once the failed save has left the queue, so the database copy replaces this screen's.
+          setTimeout(() => {
+            localReservations.current = localReservations.current.filter((r) => r.id !== id)
+            mutateReservations()
+          }, 0)
         },
       )
       return true
@@ -617,13 +649,38 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
 
   const acknowledgeRevisions = useCallback(
     (id: string) => {
-      // Pending requests stay open until they are approved or rejected.
-      persistReservation(id, (r) => ({
+      const current = reservationsRef.current.find((r) => r.id === id)
+      if (!current) return
+      // Shown at once; pending requests stay open until they are approved or rejected.
+      const show = (r: Reservation) => ({
         ...r,
         revisions: r.revisions?.map((rev) => (rev.status === 'pending' ? rev : { ...rev, seen: true })),
-      }))
+      })
+      const updated = reservationsRef.current.map((r) => (r.id === id ? show(r) : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      // Saved by the database itself (mark_revisions_seen), after this screen's other saves of the row: no copy
+      // of the whole booking is sent, so an edit made meanwhile elsewhere cannot make it fail.
+      saveReservationRow
+        .enqueue(id, current.rowVersion, async () => {
+          const { data, error } = await supabase().rpc('mark_revisions_seen', { p_reservation: id })
+          if (error) throw error
+          return (data as { version: number }).version
+        })
+        .then(
+          (version) => {
+            if (version === null) return
+            const synced = reservationsRef.current.map((r) => (r.id === id ? { ...show(r), rowVersion: version } : r))
+            reservationsRef.current = synced
+            mutateReservations(synced, { revalidate: false })
+          },
+          (error) => {
+            failed(error)
+            setTimeout(() => mutateReservations(), 0)
+          },
+        )
     },
-    [persistReservation],
+    [mutateReservations, failed],
   )
 
   const hotelsRef = useRef(hotels)

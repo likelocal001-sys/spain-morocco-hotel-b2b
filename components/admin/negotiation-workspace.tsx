@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import {
   blockProgress,
   formatDate,
@@ -63,6 +62,7 @@ import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { EvidenceLinks } from '@/components/evidence-links'
+import { DraftTextarea } from '@/components/draft-field'
 import { approvalState, confirmDeadline, daysToConfirm, recordFiles } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
 
@@ -732,11 +732,11 @@ function StayCard({
             <Label htmlFor={`${fieldId}-memo`} className="text-xs">
               {t.memo}
             </Label>
-            <Textarea
+            <DraftTextarea
               id={`${fieldId}-memo`}
               value={negotiation.note ?? ''}
               placeholder={t.memoPlaceholder}
-              onChange={(e) => onPatch({ note: e.target.value })}
+              onCommit={(note) => onPatch({ note })}
               className="min-h-20 text-xs"
             />
           </div>

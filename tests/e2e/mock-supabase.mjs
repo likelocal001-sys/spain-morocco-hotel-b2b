@@ -342,6 +342,14 @@ async function handle(req, res) {
         if (n.user_id === user.id && !n.read_at && (!args.p_ids || args.p_ids.includes(n.id))) n.read_at = now
       return send(res, 200, null)
     }
+    if (rpc[1] === 'mark_revisions_seen') {
+      // Same as public.mark_revisions_seen: operations only, every answered or plain revision marked seen.
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      if (!row || user.role === 'client') return send(res, 400, { message: 'staff only', code: 'P0001' })
+      row.data = { ...row.data, revisions: (row.data.revisions ?? []).map((v) => (v.status === 'pending' ? v : { ...v, seen: true })) }
+      row.version += 1
+      return send(res, 200, { revisions: row.data.revisions, version: row.version })
+    }
     if (rpc[1] === 'ack_hotel_proof') {
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
       if (!row || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })

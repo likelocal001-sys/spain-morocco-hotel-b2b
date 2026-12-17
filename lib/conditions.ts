@@ -86,3 +86,74 @@ export function openConditions(
 ) {
   return (r.specialConditions ?? []).filter((c) => conditionStatus(r, c, hotelById, stays).state !== 'verified')
 }
+
+/** Conditions the hotel itself fulfils by its grade: a 5★ hotel, a Parador. */
+export const GRADE_KINDS: SpecialConditionKind[] = ['fiveStar', 'parador']
+
+export const hotelFits = (c: Pick<SpecialCondition, 'kind'>, hotel?: Pick<Hotel, 'stars' | 'parador'>) =>
+  Boolean(hotel) && (c.kind === 'fiveStar' ? hotel!.stars >= 5 : c.kind === 'parador' ? Boolean(hotel!.parador) : false)
+
+/** The hotel is secured for the stay (the agency sees it), as public.stay_booked decides. */
+const secured = (r: Reservation, s: Stay) =>
+  Boolean(s.hotelId) && (r.status === 'confirmed' || Boolean(r.negotiation?.[s.id]?.steps.includes('optionHeld')))
+
+/**
+ * Nights of a grade condition already on secured hotels that fit it (met), and nights not secured yet that
+ * could still fit it (open), within the condition's cities.
+ */
+export function gradeNights(
+  r: Reservation,
+  c: SpecialCondition,
+  hotelById: (id?: string) => Hotel | undefined,
+  stays: Stay[] = getStays(r),
+) {
+  let met = 0
+  let open = 0
+  for (const s of stays) {
+    if (c.cities.length && !c.cities.includes(s.city)) continue
+    const n = nightsBetween(s.checkIn, s.checkOut)
+    if (!secured(r, s)) open += n
+    else if (hotelFits(c, hotelById(s.hotelId))) met += n
+  }
+  return { met, open, short: Math.max(0, c.nights - met) }
+}
+
+/** Grade conditions the secured hotels already make impossible: too few nights left to fulfil them. */
+export function impossibleConditions(r: Reservation, hotelById: (id?: string) => Hotel | undefined, stays: Stay[] = getStays(r)) {
+  return (r.specialConditions ?? []).filter((c) => {
+    if (!GRADE_KINDS.includes(c.kind)) return false
+    const { met, open } = gradeNights(r, c, hotelById, stays)
+    return met + open < c.nights
+  })
+}
+
+/** Grade conditions still missing nights on secured hotels (the team still has to find them). */
+export function gradeShortfalls(r: Reservation, hotelById: (id?: string) => Hotel | undefined, stays: Stay[] = getStays(r)) {
+  return (r.specialConditions ?? [])
+    .filter((c) => GRADE_KINDS.includes(c.kind))
+    .map((c) => ({ c, ...gradeNights(r, c, hotelById, stays) }))
+    .filter((x) => x.short > 0)
+}
+
+/**
+ * What securing these stays with these hotels would make impossible. The database refuses the same
+ * (public.guard_special_conditions), so all-4★ hotels never reach the agency for a group that needs a 5★ night.
+ */
+export function securingBreaks(
+  r: Reservation,
+  hotelById: (id?: string) => Hotel | undefined,
+  secure: Record<string, string | undefined>,
+): SpecialCondition[] {
+  if (!r.specialConditions?.some((c) => GRADE_KINDS.includes(c.kind))) return []
+  const stays = getStays(r).map((s) => (s.id in secure ? { ...s, hotelId: secure[s.id] ?? s.hotelId } : s))
+  const negotiation = { ...r.negotiation }
+  for (const id of Object.keys(secure)) {
+    const n = negotiation[id] ?? { steps: [] }
+    negotiation[id] = { ...n, steps: [...new Set([...n.steps, 'optionHeld' as const])] }
+  }
+  return impossibleConditions({ ...r, stays, negotiation }, hotelById)
+}
+
+/** "5성 호텔 1박" for a toast or a chip. */
+export const gradeNeed = (c: SpecialCondition, t: Dict, lang: Lang) =>
+  `${CONDITION_KIND_LABELS[c.kind][lang]} ${c.nights}${t.nightsUnit}`

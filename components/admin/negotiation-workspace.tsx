@@ -53,7 +53,7 @@ import { hasPendingProposal } from '@/lib/proposal'
 import { openRequestCount, unsentRequestCount } from '@/lib/request-replies'
 import { RequestReplies } from './request-replies'
 import { SpecialConditionsPanel } from './special-conditions-panel'
-import { openConditions } from '@/lib/conditions'
+import { gradeNeed, openConditions, securingBreaks } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
@@ -412,6 +412,9 @@ function StayCard({
   const anySuspicious = ROOM_TYPES.some(({ key }) => rooms[key] > 0 && suspiciousRate(key))
   const fieldId = `neg-${stay.id}`
   const secured = negotiation.steps.includes('optionHeld')
+  // A 5★ / Parador condition this hotel would leave impossible: its block may not be secured.
+  const breaks = hotel && !secured ? securingBreaks(reservation, hotelById, { [stay.id]: hotel.id }) : []
+  const breaksText = breaks.length ? t.condBreaks(breaks.map((c) => gradeNeed(c, t, lang)).join(', ')) : ''
   const [quoting, setQuoting] = useState(false)
   const [blocking, setBlocking] = useState<Partial<StayNegotiation> | null>(null)
   const hotelRates = hotel?.rates ?? {}
@@ -694,6 +697,11 @@ function StayCard({
         </div>
 
         <div className="flex flex-col gap-3">
+          {breaksText && (
+            <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive">
+              {breaksText}
+            </p>
+          )}
           <fieldset className="flex flex-col gap-1.5">
             <legend className="sr-only">{t.stayNegotiation}</legend>
             {NEGOTIATION_STEPS.map((step, i) => {
@@ -707,7 +715,11 @@ function StayCard({
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
                   multiple={step !== 'invoiceReceived'}
-                  disabled={!hotel || (step === 'invoiceReceived' && !checked && approval !== 'approved')}
+                  disabled={
+                    !hotel ||
+                    (step === 'invoiceReceived' && !checked && approval !== 'approved') ||
+                    (step === 'optionHeld' && !checked && Boolean(breaksText))
+                  }
                   disabledHint={!hotel ? (i === 0 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
                   onChange={(on, record) => {
                     const patch = {
@@ -716,6 +728,7 @@ function StayCard({
                     }
                     // Securing the block asks the agency to confirm: without this booking's quote (rates, deposit,
                     // the hotel's email) it has nothing to decide on, so both are saved together.
+                    if (step === 'optionHeld' && on && breaksText) return void toast.error(breaksText, { duration: 12000 })
                     if (step === 'optionHeld' && on && !negotiation.quote) setBlocking(patch)
                     else onPatch(patch, true)
                   }}

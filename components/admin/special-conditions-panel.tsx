@@ -9,6 +9,7 @@ import {
   conditionStatus,
   currentCheck,
   describeCondition,
+  impossibleConditions,
   openConditions,
   type ConditionState,
 } from '@/lib/conditions'
@@ -68,6 +69,7 @@ export function SpecialConditionsPanel({
   if (!conditions.length) return null
   const stays = getStays(r)
   const open = openConditions(r, hotelById).length
+  const impossible = new Set(impossibleConditions(r, hotelById).map((c) => c.id))
 
   function writeCheck(c: SpecialCondition, check: ConditionCheck) {
     onSave({ conditionChecks: { ...r.conditionChecks, [c.id]: check } })
@@ -167,6 +169,12 @@ export function SpecialConditionsPanel({
                   )
                 })}
               </fieldset>
+
+              {impossible.has(c.id) && (
+                <p role="alert" className="rounded-md bg-destructive px-2.5 py-1.5 text-xs font-semibold text-white">
+                  {t.condImpossibleNow}
+                </p>
+              )}
 
               {status.issues.length > 0 && (
                 <ul className="flex flex-col gap-0.5 rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive">

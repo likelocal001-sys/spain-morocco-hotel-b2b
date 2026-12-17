@@ -1398,6 +1398,42 @@ test.describe('securing the block', () => {
   })
 })
 
+test.describe('agency changes', () => {
+  test('"확인 완료" is saved even when the booking was saved elsewhere meanwhile; memo typing saves once per pause', async ({ page, context }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    const snap = (twin: number) => ({ rooms: { single: 3, twin, triple: 0 }, stays: [{ id: 'E2E-2-s1', city: 'Madrid', stars: 4, checkIn: '2027-03-10', checkOut: '2027-03-12', requestTags: [] }], requests: '', breakfast: true, groupName: 'Claim Group', specialConditions: [] })
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+        revisions: [{ id: 'r1', at: '2026-12-09T11:45:20.990Z', seen: false, before: snap(15), after: snap(7) }],
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    const row = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
+
+    // Typing a memo: one save after the pause, not one per key.
+    const before = (await row()).version
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await dialog.getByPlaceholder('호텔 답변, 조건, 다음 액션 등').first().pressSequentially('twin 7 ok', { delay: 30 })
+    await expect.poll(async () => (await row()).data.negotiation?.['E2E-2-s1']?.note).toBe('twin 7 ok')
+    expect((await row()).version - before).toBe(1)
+
+    // A colleague saves the booking: this screen's copy is now older, and the click still goes through.
+    await mock('/__edit', { id: 'E2E-2', patch: { requests: 'edited elsewhere' } })
+    await dialog.getByRole('button', { name: '확인 완료', exact: true }).click()
+    await expect(page.getByText('수정 내역을 확인 처리했습니다')).toBeVisible()
+    await expect.poll(async () => (await row()).data.revisions.map((r: { seen: boolean }) => r.seen)).toEqual([true])
+    expect((await row()).data.requests).toBe('edited elsewhere')
+    await expect(page.getByText('다른 사람이 먼저 수정했습니다')).toHaveCount(0)
+  })
+})
+
 test.describe('hotel invoice', () => {
   test('staff must attach the hotel invoice; the agency can open it', async ({ page, context, browser }) => {
     const me = { id: ADMIN_ID, name: 'Ops Uno' }

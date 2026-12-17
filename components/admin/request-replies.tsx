@@ -1,8 +1,8 @@
 'use client'
 
+import { DraftInput } from '@/components/draft-field'
 import { CheckCircle2, MessageSquareReply } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { agencyOkFor, needsAgency, replyFor, requestDone, sentFor, stayRequestItems } from '@/lib/request-replies'
 import { useApp } from '@/lib/store'
 import type { RequestReply, Reservation, Stay, StayNegotiation } from '@/lib/types'
@@ -168,12 +168,12 @@ export function RequestReplies({
                   <label htmlFor={id} className="sr-only">
                     {t.replyNotePlaceholder}
                   </label>
-                  <Input
+                  <DraftInput
                     id={id}
                     value={reply.note ?? ''}
                     placeholder={t.replyNotePlaceholder}
                     aria-invalid={!reply.note?.trim()}
-                    onChange={(e) => save(item.key, { ...reply, note: e.target.value })}
+                    onCommit={(note) => save(item.key, { ...reply, note })}
                     className="h-8 text-xs"
                   />
                   {!reply.note?.trim() && <span className="text-[11px] font-medium text-destructive">{t.replyNoteRequired}</span>}

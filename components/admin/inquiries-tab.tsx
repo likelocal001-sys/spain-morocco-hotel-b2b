@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils'
 import { SpecialDateChip } from './special-dates'
 import { StayQuoteDialog, type QuotePatch } from './stay-quote-dialog'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { gradeNeed, gradeShortfalls, hotelFits, securingBreaks } from '@/lib/conditions'
 
 const KEY = 'hotel-inquiries'
 
@@ -133,6 +134,17 @@ export function InquiriesTab() {
   const pickerHotels = currentStars === null ? cityHotels : cityHotels.filter((h) => h.stars === currentStars || h.id === hotelId)
   // Only what is on screen goes into the email.
   const pickedShown = shown.filter(({ stay }) => picked.has(stay.id))
+  // 5★ / Parador nights the group still needs from a stay in this city (from the order sheet).
+  const gradeNeeds = (r: Reservation, stay: Stay) =>
+    gradeShortfalls(r, hotelById).filter(({ c }) => !c.cities.length || c.cities.includes(stay.city))
+  const needsFive = shown.some(({ r, stay }) => gradeNeeds(r, stay).some(({ c }) => c.kind === 'fiveStar'))
+  // A 5★ hotel asked for a group that needs its 5★ night is asked at 5★, not at the trip's base grade.
+  const forEmail = (h: Hotel, items: OpenStay[]) =>
+    items.map((i) =>
+      gradeNeeds(i.r, i.stay).some(({ c }) => c.kind === 'fiveStar' && hotelFits(c, h)) && h.stars > i.stay.stars
+        ? { ...i, stay: { ...i.stay, stars: h.stars } }
+        : i,
+    )
 
   const askedHere = (stayId: string, id: string) =>
     inquiriesOf(stayId).some((l) => l.inquiry.hotelId === id && (isWaiting(l.inquiry) || l.inquiry.status === 'declined'))
@@ -294,12 +306,13 @@ export function InquiriesTab() {
                   <Button key={s} size="sm" variant={currentStars === s ? 'default' : 'outline'} aria-pressed={currentStars === s} onClick={() => setStars(s)}>
                     {s}★
                     <span className="font-mono text-xs opacity-80">{n}</span>
+                    {s >= 5 && needsFive && <span className="text-[10px] font-bold text-destructive">· {t.condNeeded}</span>}
                   </Button>
                 ))}
               </div>
             )}
             {hotel && (
-              <Button disabled={pickedShown.length === 0} onClick={() => setComposing({ hotel, items: pickedShown })}>
+              <Button disabled={pickedShown.length === 0} onClick={() => setComposing({ hotel, items: forEmail(hotel, pickedShown) })}>
                 <Mail aria-hidden="true" />
                 {t.inqCompose(pickedShown.length)}
               </Button>
@@ -366,6 +379,9 @@ export function InquiriesTab() {
               const low = hotel && belowStars(hotel, stay)
               const asked = hotel && askedHere(stay.id, hotel.id)
               const ban = hotel && banFor(hotel, r.groupName)
+              const needs = gradeNeeds(r, stay)
+              const fits = hotel && needs.some(({ c }) => hotelFits(c, hotel))
+              const breaks = hotel && needs.length > 0 && !fits && securingBreaks(r, hotelById, { [stay.id]: hotel.id }).length > 0
               return (
                 <li key={stay.id} className={cn('flex flex-col gap-1 p-2.5 text-sm sm:flex-row sm:items-start sm:gap-3', !mineRow && 'opacity-60')}>
                   <label className="flex min-w-0 flex-1 items-start gap-2">
@@ -389,6 +405,13 @@ export function InquiriesTab() {
                       {stayPeticiones(stay) && <span className="text-xs text-muted-foreground">{stayPeticiones(stay)}</span>}
                       {ban && <span className="text-xs font-semibold text-destructive">⛔ {t.banInquiry} · {t.banBadge(banLabel(ban, t.banExceptWord))}</span>}
                       {low && <span className="text-xs font-semibold text-destructive">{t.inqBelowStars(hotel.stars, stay.stars)}</span>}
+                      {needs.map(({ c, met }) => (
+                        <span key={c.id} className="w-fit rounded-sm bg-destructive px-1.5 py-0.5 text-[11px] font-bold text-white">
+                          ⚠ {t.condNeedChip(gradeNeed(c, t, lang), met)}
+                        </span>
+                      ))}
+                      {fits && <span className="text-xs font-semibold text-success">✓ {t.condHotelFits}</span>}
+                      {breaks && <span className="text-xs font-semibold text-destructive">⛔ {t.condHotelBreaks}</span>}
                       {!mineRow && stay.owner && <span className="text-xs text-muted-foreground">{t.cityOwnerOnly(stay.owner.name)}</span>}
                       <SpecialDateChip reservation={{ ...r, stays: [stay] }} />
                     </span>
@@ -831,6 +854,20 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
       const problem = validateAttachment(file, 'evidence')
       if (problem) return toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
     }
+    const byBooking = new Map<string, string[]>()
+    for (const { r, stay } of list) {
+      if (target.stayIds.includes(stay.id)) byBooking.set(r.id, [...(byBooking.get(r.id) ?? []), stay.id])
+    }
+    // A group needing a 5★ / Parador night is never secured with hotels that leave it impossible.
+    for (const [id, stayIds] of byBooking) {
+      const r = reservations.find((x) => x.id === id)
+      if (!r) continue
+      const stays = getStays(r)
+      const broken = securingBreaks(r, hotelById, Object.fromEntries(stayIds.map((sid) => [sid, stays.find((s) => s.id === sid)?.hotelId])))
+      if (broken.length) {
+        return void toast.error(`${r.groupName}: ${t.condBreaks(broken.map((c) => gradeNeed(c, t, lang)).join(', '))}`, { duration: 12000 })
+      }
+    }
     setUploading(true)
     try {
       const uploaded = []
@@ -842,10 +879,6 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
         byName: profile.fullName || profile.email,
         evidence,
         ...(extra ? { extra } : {}),
-      }
-      const byBooking = new Map<string, string[]>()
-      for (const { r, stay } of list) {
-        if (target.stayIds.includes(stay.id)) byBooking.set(r.id, [...(byBooking.get(r.id) ?? []), stay.id])
       }
       for (const [id, stayIds] of byBooking) {
         const r = reservations.find((x) => x.id === id)

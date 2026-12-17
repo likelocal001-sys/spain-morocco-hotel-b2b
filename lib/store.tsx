@@ -424,6 +424,11 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
       return
     }
+    if (message.includes('special_condition:')) {
+      // The database refused to secure a hotel that leaves a 5★ / Parador condition impossible.
+      toast.error(t.condServerRefused, { duration: 12000 })
+      return
+    }
     const rule = message.match(/room_rule:(\w+)/)
     if (rule) {
       // The database refused a room change that breaks the block rule.

@@ -1547,6 +1547,42 @@ test.describe('staff preview', () => {
 })
 
 test.describe('hotel inquiries', () => {
+  test('a group that needs a 5★ night shows it, and its last stay is never secured below 5★', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        assignee: me,
+        specialConditions: [{ id: 'c5', kind: 'fiveStar', nights: 1, cities: [] }],
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await expect(page.getByText('이 그룹은 5성 호텔 1박 필요 · 확정된 호텔로 0박')).toBeVisible()
+    await expect(page.getByRole('group', { name: '호텔 등급' }).getByRole('button', { name: /^5★.*필요/ })).toBeVisible()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await expect(page.getByText('이 호텔로 확정하면 조건을 채울 수 없음')).toBeVisible()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await expect(page.getByText('이 호텔로 조건 충족 가능')).toBeVisible()
+    // The 5★ hotel is asked at 5★, not at the trip's 4★.
+    await page.getByRole('button', { name: /메일 만들기/ }).click()
+    await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })).toHaveValue(/Madrid 5\*/i)
+    await page.keyboard.press('Escape')
+
+    // With a 4★ hotel on its only stay, the block cannot be secured.
+    await mock('/__edit', { id: 'E2E-2', patch: { stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me, hotelId: 'h-e2e' }] } })
+    await page.reload()
+    await page.getByRole('button', { name: 'Claim Group' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('alert').filter({ hasText: '이 그룹은 5성 호텔 1박이 필요합니다' })).toBeVisible()
+  })
+
   test('groups are listed by month and can be picked month by month', async ({ page, context }) => {
     const me = { id: USERS.admin.id, name: 'Ops Uno' }
     for (const [id, inDate, outDate] of [

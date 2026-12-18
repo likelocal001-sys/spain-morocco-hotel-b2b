@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, BellRing, Check, X } from 'lucide-react'
+import { AlertTriangle, BellRing, Check, Copy, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -82,13 +82,11 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
 
       {pending.map((rev) => (
         <ProposalCard key={rev.id} reservation={reservation} revision={rev}>
-          <RevisionDiff revision={rev} />
+          {revisionDiff(rev)}
         </ProposalCard>
       ))}
 
-      {unseen.map((rev) => (
-        <RevisionDiff key={rev.id} revision={rev} />
-      ))}
+      {unseen.map((rev) => revisionDiff(rev))}
 
       {seen.length > 0 && (
         <details className="group text-xs">
@@ -96,19 +94,23 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
             {t.pastRevisions} ({seen.length})
           </summary>
           <div className="mt-2 flex flex-col gap-2">
-            {[...seen].reverse().map((rev) => (
-              <RevisionDiff key={rev.id} revision={rev} muted />
-            ))}
+            {[...seen].reverse().map((rev) => revisionDiff(rev, true))}
           </div>
         </details>
       )}
     </section>
   )
 
-  function RevisionDiff({ revision, muted = false }: { revision: Revision; muted?: boolean }) {
+  // Called as a function, not rendered as <RevisionDiff />: a component declared in here would be a new type on
+  // every render, rebuilt each time (every 30 s refresh), and the text being selected would be lost.
+  function revisionDiff(revision: Revision, muted = false) {
     const changes = diffSnapshots(revision.before, revision.after)
+    const text = [
+      formatTimestamp(revision.at, lang),
+      ...changes.map((c) => `${c.label}\n${t.beforeLabel}: ${c.before.join(' / ')}\n${t.afterLabel}: ${c.after.join(' / ')}`),
+    ].join('\n')
     return (
-      <div className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3', muted && 'opacity-80')}>
+      <div key={revision.id} className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3 select-text', muted && 'opacity-80')}>
         <span className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
           {formatTimestamp(revision.at, lang)}
           {revision.status === 'approved' && <span className="font-sans font-medium text-success">✓ {t.proposalApprovedToast}</span>}
@@ -119,6 +121,19 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
             </span>
           )}
           {revision.decidedBy && <span>· {revision.decidedBy}</span>}
+          <button
+            type="button"
+            onClick={() =>
+              navigator.clipboard.writeText(text).then(
+                () => toast.success(t.copied),
+                () => toast.error(t.copyFailed),
+              )
+            }
+            className="ml-auto flex items-center gap-1 rounded-sm border px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground hover:text-foreground"
+          >
+            <Copy className="size-3" aria-hidden="true" />
+            {t.copy}
+          </button>
         </span>
         <dl className="flex flex-col gap-2">
           {changes.map((c) => (

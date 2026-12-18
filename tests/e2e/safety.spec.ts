@@ -1619,6 +1619,15 @@ test.describe('agency changes', () => {
     const dialog = page.getByRole('dialog')
     const row = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
 
+    // The change can be copied as text.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await dialog.locator('section[aria-labelledby="revision-title"]').getByRole('button', { name: '복사', exact: true }).click()
+    await expect(page.getByText('클립보드에 복사되었습니다')).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied).toContain('변경 전: Single')
+    expect(copied).toContain('Twin 15')
+    expect(copied).toContain('Twin 7')
+
     // Typing a memo: one save after the pause, not one per key.
     const before = (await row()).version
     await dialog.getByRole('button', { name: '모두 펼치기' }).click()

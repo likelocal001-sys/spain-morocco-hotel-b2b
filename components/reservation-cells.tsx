@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { HotelInfoDialog } from '@/components/hotel-info-dialog'
+import { HotelTalkButton } from '@/components/hotel-talk'
 import { HotelMapButton, RouteLink } from '@/components/hotel-map'
 import { RequestTagChips } from '@/components/stay-request-tags'
 import { FlightLine, LegIcon, TransportIcon, useModeLabel } from '@/components/transport'
@@ -214,6 +215,9 @@ export function HotelCell({
         </li>
       )}
       <ScheduleLine reservation={reservation} agency={agency} />
+      <li>
+        <HotelTalkButton reservation={reservation} />
+      </li>
       {toApprove.length > 1 && (
         <li>
           <button

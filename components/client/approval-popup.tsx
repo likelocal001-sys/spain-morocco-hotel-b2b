@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BellRing, CheckCheck, ChevronDown, Mail, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
+import { AgencyDecisionPopup } from '@/components/admin/agency-decision-popup'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -112,7 +113,6 @@ export function ApprovalPopup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys])
 
-  if (!items.length) return null
 
   async function approve(list: Item[]) {
     setBusy(true)
@@ -279,6 +279,8 @@ export function ApprovalPopup() {
       <div className="fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px]">
         {late.length > 0 && panel('late', late)}
         {upcoming.length > 0 && panel('new', upcoming)}
+        {/* Messages from operations and hotels they reopened (the hotel chat). */}
+        <AgencyDecisionPopup embedded />
       </div>
     </>
   )

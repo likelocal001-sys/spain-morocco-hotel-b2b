@@ -82,6 +82,10 @@ interface AppContextValue {
   /** Agency: approve booked hotels (name, category and rates) of a reservation. */
   approveHotels: (reservationId: string, stayIds: string[]) => Promise<boolean>
   rejectHotel: (reservationId: string, stayId: string, note: string) => Promise<boolean>
+  /** A message in the hotel chat (agency or operations); the other side is notified. */
+  postHotelTalk: (reservationId: string, stayId: string | undefined, text: string) => Promise<boolean>
+  /** Operations: release a rejected hotel's block so the agency sees "(negotiating)" while a new one is found. */
+  reopenRejectedHotel: (reservationId: string, stayId: string, text?: string) => Promise<boolean>
   answerRequest: (
     reservationId: string,
     stayId: string,
@@ -577,6 +581,43 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [mutateReservations, failed],
   )
 
+  const savedFromRpc = useCallback(
+    (reservationId: string, data: unknown) => {
+      const saved = data as Reservation
+      const updated = reservationsRef.current.map((r) => (r.id === reservationId ? { ...r, ...saved } : r))
+      reservationsRef.current = updated
+      mutateReservations(updated, { revalidate: false })
+      requestNotificationEmails()
+    },
+    [mutateReservations],
+  )
+
+  const postHotelTalk = useCallback(
+    async (reservationId: string, stayId: string | undefined, text: string) => {
+      const { data, error } = await supabase().rpc('post_hotel_talk', { p_reservation: reservationId, p_stay: stayId ?? null, p_text: text })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      savedFromRpc(reservationId, data)
+      return true
+    },
+    [savedFromRpc, failed],
+  )
+
+  const reopenRejectedHotel = useCallback(
+    async (reservationId: string, stayId: string, text?: string) => {
+      const { data, error } = await supabase().rpc('reopen_rejected_hotel', { p_reservation: reservationId, p_stay: stayId, p_text: text ?? null })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      savedFromRpc(reservationId, data)
+      return true
+    },
+    [savedFromRpc, failed],
+  )
+
   const answerRequest = useCallback(
     async (reservationId: string, stayId: string, key: string, forSig: string, status: 'ok' | 'retry', note?: string) => {
       const { data, error } = await supabase().rpc('answer_request', {
@@ -971,6 +1012,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       ackHotelProof,
       approveHotels,
       rejectHotel,
+      postHotelTalk,
+      reopenRejectedHotel,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1012,6 +1055,8 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       ackHotelProof,
       approveHotels,
       rejectHotel,
+      postHotelTalk,
+      reopenRejectedHotel,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1074,6 +1119,8 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       ackHotelProof: later(false),
       approveHotels: later(false),
       rejectHotel: later(false),
+      postHotelTalk: later(false),
+      reopenRejectedHotel: later(false),
       answerRequest: later(false),
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),

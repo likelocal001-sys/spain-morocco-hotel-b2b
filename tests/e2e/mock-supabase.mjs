@@ -122,11 +122,17 @@ function initialState() {
 
 let state = initialState()
 
-function notifyOps(row, kind, stayId, note) {
+function notifyOps(row, kind, stayId, note, to = USERS.admin.id) {
   const stay = (row.data.stays ?? []).find((s) => s.id === stayId)
   const id = Math.max(0, ...state.notifications.map((n) => n.id)) + 1
   const detail = { group: row.data.groupName, city: stay?.city, checkIn: stay?.checkIn, stay: stayId, ...(note ? { note } : {}) }
-  state.notifications.push({ id, user_id: USERS.admin.id, reservation_id: row.id, kind, detail, created_at: new Date().toISOString(), read_at: null })
+  state.notifications.push({ id, user_id: to, reservation_id: row.id, kind, detail, created_at: new Date().toISOString(), read_at: null })
+}
+
+// As public.guard_hotel_talk: the chat log only grows, written by the server.
+function talk(row, entry) {
+  const at = new Date().toISOString()
+  row.data = { ...row.data, hotelTalk: [...(row.data.hotelTalk ?? []), { id: `t${Math.random().toString(36).slice(2)}`, at, ...entry }] }
 }
 
 // 1x1 PNG
@@ -390,6 +396,7 @@ async function handle(req, res) {
       row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add }, hotelRejections: rejections }
       // As reservations_notify_hotel_confirm: operations are told.
       for (const id of Object.keys(add)) notifyOps(row, 'hotel_confirmed', id)
+      for (const [id, v] of Object.entries(add)) talk(row, { stay: id, hotelId: v.hotelId, kind: 'approve', side: 'agency', byId: user.id, byName: user.full_name })
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
@@ -406,6 +413,31 @@ async function handle(req, res) {
       const rejection = { hotelId: stay.hotelId, quotePath: quoteKey(neg.quote), note: String(args.p_note).trim(), at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       row.data = { ...row.data, hotelApprovals: approvals, hotelRejections: { ...(row.data.hotelRejections ?? {}), [args.p_stay]: rejection } }
       notifyOps(row, 'hotel_rejected', args.p_stay, rejection.note)
+      talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'reject', side: 'agency', text: rejection.note, byId: user.id, byName: user.full_name })
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    if (rpc[1] === 'post_hotel_talk') {
+      const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
+      const text = String(args.p_text ?? '').trim()
+      if (!row || !text) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const ops = user.role !== 'client'
+      const stay = (row.data.stays ?? []).find((s) => s.id === args.p_stay)
+      talk(row, { stay: args.p_stay ?? undefined, hotelId: stay?.hotelId, kind: 'message', side: ops ? 'ops' : 'agency', text, byId: user.id, byName: user.full_name })
+      notifyOps(row, 'hotel_talk', args.p_stay ?? undefined, text, ops ? USERS.agency.id : USERS.admin.id)
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
+    if (rpc[1] === 'reopen_rejected_hotel') {
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      const stay = (row?.data.stays ?? []).find((s) => s.id === args.p_stay)
+      const rej = row?.data.hotelRejections?.[args.p_stay]
+      if (user.role === 'client' || !stay || !rej || rej.hotelId !== stay.hotelId) return send(res, 400, { message: 'not rejected', code: 'P0001' })
+      const neg = row.data.negotiation?.[args.p_stay] ?? { steps: [] }
+      const { optionHeld: _held, ...checks } = neg.checks ?? {}
+      row.data = { ...row.data, negotiation: { ...row.data.negotiation, [args.p_stay]: { ...neg, steps: neg.steps.filter((x) => x !== 'optionHeld'), checks } } }
+      talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'reopen', side: 'ops', text: args.p_text ?? undefined, byId: user.id, byName: user.full_name })
+      notifyOps(row, 'hotel_reopened', args.p_stay, args.p_text ?? undefined, USERS.agency.id)
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }

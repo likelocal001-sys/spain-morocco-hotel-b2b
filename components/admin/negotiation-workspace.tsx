@@ -2,7 +2,8 @@
 
 import { LinkedText, ProductUrlText } from '@/components/product-url'
 import { useState } from 'react'
-import { BadgeCheck, Check, FileCheck2, Receipt, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, Mail, Phone } from 'lucide-react'
+import { BadgeCheck, Check, FileCheck2, Receipt, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, Mail, Phone } from 'lucide-react'
+import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { StatusBadge } from '@/components/reservation-cells'
 import { StayRequestsBox } from '@/components/stay-request-tags'
@@ -384,7 +385,10 @@ function StayCard({
   prevHotelId?: string
   nextHotelId?: string
 }) {
-  const { t, lang, hotels, hotelById } = useApp()
+  const { t, lang, hotels, hotelById, releaseBlock } = useApp()
+  const [releasing, setReleasing] = useState(false)
+  const [releaseReason, setReleaseReason] = useState('')
+  const [releaseBusy, setReleaseBusy] = useState(false)
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   const hotel = hotelById(stay.hotelId)
   const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
@@ -721,6 +725,8 @@ function StayCard({
                   record={negotiation.checks?.[step]}
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
                   multiple={step !== 'invoiceReceived'}
+                  // The agency was asked to confirm this hotel: releasing needs a reason it will read.
+                  onUncheck={step === 'optionHeld' && hotel && negotiation.quote ? () => setReleasing(true) : undefined}
                   disabled={
                     // Quote requests go out to many hotels before one is chosen; every later step is that hotel's.
                     (!hotel && step !== 'quoteRequested') ||
@@ -744,6 +750,55 @@ function StayCard({
               )
             })}
           </fieldset>
+
+          {releasing && hotel && (
+            <Dialog open onOpenChange={(o) => !o && setReleasing(false)}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-destructive">
+                    <LockOpen className="size-5" aria-hidden="true" />
+                    {t.releaseTitle}
+                  </DialogTitle>
+                  <DialogDescription>{t.releaseDesc(hotel.nameEs)}</DialogDescription>
+                </DialogHeader>
+                {negotiation.confirmBy && (
+                  <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-semibold text-destructive">
+                    {t.releaseWarnDue(formatDate(negotiation.confirmBy, lang))}
+                  </p>
+                )}
+                <Label htmlFor={`${fieldId}-release`} className="text-xs">
+                  {t.releaseReason}
+                </Label>
+                <Textarea
+                  id={`${fieldId}-release`}
+                  value={releaseReason}
+                  placeholder={t.releaseReasonPlaceholder}
+                  onChange={(e) => setReleaseReason(e.target.value)}
+                  className="min-h-20 text-sm"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" onClick={() => setReleasing(false)}>
+                    {t.cancel}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    disabled={releaseReason.trim().length < 3 || releaseBusy}
+                    onClick={async () => {
+                      setReleaseBusy(true)
+                      const ok = await releaseBlock(reservation.id, stay.id, releaseReason.trim())
+                      setReleaseBusy(false)
+                      if (!ok) return
+                      toast.success(t.releaseDone, { duration: 8000 })
+                      setReleasing(false)
+                      setReleaseReason('')
+                    }}
+                  >
+                    {t.releaseConfirm}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
 
           {hotel && (
             <ClientProofPanel reservation={reservation} stayId={stay.id} negotiation={negotiation} />

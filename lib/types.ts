@@ -646,7 +646,7 @@ export interface HotelTalkEntry {
   /** The stay it is about; none for the booking as a whole. */
   stay?: string
   hotelId?: string
-  kind: 'message' | 'approve' | 'reject' | 'reopen'
+  kind: 'message' | 'approve' | 'reject' | 'reopen' | 'unblock'
   side: 'agency' | 'ops'
   text?: string
   at: string

@@ -298,7 +298,7 @@ export interface Reservation {
   urlLegModes?: Record<string, TransportMode>
   /**
    * 출확: the agency's status sheet marks the departure as confirmed. The head count is final, so the
-   * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 30 days out.
+   * hotels can be paid a deposit and the twins follow the rule (guests / 2 + 2) even more than 32 days out.
    */
   departureConfirmed?: DepartureConfirmed
   /** Operations asked the agency whether the departure is confirmed (D-30 check). Written by operations only. */

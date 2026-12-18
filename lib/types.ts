@@ -236,6 +236,20 @@ export interface CancelRequest {
 }
 
 /** An operations team member, as stored on a booking (staff cannot look up each other's profiles). */
+export interface AgencyContact {
+  id: string
+  name: string
+  at?: string
+  byName?: string
+}
+
+export interface AgencyContactChange {
+  at: string
+  from?: string
+  to?: string
+  byName?: string
+}
+
 export interface StaffRef {
   id: string
   name: string
@@ -345,6 +359,9 @@ export interface Reservation {
   /** The agency and operations talking about the hotels: messages, confirmations, rejections with their reason
    * and reopened stays, oldest first (written by the server only, never edited). */
   hotelTalk?: HotelTalkEntry[]
+  /** The agency's own person in charge of this group (고객사 담당). Written only by set_agency_contact(). */
+  agencyContact?: AgencyContact
+  agencyContactHistory?: AgencyContactChange[]
   /** The D-32 confirmation request emailed to the agency (written by the server only). */
   confirmMail?: ConfirmMail
   /** Hotels the server confirmed at D-30 because the agency had not answered (written by the server only). */

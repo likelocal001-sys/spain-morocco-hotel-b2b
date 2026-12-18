@@ -19,6 +19,7 @@ import { getDeadline, stayPayments, unseenRevisions } from '@/lib/format'
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useOrderSheetViewer } from '@/components/order-sheet-viewer'
 import { useApp } from '@/lib/store'
+import { AgencyContactControl, useAgencyPeople } from '@/components/agency-contact'
 import { cn } from '@/lib/utils'
 import type { Reservation } from '@/lib/types'
 
@@ -39,7 +40,8 @@ export function ClientReservationsTable({
   onRooming: (reservation: Reservation) => void
   onOpenPayments: (reservation: Reservation) => void
 }) {
-  const { t } = useApp()
+  const { t, currentAgencyId } = useApp()
+  const people = useAgencyPeople(currentAgencyId || undefined)
   const download = useAttachmentDownload()
   const orderSheet = useOrderSheetViewer()
   const [proofId, setProofId] = useState<string | null>(null)
@@ -80,6 +82,7 @@ export function ClientReservationsTable({
               <TableCell className="pl-4 font-mono text-xs font-medium">{r.id}</TableCell>
               <TableCell className="min-w-[236px] max-w-[280px] text-sm font-medium whitespace-normal">
                 {r.groupName}
+                <AgencyContactControl reservation={r} people={people} />
                 <PaxBadge reservation={r} />
                 <DepartureBadge reservation={r} />
                 <DepartureCheckChip reservation={r} />

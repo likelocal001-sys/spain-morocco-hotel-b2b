@@ -90,6 +90,8 @@ interface AppContextValue {
   reopenRejectedHotel: (reservationId: string, stayId: string, text?: string) => Promise<boolean>
   /** Operations: release a block the agency was asked to confirm, with a reason (chat + agency notified). */
   releaseBlock: (reservationId: string, stayId: string, reason: string) => Promise<boolean>
+  /** The agency's person in charge of the group (a member of that agency), or null to clear it. */
+  setAgencyContact: (reservationId: string, memberId: string | null) => Promise<boolean>
   answerRequest: (
     reservationId: string,
     stayId: string,
@@ -438,6 +440,10 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
       return
     }
+    if (message.includes('agency_contact_not_member')) {
+      toast.error(t.agencyContactNotMember)
+      return
+    }
     if (message.includes('block_release_needs_reason')) {
       toast.error(t.blockReleaseNeedsReason, { duration: 12000 })
       return
@@ -641,6 +647,20 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       // After this screen's own saves of the booking, so none of them lands on top of the release.
       await saveReservationRow.enqueue(reservationId, undefined, async (base) => base).catch(() => null)
       const { data, error } = await supabase().rpc('release_block', { p_reservation: reservationId, p_stay: stayId, p_reason: reason })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      savedFromRpc(reservationId, data)
+      return true
+    },
+    [savedFromRpc, failed],
+  )
+
+  const setAgencyContact = useCallback(
+    async (reservationId: string, memberId: string | null) => {
+      await saveReservationRow.enqueue(reservationId, undefined, async (base) => base).catch(() => null)
+      const { data, error } = await supabase().rpc('set_agency_contact', { p_reservation: reservationId, p_member: memberId })
       if (error || !data) {
         failed(error)
         return false
@@ -1063,6 +1083,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       postHotelTalk,
       reopenRejectedHotel,
       releaseBlock,
+      setAgencyContact,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1108,6 +1129,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       postHotelTalk,
       reopenRejectedHotel,
       releaseBlock,
+      setAgencyContact,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1174,6 +1196,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       postHotelTalk: later(false),
       reopenRejectedHotel: later(false),
       releaseBlock: later(false),
+      setAgencyContact: later(false),
       answerRequest: later(false),
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),

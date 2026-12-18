@@ -55,6 +55,9 @@ import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
 import { DepartureCheckChip, DepartureCheckPanel } from '@/components/departure-check'
 import { PaymentStatusDialog } from './payment-status-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
+import { AgencyContactControl } from '@/components/agency-contact'
+
+const NO_PEOPLE: never[] = []
 
 export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: number } | null }) {
   const { t, lang, role, profile, reservations, agencies, agencyName, updateReservation, hotelById, deleteReservation } = useApp()
@@ -336,6 +339,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <DepartureCheckChip reservation={r} />
                   <SpecialRequestsSummary reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
+                  <AgencyContactControl reservation={r} people={NO_PEOPLE} />
                   <StayOwnersLine reservation={r} />
                   <UrgentChangeChip reservation={r} className="mt-1" />
                   <SpecialDateChip reservation={r} />

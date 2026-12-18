@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, FileSpreadsheet, FileText, Plus, Receipt, Users } from 'lucide-react'
 import { PaymentStatusDialog } from '@/components/admin/payment-status-dialog'
 import { DocumentDialog, type DocumentKind } from '@/components/document-dialog'
@@ -23,9 +23,12 @@ import { MonthFilter, departureMonth } from '@/components/month-filter'
 import { AgencyDepartureCheckBanner } from '@/components/departure-check'
 import { ApprovalPopup } from './approval-popup'
 import { FinancePanel } from '@/components/finance/finance-button'
+import { AgencyContactFilterButtons, type AgencyContactFilter } from '@/components/agency-contact'
+
+const CONTACT_FILTER_KEY = 'agency-contact-filter'
 
 export function ClientPortal() {
-  const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
+  const { t, reservations, currentAgencyId, agencyName, updateReservation, profile } = useApp()
   const [bookingOpen, setBookingOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [cancelling, setCancelling] = useState<Reservation | null>(null)
@@ -38,11 +41,32 @@ export function ClientPortal() {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<ReservationStatus | 'all'>('all')
   const [month, setMonth] = useState('all')
+  const [contactFilter, setContactFilterState] = useState<AgencyContactFilter>('all')
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CONTACT_FILTER_KEY)
+      if (saved === 'mine' || saved === 'none') setContactFilterState(saved)
+    } catch {}
+  }, [])
+  const setContactFilter = (v: AgencyContactFilter) => {
+    setContactFilterState(v)
+    try {
+      localStorage.setItem(CONTACT_FILTER_KEY, v)
+    } catch {}
+  }
 
   const mine = useMemo(() => reservations.filter((r) => r.agencyId === currentAgencyId), [reservations, currentAgencyId])
   const urgent = mine.filter((r) => ['warn', 'critical', 'expired'].includes(getDeadline(r).level))
 
+  const contactCounts = {
+    all: mine.length,
+    mine: mine.filter((r) => r.agencyContact?.id === profile.id).length,
+    none: mine.filter((r) => !r.agencyContact && r.status !== 'cancelled').length,
+  }
   const filtered = mine
+    .filter((r) =>
+      contactFilter === 'mine' ? r.agencyContact?.id === profile.id : contactFilter === 'none' ? !r.agencyContact && r.status !== 'cancelled' : true,
+    )
     .filter((r) => month === 'all' || departureMonth(r) === month)
     .filter((r) => status === 'all' || r.status === status)
     .filter((r) => {
@@ -78,6 +102,7 @@ export function ClientPortal() {
           setQuery(groupName)
           setStatus('all')
           setMonth('all')
+          setContactFilterState('all')
           requestAnimationFrame(() => document.getElementById('client-search')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
         }}
       />
@@ -168,6 +193,7 @@ export function ClientPortal() {
             onChange={(e) => setQuery(e.target.value)}
             className="sm:max-w-xs"
           />
+          <AgencyContactFilterButtons value={contactFilter} onChange={setContactFilter} counts={contactCounts} />
           <MonthFilter reservations={mine} value={month} onChange={setMonth} />
           <StatusFilter value={status} onChange={setStatus} />
         </div>

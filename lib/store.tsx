@@ -37,6 +37,8 @@ export interface Profile {
   company: string | null
   role: Role
   agencyId: string | null
+  /** An agency member chosen by an admin as finance (재경): hotel invoices, payments and credit. */
+  finance?: boolean
 }
 
 interface AppContextValue {
@@ -70,7 +72,7 @@ interface AppContextValue {
   reportCommissionPaid: (agencyId: string, month: string, reported: boolean) => void
   confirmCommissionReceived: (agencyId: string, month: string) => void
   members: Profile[]
-  updateMember: (id: string, patch: { agencyId?: string | null; role?: Role }) => Promise<boolean>
+  updateMember: (id: string, patch: { agencyId?: string | null; role?: Role; finance?: boolean }) => Promise<boolean>
   deleteMember: (id: string) => Promise<boolean>
   /** Admin only. Returns null on success or an error code ('notCancelled' | 'inUse:<ids>' | 'confirm' | 'failed'). */
   deleteReservation: (id: string, confirm: string) => Promise<string | null>
@@ -223,7 +225,7 @@ async function fetchSettlements(): Promise<Record<string, CommissionSettlement>>
 async function fetchMembers(): Promise<Profile[]> {
   const { data, error } = await supabase()
     .from('profiles')
-    .select('id, email, full_name, company, role, agency_id')
+    .select('id, email, full_name, company, role, agency_id, finance')
     .order('created_at', { ascending: false })
   if (error) throw error
   return data.map((p) => ({
@@ -233,6 +235,7 @@ async function fetchMembers(): Promise<Profile[]> {
     company: p.company,
     role: p.role,
     agencyId: p.agency_id,
+    finance: Boolean(p.finance),
   }))
 }
 
@@ -911,8 +914,9 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   )
 
   const updateMember = useCallback(
-    async (id: string, patch: { agencyId?: string | null; role?: Role }) => {
+    async (id: string, patch: { agencyId?: string | null; role?: Role; finance?: boolean }) => {
       const row: Record<string, unknown> = {}
+      if (patch.finance !== undefined) row.finance = patch.finance
       if (patch.agencyId !== undefined) row.agency_id = patch.agencyId
       if (patch.role !== undefined) row.role = patch.role
       const { error } = await supabase().from('profiles').update(row).eq('id', id)

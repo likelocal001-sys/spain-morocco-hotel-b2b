@@ -1,0 +1,106 @@
+'use client'
+
+import { useCallback, useMemo } from 'react'
+import useSWR from 'swr'
+import { toast } from 'sonner'
+import { hotelBalances, ledgerFromRow, type LedgerEntry } from '@/lib/ledger'
+import { guardedFetch } from '@/lib/preview-guard'
+import { useApp } from '@/lib/store'
+import { createClient } from '@/lib/supabase/client'
+import type { AttachedFile } from '@/lib/types'
+
+const supabase = () => createClient()
+
+async function fetchLedger(): Promise<LedgerEntry[]> {
+  const { data, error } = await supabase().from('hotel_ledger').select('*').order('id', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map(ledgerFromRow)
+}
+
+/** Asks the app server to email waiting bank receipts to their hotels (nothing happens when email is not set up). */
+export function requestLedgerEmails() {
+  if (typeof window === 'undefined') return
+  guardedFetch('/api/ledger/email', { method: 'POST' }).catch(() => {})
+}
+
+/** Who may see the hotel ledger: operations, and an agency's finance members. */
+export function useCanSeeLedger() {
+  const { role, profile } = useApp()
+  return role !== 'client' || Boolean(profile.finance)
+}
+
+/** The hotel ledger the user may see (operations: all; an agency's finance members: their agency) and its actions. */
+export function useLedger() {
+  const { t } = useApp()
+  const allowed = useCanSeeLedger()
+  const { data: entries = [], mutate, isLoading } = useSWR(allowed ? 'hotel-ledger' : null, fetchLedger, {
+    refreshInterval: 60_000,
+    refreshWhenHidden: true,
+  })
+  const balances = useMemo(() => hotelBalances(entries), [entries])
+
+  const call = useCallback(
+    async (fn: string, args: Record<string, unknown>, done?: string) => {
+      const { error } = await supabase().rpc(fn, args)
+      if (error) {
+        const m = error.message ?? ''
+        const known: [RegExp, string][] = [
+          [/not enough credit/, t.fin.errNoCredit],
+          [/more credit than this stay/, t.fin.errCreditOverDue],
+          [/agreement/, t.fin.errAgreement],
+          [/bank receipt|hotel invoice|evidence is required/, t.fin.errFiles],
+          [/credit already used/, t.fin.errVoidUsed],
+          [/already decided/, t.fin.errDecided],
+          [/hotel not booked yet/, t.fin.errNotBooked],
+        ]
+        toast.error(known.find(([re]) => re.test(m))?.[1] ?? t.saveFailed, { duration: 10_000 })
+        void mutate()
+        return false
+      }
+      if (done) toast.success(done)
+      await mutate()
+      return true
+    },
+    [mutate, t],
+  )
+
+  return {
+    entries,
+    balances,
+    isLoading,
+    refresh: mutate,
+    addCharge: (reservationId: string, stayId: string, amount: number, files: AttachedFile[], note?: string) =>
+      call('ledger_add_charge', { p_reservation: reservationId, p_stay: stayId, p_amount: amount, p_files: files, p_note: note ?? null }, t.fin.chargeSent),
+    decideCharge: (id: number, ok: boolean, note?: string) =>
+      call('ledger_decide_charge', { p_id: id, p_ok: ok, p_note: note ?? null }, ok ? t.fin.chargeConfirmed : t.fin.chargeDisputed),
+    addPayment: async (
+      reservationId: string,
+      stayId: string,
+      amount: number,
+      creditUsed: number,
+      files: AttachedFile[],
+      agreementFiles: AttachedFile[],
+      note?: string,
+    ) => {
+      const ok = await call(
+        'ledger_add_payment',
+        {
+          p_reservation: reservationId,
+          p_stay: stayId,
+          p_amount: amount,
+          p_credit_used: creditUsed,
+          p_files: files,
+          p_agreement_files: agreementFiles,
+          p_note: note ?? null,
+        },
+        t.fin.paymentSaved,
+      )
+      if (ok) requestLedgerEmails()
+      return ok
+    },
+    addAdjust: (agencyId: string, hotelId: string, amount: number, files: AttachedFile[], note: string) =>
+      call('ledger_add_adjust', { p_agency: agencyId, p_hotel: hotelId, p_amount: amount, p_files: files, p_note: note }, t.fin.adjustSaved),
+    voidEntry: (id: number, note: string) => call('ledger_void', { p_id: id, p_note: note }, t.fin.voided),
+    markEmailed: (id: number) => call('ledger_mark_emailed', { p_id: id }, t.fin.markedEmailed),
+  }
+}

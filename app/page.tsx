@@ -13,7 +13,7 @@ export default async function Page() {
 
   const { data } = await supabase
     .from('profiles')
-    .select('id, email, full_name, company, role, agency_id')
+    .select('id, email, full_name, company, role, agency_id, finance')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -24,6 +24,7 @@ export default async function Page() {
     company: data?.company ?? null,
     role: data?.role === 'admin' || data?.role === 'staff' ? data.role : 'client',
     agencyId: data?.agency_id ?? null,
+    finance: Boolean(data?.finance),
   }
 
   if (profile.role === 'client' && !profile.agencyId) return <PendingApproval email={profile.email} />

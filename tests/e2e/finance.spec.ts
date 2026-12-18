@@ -1,0 +1,123 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { ADMIN_ID, mock, resetMock, signIn } from './helpers'
+
+test.beforeEach(async () => {
+  await resetMock()
+})
+
+const pdf = (name: string) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+
+async function book(id: string, checkIn: string) {
+  const me = { id: ADMIN_ID, name: 'Ops Uno' }
+  const block = { at: '2026-12-02T10:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno', evidence: { name: 'b.png', size: 68, path: 'evidence/e2e-hotel.png' } }
+  await mock('/__edit', {
+    id,
+    patch: {
+      status: 'in_progress',
+      assignee: me,
+      stays: [{ id: `${id}-s1`, city: 'Madrid', checkIn, checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+      negotiation: { [`${id}-s1`]: { steps: ['quoteRequested', 'quoteReceived', 'optionHeld'], checks: { optionHeld: block } } },
+    },
+  })
+}
+
+async function sendCharge(ops: Page, group: string, amount: string) {
+  const card = ops.getByRole('region', { name: 'Hotel Prueba' })
+  await card.getByRole('listitem').filter({ hasText: group }).getByRole('button', { name: '호텔 최종 금액 전달' }).click()
+  const dialog = ops.getByRole('dialog')
+  await dialog.getByLabel('호텔 최종 금액 (€)').fill(amount)
+  await dialog.getByLabel('호텔 인보이스 (필수)', { exact: true }).setInputFiles(pdf('invoice.pdf'))
+  await expect(dialog.getByText('invoice.pdf')).toBeVisible()
+  await dialog.getByRole('button', { name: '고객사에 전달' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+async function openFinance(context: BrowserContext) {
+  const page = await context.newPage()
+  await page.goto('/')
+  await page.getByRole('button', { name: /^재경/ }).click()
+  return page
+}
+
+test.describe('finance members and hotel credit', () => {
+  test('ops pass on the hotel amount, finance confirms and pays; overpayment becomes credit used next time', async ({ page, context, browser }) => {
+    await book('E2E-2', '2027-03-10')
+    await book('E2E-3', '2027-04-10')
+    await signIn(context, 'admin')
+    await page.goto('/')
+
+    // A manager marks the agency member as finance.
+    await page.getByRole('tab', { name: /회원 관리/ }).click()
+    const member = page.getByRole('row').filter({ hasText: 'agency@test.local' })
+    await member.getByRole('button', { name: '재경 해제' }).or(member.getByRole('button', { name: '재경 지정' })).first().click()
+    await expect(member.getByRole('button', { name: '재경 해제' })).toBeVisible()
+    await expect.poll(async () => (await mock('/__state')).profiles.find((p: { email: string }) => p.email === 'agency@test.local').finance).toBe(true)
+
+    // Operations pass on the hotel's final amount with its invoice.
+    await page.getByRole('tab', { name: '정산·크레딧' }).click()
+    await sendCharge(page, 'Claim Group', '800')
+
+    // The agency's finance member confirms it and pays 1,000: 200 stays as credit with the hotel.
+    const agencyContext = await browser.newContext()
+    await signIn(agencyContext, 'agency')
+    const agency = await openFinance(agencyContext)
+    const fin = agency.getByRole('dialog')
+    await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeVisible()
+    await fin.getByRole('button', { name: '금액 확인' }).click()
+    await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeHidden()
+    const card = fin.getByRole('region', { name: 'Hotel Prueba' })
+    await card.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '송금 등록' }).click()
+    const pay = agency.getByRole('dialog').filter({ hasText: '송금 등록 · 호텔에 메일' })
+    await expect(pay.getByLabel('송금액 (€)')).toHaveValue('800')
+    await pay.getByLabel('송금액 (€)').fill('1000')
+    await pay.getByLabel('송금증 (필수)', { exact: true }).setInputFiles(pdf('receipt.pdf'))
+    await expect(pay.getByText('receipt.pdf')).toBeVisible()
+    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    await expect(pay).toBeHidden()
+    await expect(card.getByText(/이 호텔은 크레딧이 .*200.* 남았습니다\./)).toBeVisible()
+    await card.getByText(/^내역/).click()
+    await expect(card.getByText('호텔 메일 발송 대기')).toBeVisible()
+
+    // Next booking with the same hotel: the credit is shown and taken off; the hotel's agreement is required.
+    await sendCharge(page, 'Conflict Group', '500')
+    await agency.reload()
+    await agency.getByRole('button', { name: /^재경/ }).click()
+    await fin.getByRole('button', { name: '금액 확인' }).click()
+    await card.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 등록' }).click()
+    await expect(pay.getByRole('status')).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)
+    await expect(pay.getByRole('textbox', { name: /크레딧 사용/ })).toHaveValue('200')
+    await expect(pay.getByLabel('송금액 (€)')).toHaveValue('300')
+    await pay.getByLabel('송금증 (필수)', { exact: true }).setInputFiles(pdf('receipt2.pdf'))
+    await expect(pay.getByText('receipt2.pdf')).toBeVisible()
+    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    // Not without the hotel's agreement to the deduction.
+    await expect(pay).toBeVisible()
+    await pay.getByLabel(/크레딧 차감 동의 메일/).first().setInputFiles(pdf('agreement.pdf'))
+    await expect(pay.getByText('agreement.pdf')).toBeVisible()
+    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    await expect(pay).toBeHidden()
+    await expect(card.getByText('남은 크레딧 €0.00')).toBeVisible()
+    const ledger = (await mock('/__state')).hotel_ledger
+    expect(ledger.map((e: { kind: string; amount: number; credit_used: number }) => [e.kind, e.amount, e.credit_used])).toEqual([
+      ['charge', 800, 0],
+      ['payment', 1000, 0],
+      ['charge', 500, 0],
+      ['payment', 300, 200],
+    ])
+
+    // Operations see the receipt is waiting for the hotel's email and can mark it forwarded by hand.
+    await page.reload()
+    await page.getByRole('tab', { name: '정산·크레딧' }).click()
+    await page.getByRole('button', { name: '호텔에 직접 보냄' }).first().click()
+    await expect(page.getByText('운영팀이 호텔에 직접 전달함').first()).toBeVisible()
+    await agencyContext.close()
+  })
+
+  test('a member who is not finance sees no finance button', async ({ context }) => {
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    await expect(page.getByRole('button', { name: '서류함' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^재경/ })).toHaveCount(0)
+  })
+})

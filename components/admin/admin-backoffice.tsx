@@ -15,6 +15,7 @@ import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
 import { BillingTab } from './billing-tab'
 import { HotelsTab } from './hotels-tab'
 import { MembersTab } from './members-tab'
+import { LedgerTab } from '@/components/finance/ledger-tab'
 import { PipelineTab } from './pipeline-tab'
 import { SpecialDatesTab, useSpecialDatesAutoCollect } from './special-dates'
 import { InquiriesTab } from './inquiries-tab'
@@ -145,6 +146,9 @@ function Backoffice() {
               )}
             </TabsTrigger>
           )}
+          <TabsTrigger value="ledger" className="flex-none px-0.5">
+            {t.fin.tab}
+          </TabsTrigger>
           <TabsTrigger value="special" className="flex-none px-0.5">
             {t.tabSpecialDates}
           </TabsTrigger>
@@ -171,6 +175,9 @@ function Backoffice() {
             <MembersTab />
           </TabsContent>
         )}
+        <TabsContent value="ledger">
+          <LedgerTab />
+        </TabsContent>
         <TabsContent value="special">
           <SpecialDatesTab />
         </TabsContent>

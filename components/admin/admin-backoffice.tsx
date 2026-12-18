@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Eye, X } from 'lucide-react'
+import { Eye, Landmark, X } from 'lucide-react'
+import { useLedger } from '@/lib/use-ledger'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { setPreviewReadOnly } from '@/lib/preview-guard'
@@ -106,6 +108,15 @@ function Backoffice() {
     setFocus({ kind, nonce: Date.now() })
   }
   useUrgentWatcher(open)
+  // Ledger items waiting for operations: a problem raised by an agency, a receipt not yet sent to the hotel.
+  const { entries: ledger } = useLedger()
+  const ledgerTodo = ledger.filter(
+    (e) => (e.kind === 'charge' && e.status === 'disputed') || (e.kind === 'payment' && e.status === 'confirmed' && (e.emailStatus === 'pending' || e.emailStatus === 'failed')),
+  ).length
+  const openLedger = () => {
+    setTab('ledger')
+    requestAnimationFrame(() => document.getElementById('admin-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
   useEffect(() => {
     const show = () => setTab('ledger')
     window.addEventListener(OPEN_FINANCE_EVENT, show)
@@ -113,14 +124,34 @@ function Backoffice() {
   }, [])
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <p className="text-xs tracking-wide text-muted-foreground uppercase">Morocco–Spain DMC Operations</p>
-        <h1 className="mt-1 font-serif text-3xl font-bold text-balance">{t.adminTitle}</h1>
-        <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.adminSubtitle}</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs tracking-wide text-muted-foreground uppercase">Morocco–Spain DMC Operations</p>
+          <h1 className="mt-1 font-serif text-3xl font-bold text-balance">{t.adminTitle}</h1>
+          <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.adminSubtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={openLedger}
+          aria-pressed={tab === 'ledger'}
+          className={cn(
+            'flex items-center gap-3 rounded-lg border-2 px-5 py-3 text-left shadow-md transition-colors',
+            ledgerTodo ? 'border-destructive bg-destructive text-white hover:bg-destructive/90' : 'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
+          )}
+        >
+          <Landmark className={cn('size-7 shrink-0', ledgerTodo && 'animate-pulse motion-reduce:animate-none')} aria-hidden="true" />
+          <span className="flex flex-col leading-tight">
+            <span className="text-lg font-bold">
+              {t.fin.bigButton}
+              {ledgerTodo > 0 && <span className="ml-2 rounded-full bg-white px-2 text-sm font-bold text-destructive">{ledgerTodo}</span>}
+            </span>
+            <span className="text-xs opacity-90">{t.fin.bigButtonHint(ledgerTodo)}</span>
+          </span>
+        </button>
       </div>
       <UrgentBanner onOpen={open} />
       <AgencyDecisionPopup />
-      <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-6">
+      <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
           <TabsTrigger value="pipeline" className="flex-none px-0.5">
             {t.tabPipeline}
@@ -151,8 +182,12 @@ function Backoffice() {
               )}
             </TabsTrigger>
           )}
-          <TabsTrigger value="ledger" className="flex-none px-0.5">
+          <TabsTrigger value="ledger" className="flex-none px-0.5 font-bold">
+            <Landmark className="size-4" aria-hidden="true" />
             {t.fin.tab}
+            {ledgerTodo > 0 && (
+              <span className="animate-pulse rounded-sm bg-destructive px-1.5 font-mono text-[11px] font-bold text-white motion-reduce:animate-none">{ledgerTodo}</span>
+            )}
           </TabsTrigger>
           <TabsTrigger value="special" className="flex-none px-0.5">
             {t.tabSpecialDates}

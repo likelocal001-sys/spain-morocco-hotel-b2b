@@ -36,7 +36,7 @@ export function FinanceButton() {
         type="button"
         title={t.fin.buttonHint}
         onClick={() => setOpen(true)}
-        className="relative flex items-center gap-1 rounded-sm border border-border px-2 py-1 text-xs font-semibold text-foreground transition-colors hover:border-foreground/40"
+        className="relative flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
       >
         <Landmark className="size-4" aria-hidden="true" />
         {t.fin.button}

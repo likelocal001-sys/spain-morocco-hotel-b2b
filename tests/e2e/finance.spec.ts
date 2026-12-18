@@ -54,7 +54,10 @@ test.describe('finance members and hotel credit', () => {
     await expect.poll(async () => (await mock('/__state')).profiles.find((p: { email: string }) => p.email === 'agency@test.local').finance).toBe(true)
 
     // Operations pass on the hotel's final amount with its invoice.
-    await page.getByRole('tab', { name: '정산·크레딧' }).click()
+    // The big ledger button at the top opens the tab.
+    await page.getByRole('button', { name: /^정산·크레딧/ }).click()
+    await expect(page.getByRole('tab', { name: /정산·크레딧/ })).toHaveAttribute('aria-selected', 'true')
+    await page.screenshot({ path: 'test-results/ledger-ops.png' })
     await sendCharge(page, 'Claim Group', '800')
 
     // The agency's finance member confirms it and pays 1,000: 200 stays as credit with the hotel.
@@ -114,7 +117,7 @@ test.describe('finance members and hotel credit', () => {
 
     // Operations see the receipt is waiting for the hotel's email and can mark it forwarded by hand.
     await page.reload()
-    await page.getByRole('tab', { name: '정산·크레딧' }).click()
+    await page.getByRole('tab', { name: /정산·크레딧/ }).click()
     await page.getByRole('button', { name: '호텔에 직접 보냄' }).first().click()
     await expect(page.getByText('운영팀이 호텔에 직접 전달함').first()).toBeVisible()
     await agencyContext.close()

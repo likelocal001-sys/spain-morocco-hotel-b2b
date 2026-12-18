@@ -22,6 +22,7 @@ import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { MonthFilter, departureMonth } from '@/components/month-filter'
 import { AgencyDepartureCheckBanner } from '@/components/departure-check'
 import { ApprovalPopup } from './approval-popup'
+import { FinancePanel } from '@/components/finance/finance-button'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
@@ -66,6 +67,8 @@ export function ClientPortal() {
           </Button>
         </div>
       </div>
+
+      <FinancePanel />
 
       <AgencyBillingNotice />
 

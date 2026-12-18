@@ -87,6 +87,14 @@ test.describe('finance members and hotel credit', () => {
     await expect(card.getByText(/이 호텔은 크레딧이 .*200.* 남았습니다\./)).toBeVisible()
     await card.getByText(/^내역/).click()
     await expect(card.getByText('호텔 메일 발송 대기')).toBeVisible()
+    // The big finance card on the main screen shows the credit and opens the same window.
+    await agency.keyboard.press('Escape')
+    const panel = agency.getByRole('button', { name: /재경 · 호텔 정산 열기/ })
+    await expect(panel).toContainText('남은 크레딧 합계 €200.00')
+    await expect(panel).toContainText('Hotel Prueba €200.00')
+    await agency.screenshot({ path: 'test-results/finance-panel.png' })
+    await panel.click()
+    await expect(fin.getByRole('region', { name: 'Hotel Prueba' })).toBeVisible()
 
     // Next booking with the same hotel: the credit is shown and taken off; the hotel's agreement is required.
     await sendCharge(page, 'Conflict Group', '500')
@@ -129,5 +137,6 @@ test.describe('finance members and hotel credit', () => {
     await page.goto('/')
     await expect(page.getByRole('button', { name: '서류함' })).toBeVisible()
     await expect(page.getByRole('button', { name: /^재경/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /재경 · 호텔 정산 열기/ })).toHaveCount(0)
   })
 })

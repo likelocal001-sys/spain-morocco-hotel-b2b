@@ -122,6 +122,13 @@ function initialState() {
 
 let state = initialState()
 
+function notifyOps(row, kind, stayId, note) {
+  const stay = (row.data.stays ?? []).find((s) => s.id === stayId)
+  const id = Math.max(0, ...state.notifications.map((n) => n.id)) + 1
+  const detail = { group: row.data.groupName, city: stay?.city, checkIn: stay?.checkIn, stay: stayId, ...(note ? { note } : {}) }
+  state.notifications.push({ id, user_id: USERS.admin.id, reservation_id: row.id, kind, detail, created_at: new Date().toISOString(), read_at: null })
+}
+
 // 1x1 PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
 
@@ -381,6 +388,8 @@ async function handle(req, res) {
       const rejections = { ...(row.data.hotelRejections ?? {}) }
       for (const id of Object.keys(add)) delete rejections[id]
       row.data = { ...row.data, hotelApprovals: { ...(row.data.hotelApprovals ?? {}), ...add }, hotelRejections: rejections }
+      // As reservations_notify_hotel_confirm: operations are told.
+      for (const id of Object.keys(add)) notifyOps(row, 'hotel_confirmed', id)
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
@@ -396,6 +405,7 @@ async function handle(req, res) {
       delete approvals[args.p_stay]
       const rejection = { hotelId: stay.hotelId, quotePath: quoteKey(neg.quote), note: String(args.p_note).trim(), at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       row.data = { ...row.data, hotelApprovals: approvals, hotelRejections: { ...(row.data.hotelRejections ?? {}), [args.p_stay]: rejection } }
+      notifyOps(row, 'hotel_rejected', args.p_stay, rejection.note)
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }

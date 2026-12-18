@@ -8,6 +8,7 @@ import { setPreviewReadOnly } from '@/lib/preview-guard'
 import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
 import { AttendanceReminder } from './attendance-reminder'
+import { AgencyDecisionPopup } from './agency-decision-popup'
 import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
@@ -112,6 +113,7 @@ function Backoffice() {
         <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.adminSubtitle}</p>
       </div>
       <UrgentBanner onOpen={open} />
+      <AgencyDecisionPopup />
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
           <TabsTrigger value="pipeline" className="flex-none px-0.5">

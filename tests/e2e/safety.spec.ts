@@ -1206,6 +1206,12 @@ test.describe('agency approval of booked hotels', () => {
     const view = page.viewportSize()!
     expect(box!.x + box!.width).toBeGreaterThan(view.width - 40)
     expect(box!.y + box!.height).toBeGreaterThan(view.height - 40)
+    // The group name finds the booking in the list.
+    await page.locator('#client-search').fill('Proof')
+    await popup.getByRole('button', { name: 'Conflict Group' }).click()
+    await expect(page.locator('#client-search')).toHaveValue('Conflict Group')
+    await expect(rowOf(page, 'E2E-3')).toBeVisible()
+    await expect(rowOf(page, 'E2E-1')).toHaveCount(0)
     // Folded, it stays as a button; it opens again.
     await popup.getByRole('button', { name: '접기' }).click()
     await expect(popup).toHaveCount(0)
@@ -1523,28 +1529,24 @@ test.describe('securing the block', () => {
     const blockFile = { name: 'bloqueo.png', mimeType: 'image/png', buffer: Buffer.from('png') }
     const neg = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1']
 
-    // Closing the quote leaves the block unticked: the agency would be asked with nothing to decide on.
-    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles(blockFile)
+    // Closing the quote leaves step 4 unticked: the agency would be asked with nothing to decide on.
+    const step4 = dialog.getByLabel(/호텔 조건 메일 → 고객사 확정 요청 · /)
+    await step4.setInputFiles(blockFile)
     const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
-    await expect(q.getByRole('note')).toContainText('고객사에 확인 요청이 갑니다')
+    await expect(q.getByRole('note')).toContainText('고객사에 확정 요청이 바로 갑니다')
     await q.getByRole('button', { name: '취소' }).click()
     await expect(q).toBeHidden()
     expect((await neg()).steps).not.toContain('optionHeld')
 
-    // A long email takes several screenshots: both are kept, in order.
+    // A long email takes several screenshots: they become the conditions email the agency sees, in order.
     const shot = (name: string) => ({ name, mimeType: 'image/png', buffer: Buffer.from('png') })
-    await dialog.getByLabel(/객실 블록 확보 · /).setInputFiles([shot('bloqueo-1.png'), shot('bloqueo-2.png')])
-    // Two captures: the block confirmation (internal, just attached) and the conditions the agency sees.
-    await expect(q.getByText('① 블록 확정 메일 캡처')).toBeVisible()
+    await step4.setInputFiles([shot('bloqueo-1.png'), shot('bloqueo-2.png')])
     await expect(q.getByRole('button', { name: 'bloqueo-1.png' })).toHaveCount(1)
     await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(1)
-    // One email with both: it can be reused as the conditions capture, screenshots and all.
-    await q.getByRole('button', { name: '①과 같은 메일 사용' }).click()
-    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(2)
     // A screenshot that does not belong to the conditions is taken out; another one is added after the rest.
     await q.getByRole('button', { name: '캡처 빼기 2' }).click()
-    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(1)
-    await fillQuote(page, { single: '90', twin: '110', deposit: 30, save: '블록 확보 + 고객사 확인 요청' })
+    await expect(q.getByRole('button', { name: 'bloqueo-2.png' })).toHaveCount(0)
+    await fillQuote(page, { single: '90', twin: '110', deposit: 30, save: '고객사에 확정 요청' })
     await expect.poll(neg).toMatchObject({
       steps: expect.arrayContaining(['optionHeld']),
       checks: { optionHeld: { evidence: { name: 'bloqueo-1.png' }, extra: [{ name: 'bloqueo-2.png' }] } },
@@ -1554,6 +1556,47 @@ test.describe('securing the block', () => {
     })
     // In the stay card the conditions email opens screenshot by screenshot.
     await expect(dialog.getByRole('button', { name: '호텔 메일 보기 2/2' }).first()).toBeVisible()
+  })
+})
+
+test.describe('step 4 with a quote already saved', () => {
+  test('staff are warned the agency cannot decide yet; step 4 takes the new conditions email and asks the agency', async ({ page, context }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+        negotiation: {
+          'E2E-2-s1': {
+            steps: ['quoteRequested', 'quoteReceived'],
+            rates: { single: 80, twin: 100 },
+            deposit: 0,
+            confirmBy: '2027-01-15',
+            quote: { at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'respuesta.png', size: 3, path: 'evidence/old.png' } },
+          },
+        },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(dialog.getByRole('status').filter({ hasText: '고객사에는 아직 (협의중)으로 보이고' })).toBeVisible()
+    await dialog.getByLabel(/호텔 조건 메일 → 고객사 확정 요청 · /).setInputFiles({ name: 'condiciones.png', mimeType: 'image/png', buffer: Buffer.from('png') })
+    const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
+    await expect(q.locator('#sq-twin')).toHaveValue('100')
+    await expect(q.getByRole('button', { name: 'condiciones.png' })).toBeVisible()
+    await expect(q.getByRole('button', { name: 'respuesta.png' })).toHaveCount(0)
+    await q.getByRole('region', { name: /저장될 견적/ }).getByRole('checkbox').check()
+    await q.getByRole('button', { name: '고객사에 확정 요청', exact: true }).click()
+    await expect(q).toBeHidden()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'])
+      .toMatchObject({ steps: expect.arrayContaining(['optionHeld']), quote: { evidence: { name: 'condiciones.png' } } })
+    await expect(dialog.getByRole('status').filter({ hasText: '고객사에는 아직 (협의중)으로 보이고' })).toHaveCount(0)
   })
 })
 

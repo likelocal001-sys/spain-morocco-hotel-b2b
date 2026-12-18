@@ -48,7 +48,7 @@ const daysUntil = (iso: string, today = new Date().toISOString().slice(0, 10)) =
  * turn-down buttons. It can be folded to a small button but stays until every hotel is answered. A new hotel
  * also raises a Windows notification that stays on screen until clicked (when the agency allowed them).
  */
-export function ApprovalPopup() {
+export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void } = {}) {
   const { t, lang, reservations, currentAgencyId, hotelById, approveHotels, rejectHotel } = useApp()
   const items = useMemo<Item[]>(
     () =>
@@ -196,7 +196,14 @@ export function ApprovalPopup() {
             return (
               <li key={item.key} className={cn('flex flex-col gap-1 px-4 py-3 text-sm', warn && 'bg-destructive/5')}>
                 <span className="text-xs text-muted-foreground">
-                  <span className="font-semibold text-foreground">{r.groupName}</span> · {cityLabel(stay.city, lang)} ·{' '}
+                  <button
+                    type="button"
+                    onClick={() => onFind?.(r.groupName)}
+                    title={t.popupFind}
+                    className="font-semibold text-foreground underline decoration-dotted underline-offset-2 hover:text-primary"
+                  >
+                    {r.groupName}
+                  </button> · {cityLabel(stay.city, lang)} ·{' '}
                   {formatShortDate(stay.checkIn, lang)} {nightsBetween(stay.checkIn, stay.checkOut)}
                   {t.nightsUnit}
                 </span>

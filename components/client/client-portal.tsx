@@ -69,7 +69,15 @@ export function ClientPortal() {
 
       <AgencyBillingNotice />
 
-      <ApprovalPopup />
+      <ApprovalPopup
+        onFind={(groupName) => {
+          // The group from the popup: shown alone in the list below, whatever filters were on.
+          setQuery(groupName)
+          setStatus('all')
+          setMonth('all')
+          requestAnimationFrame(() => document.getElementById('client-search')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+        }}
+      />
 
       <AgencyDepartureCheckBanner reservations={mine} onCancel={setCancelling} />
 

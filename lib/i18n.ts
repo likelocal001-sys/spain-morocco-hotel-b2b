@@ -131,6 +131,7 @@ const ko = {
   popupTitle: (n: number) => `호텔 확정 요청 ${n}건`,
   popupDesc: '운영팀이 객실 블록을 확보했습니다. 호텔 메일 캡처와 요금을 보고 확정하거나 거부해 주세요.',
   popupFold: '접기',
+  popupFind: '예약 목록에서 이 단체 찾기',
   popupEnableNotify: '윈도우 알림 켜기',
   decisionPopupTitle: (ok: number, no: number, msg = 0) =>
     [ok && `고객사 확정 ${ok}건`, no && `거부 ${no}건`, msg && `새 메시지 ${msg}건`].filter(Boolean).join(' · '),
@@ -154,7 +155,7 @@ const ko = {
   talkAckReopen: '확인 · 다시 협의',
   talkReopenDone: (n: number) => `${n}곳의 블록을 풀었습니다. 고객사에는 (협의중)으로 보입니다. 새 호텔을 찾아 주세요.`,
   talkPopupAgencyDesc: '운영팀이 보낸 메시지입니다. 대화를 눌러 답할 수 있습니다.',
-  quoteNotBlocked: '견적은 저장됐지만 4번 "객실 블록 확보"가 체크되지 않아 고객사에는 아직 (협의중)으로 보이고 확정·거부를 할 수 없습니다. 호텔 블록 확정 메일 캡처와 함께 4번을 체크하세요.',
+  quoteNotBlocked: '견적은 저장됐지만 4번 "호텔 조건 메일 → 고객사 확정 요청"이 체크되지 않아 고객사에는 아직 (협의중)으로 보이고 확정·거부를 할 수 없습니다. 호텔 조건 메일 캡처를 올리고 4번을 체크하세요.',
   popupLateTitle: (groups: number, hotels: number) => `출발 32일 이내 · 미확정 ${groups}개 단체 (호텔 ${hotels}곳)`,
   popupLateShort: '출발 32일 이내 미확정 단체',
   popupLateDesc: '출발이 32일도 남지 않았는데 아직 확정하지 않은 호텔입니다. 지금 확정하거나 거부해 주세요.',
@@ -738,12 +739,12 @@ const ko = {
     confirm: '호텔 메일의 요금·디파짓과 위 요약이 같고, 캡쳐에 커미션·넷가가 보이지 않는 것을 확인했습니다.',
     save: '저장',
     saveAccept: '가능으로 기록 + 저장',
-    saveBlock: '블록 확보 + 고객사 확인 요청',
+    saveBlock: '고객사에 확정 요청',
     blockEvidence: '① 블록 확정 메일 캡처 (내부용 · 첨부됨)',
     sameMail: '①과 같은 메일 사용',
     sameMailHint: '호텔이 조건과 블록 확정을 한 메일로 보냈을 때만. 커미션·넷가·직원 서명이 보이면 가린 캡처를 따로 올리세요.',
     blockNotice:
-      '객실 블록을 확보하면 고객사에 확인 요청이 갑니다. 고객사가 판단할 수 있게 이번 예약의 요금, 디파짓 %, 호텔 메일 캡쳐를 함께 넣어 주세요. 블록 증빙은 이미 첨부되었습니다.',
+      '체크하면 고객사에 확정 요청이 바로 갑니다 (고객사 화면에 팝업). 방금 올린 호텔 메일 캡처가 고객사에 보이는 조건 메일로 들어가 있습니다. 이 날짜 요금·디파짓·확정 기한을 메일과 같게 넣어 주세요. 고객사가 확정하면 최종 확정입니다.',
     saved: '견적을 저장했습니다.',
     missing: '저장하려면 확인이 필요합니다',
     by: (when: string, who: string) => `견적 입력: ${when} · ${who}`,
@@ -1630,6 +1631,7 @@ const es: Dict = {
   popupTitle: (n: number) => `${n} hotel(es) por confirmar`,
   popupDesc: 'Hemos asegurado el bloqueo. Revise la captura del email del hotel y las tarifas, y confirme o rechace.',
   popupFold: 'Minimizar',
+  popupFind: 'Buscar este grupo en la lista',
   popupEnableNotify: 'Activar avisos de Windows',
   decisionPopupTitle: (ok: number, no: number, msg = 0) =>
     [ok && `${ok} confirmado(s) por la agencia`, no && `${no} rechazado(s)`, msg && `${msg} mensaje(s) nuevo(s)`].filter(Boolean).join(' · '),
@@ -1653,7 +1655,7 @@ const es: Dict = {
   talkAckReopen: 'Visto · volver a negociar',
   talkReopenDone: (n: number) => `Bloqueo liberado en ${n} estancia(s). La agencia la ve (en negociación). Busque otro hotel.`,
   talkPopupAgencyDesc: 'Mensajes de operaciones. Pulse Chat para responder.',
-  quoteNotBlocked: 'La cotización está guardada, pero el paso 4 «Bloqueo de habitaciones» no está marcado: la agencia aún lo ve (en negociación) y no puede confirmar ni rechazar. Marque el paso 4 con la captura del correo de bloqueo.',
+  quoteNotBlocked: 'La cotización está guardada, pero el paso 4 «Condiciones del hotel → pedir confirmación» no está marcado: la agencia aún lo ve (en negociación) y no puede confirmar ni rechazar. Adjunte el correo de condiciones y marque el paso 4.',
   popupLateTitle: (groups: number, hotels: number) => `Salida en menos de 32 días · ${groups} grupo(s) sin confirmar (${hotels} hotel(es))`,
   popupLateShort: 'Grupos sin confirmar a menos de 32 días',
   popupLateDesc: 'Faltan menos de 32 días para la salida y estos hoteles siguen sin confirmar. Confirme o rechace ahora.',
@@ -2239,12 +2241,12 @@ const es: Dict = {
     confirm: 'He comprobado que tarifa y depósito coinciden con el correo y que la captura no muestra comisión ni precio neto.',
     save: 'Guardar',
     saveAccept: 'Marcar «Sí» y guardar',
-    saveBlock: 'Bloqueo asegurado + pedir confirmación',
+    saveBlock: 'Pedir confirmación a la agencia',
     blockEvidence: '① Captura de la confirmación del bloqueo (interna · adjunta)',
     sameMail: 'Usar el mismo correo que ①',
     sameMailHint: 'Solo si el hotel envió condiciones y bloqueo en un mismo correo. Si se ven comisión, neto o firmas, suba una captura tapada.',
     blockNotice:
-      'Al asegurar el bloqueo se pide a la agencia que confirme el hotel. Para que pueda decidir, introduzca las tarifas de esta reserva, el % de depósito y la captura del email del hotel. La prueba del bloqueo ya está adjunta.',
+      'Al marcarlo se pide a la agencia que confirme (le aparece un aviso). La captura que acaba de adjuntar es el correo de condiciones que verá la agencia. Introduzca las tarifas de estas fechas, el % de depósito y la fecha límite tal como en el correo. Cuando la agencia confirma, queda confirmado.',
     saved: 'Cotización guardada.',
     missing: 'Para guardar falta',
     by: (when: string, who: string) => `Cotización: ${when} · ${who}`,
@@ -3075,13 +3077,16 @@ export const NEGOTIATION_STEP_LABELS: Record<NegotiationStep, Record<Lang, strin
   quoteReceived: { ko: '호텔 견적 수신', es: 'Cotización recibida' },
   counterOffer: { ko: '단가 재협상', es: 'Contraoferta enviada' },
   termsAgreed: { ko: '조건 합의', es: 'Condiciones acordadas' },
-  optionHeld: { ko: '객실 블록 확보', es: 'Bloqueo de habitaciones' },
+  optionHeld: { ko: '호텔 조건 메일 → 고객사 확정 요청', es: 'Condiciones del hotel → pedir confirmación' },
   invoiceReceived: { ko: '호텔 인보이스 수령', es: 'Factura del hotel recibida' },
 }
 
 /** Steps that can only be ticked by attaching a screenshot of the email that proves them. */
 export const EVIDENCE_STEP_HINTS: Partial<Record<NegotiationStep, Record<Lang, string>>> = {
-  optionHeld: { ko: '호텔 블럭 확정 메일 캡처', es: 'Captura del correo de bloqueo del hotel' },
+  optionHeld: {
+    ko: '호텔이 보낸 견적·조건(블록) 메일 캡처 · 고객사에 그대로 보입니다 (커미션·넷가·직원 서명은 가리세요)',
+    es: 'Captura del correo de cotización y condiciones (bloqueo) del hotel · la agencia la verá (oculte comisión, neto y firmas)',
+  },
   invoiceReceived: { ko: '호텔이 보낸 인보이스 (고객사도 볼 수 있습니다)', es: 'Factura enviada por el hotel (la agencia también la verá)' },
 }
 

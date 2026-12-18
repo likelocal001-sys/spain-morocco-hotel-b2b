@@ -735,7 +735,8 @@ function StayCard({
                     // Securing the block asks the agency to confirm: without this booking's quote (rates, deposit,
                     // the hotel's email) it has nothing to decide on, so both are saved together.
                     if (step === 'optionHeld' && on && breaksText) return void toast.error(breaksText, { duration: 12000 })
-                    if (step === 'optionHeld' && on && !negotiation.quote) setBlocking(patch)
+                    // Step 4 always goes through the quote: the email just attached is what the agency sees.
+                    if (step === 'optionHeld' && on) setBlocking(patch)
                     else onPatch(patch, true)
                   }}
                 />

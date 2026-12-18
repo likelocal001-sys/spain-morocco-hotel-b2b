@@ -3,7 +3,7 @@
 // The hotel's quote for one booking: the rates for these dates, the deposit it asks for and its email (as the
 // agency will see it), checked like the hotel rates before anything is saved.
 import { useRef, useState } from 'react'
-import { ClipboardPaste, FileCheck2, Paperclip } from 'lucide-react'
+import { ClipboardPaste, Paperclip } from 'lucide-react'
 import { EvidenceFileList, MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { toast } from 'sonner'
 import { ChoiceButtons } from '@/components/choice-buttons'
@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { staffRef } from '@/lib/assignee'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { confirmSchedule } from '@/lib/confirm-mail'
-import { quoteKey, recordFiles } from '@/lib/hotel-approval'
+import { recordFiles } from '@/lib/hotel-approval'
 import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
@@ -63,6 +63,8 @@ export function StayQuoteDialog({
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   // A quote already given for this booking is shown again; otherwise the rates start empty, so the rates of
   // these dates are always typed from the hotel's email (the usual rate is shown next to each box).
+  // Step 4: the hotel's conditions email just attached is the one the agency decides on.
+  const fromBlock = blockFiles?.length ? splitFiles(blockFiles) : {}
   const [draft, setDraft] = useState<QuoteDraft>(() =>
     current?.quote
       ? {
@@ -73,8 +75,9 @@ export function StayQuoteDialog({
           extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
           confirmBy: current.confirmBy,
+          ...fromBlock,
         }
-      : { rates: {}, confirmBy: defaultConfirmBy(reservation) },
+      : { rates: {}, confirmBy: defaultConfirmBy(reservation), ...fromBlock },
   )
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
@@ -255,18 +258,9 @@ export function StayQuoteDialog({
             <p className="text-[11px] text-muted-foreground">{t.sq.confirmByHint}</p>
           </div>
 
-          {blockFiles && blockFiles.length > 0 && (
-            <div className="flex flex-col gap-1 border-t pt-3">
-              <span className="flex items-center gap-1 text-xs font-semibold">
-                <FileCheck2 className="size-3.5 text-success" aria-hidden="true" />
-                {t.sq.blockEvidence}
-              </span>
-              <EvidenceFileList files={blockFiles} />
-            </div>
-          )}
           <div className="flex flex-col gap-1.5 border-t pt-3">
             <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>
-              {blockFiles?.length ? `② ${t.sq.evidence}` : t.sq.evidence}
+              {t.sq.evidence}
             </span>
             <p className="text-[11px] text-muted-foreground">{t.sq.evidenceHint}</p>
             <p className="text-[11px] text-muted-foreground">{t.evidenceMultiHint}</p>
@@ -294,18 +288,6 @@ export function StayQuoteDialog({
                 <Paperclip aria-hidden="true" />
                 {uploading ? t.uploading : files.length ? t.evidenceAddMore : t.rtEvidencePick}
               </Button>
-              {blockFiles && blockFiles.length > 0 && quoteKey(draft) !== quoteKey(splitFiles(blockFiles)) && (
-                // The hotel often answers the conditions and the block in one email.
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  title={t.sq.sameMailHint}
-                  onClick={() => setFiles(blockFiles)}
-                >
-                  {t.sq.sameMail}
-                </Button>
-              )}
               <div
                 role="button"
                 tabIndex={0}

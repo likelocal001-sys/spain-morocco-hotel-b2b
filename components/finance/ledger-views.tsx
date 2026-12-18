@@ -1,0 +1,621 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { Ban, CheckCheck, FileText, Mail, MailCheck, Receipt, Scale, Send, TriangleAlert, Wallet } from 'lucide-react'
+import { EvidenceLinks } from '@/components/evidence-links'
+import { FileField } from '@/components/finance/file-field'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { formatEUR, formatShortDate } from '@/lib/format'
+import { recordFiles } from '@/lib/hotel-approval'
+import { cityLabel } from '@/lib/i18n'
+import { paymentPlan, type HotelBalance, type LedgerEntry } from '@/lib/ledger'
+import { useApp } from '@/lib/store'
+import type { useLedger } from '@/lib/use-ledger'
+import { cn } from '@/lib/utils'
+import type { AttachedFile, City, Reservation, Stay } from '@/lib/types'
+
+type Ledger = ReturnType<typeof useLedger>
+
+/** A hotel stay that is booked (blocked, or the booking confirmed): money can move for it. */
+export interface BookedStay {
+  reservation: Reservation
+  stay: Stay
+  hotelId: string
+  hotelName: string
+}
+
+export function bookedStays(reservations: Reservation[], hotelName: (id: string) => string | undefined): BookedStay[] {
+  return reservations
+    .filter((r) => r.status !== 'cancelled')
+    .flatMap((r) =>
+      (r.stays ?? [])
+        .filter((s) => s.hotelId && (r.status === 'confirmed' || r.negotiation?.[s.id]?.steps.includes('optionHeld')))
+        .map((stay) => ({ reservation: r, stay, hotelId: stay.hotelId!, hotelName: hotelName(stay.hotelId!) ?? '' })),
+    )
+    .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
+}
+
+/** The hotel's invoice already uploaded on the booking (step "invoice received"). */
+export function stayInvoice(b: BookedStay): AttachedFile[] {
+  const neg = b.reservation.negotiation?.[b.stay.id]
+  return neg?.steps.includes('invoiceReceived') ? recordFiles(neg.checks?.invoiceReceived) : []
+}
+
+const parseAmount = (v: string) => {
+  const n = Number(v.replace(/\s/g, '').replace(',', '.'))
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN
+}
+
+function stayLabel(group: string | null, city: string | null, checkIn: string | null, lang: 'ko' | 'es') {
+  return [group, city ? cityLabel(city as City, lang) : null, checkIn ? formatShortDate(checkIn, lang) : null].filter(Boolean).join(' · ')
+}
+
+/** One movement of the ledger, with what can be done to it. */
+function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger; mode: 'agency' | 'ops'; onVoid: (e: LedgerEntry) => void }) {
+  const { t, lang, profile, role } = useApp()
+  const void_ = e.status === 'void'
+  const sign = e.kind === 'charge' ? '−' : e.amount > 0 ? '+' : '−'
+  const kind = e.kind === 'charge' ? t.fin.kindCharge : e.kind === 'payment' ? t.fin.kindPayment : t.fin.kindAdjust
+  const statusLabel = { pending: t.fin.sPending, confirmed: t.fin.sConfirmed, disputed: t.fin.sDisputed, void: t.fin.sVoid }[e.status]
+  const mail =
+    e.kind === 'payment' && e.status === 'confirmed'
+      ? e.emailStatus === 'sent'
+        ? t.fin.mailSent(e.emailTo ?? '')
+        : e.emailStatus === 'manual'
+          ? t.fin.mailManual
+          : e.emailStatus === 'failed'
+            ? t.fin.mailFailed
+            : e.emailStatus === 'sending'
+              ? t.fin.mailSending
+              : t.fin.mailPending
+      : null
+  const canVoid = mode === 'ops' && !void_ && (role === 'admin' || (e.kind === 'charge' && (e.status === 'pending' || e.status === 'disputed')))
+  return (
+    <li className={cn('flex flex-col gap-1 py-2 text-xs', void_ && 'opacity-60')}>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={cn('font-semibold', void_ && 'line-through')}>{kind}</span>
+        <span className={cn('font-mono font-bold tabular-nums', void_ && 'line-through', e.kind === 'charge' ? 'text-destructive' : 'text-success')}>
+          {sign}
+          {formatEUR(Math.abs(e.amount), lang)}
+        </span>
+        {e.creditUsed > 0 && <span className="text-muted-foreground">+ {t.fin.creditUsedShort(formatEUR(e.creditUsed, lang))}</span>}
+        <Badge variant={e.status === 'disputed' ? 'destructive' : 'secondary'} className="text-[10px]">
+          {statusLabel}
+        </Badge>
+        <span className="text-muted-foreground">
+          {e.reservationId ? stayLabel(e.groupName, e.city, e.checkIn, lang) : ''} · {formatShortDate(e.createdAt.slice(0, 10), lang)}{' '}
+          {e.createdByName && t.fin.by(e.createdByName)}
+        </span>
+      </span>
+      {e.note && <span className="whitespace-pre-wrap text-muted-foreground">“{e.note}”</span>}
+      {e.decideNote && (
+        <span className={cn('whitespace-pre-wrap', e.status === 'disputed' ? 'text-destructive' : 'text-muted-foreground')}>
+          {e.decidedByName}: “{e.decideNote}”
+        </span>
+      )}
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <EvidenceLinks
+          files={e.files}
+          label={e.kind === 'charge' ? t.fin.viewInvoice : e.kind === 'payment' ? t.fin.viewReceipt : t.fin.viewEvidence}
+          icon={FileText}
+        />
+        <EvidenceLinks files={e.agreementFiles} label={t.fin.viewAgreement} icon={Mail} />
+        {mail && (
+          <span className={cn('inline-flex items-center gap-1', e.emailStatus === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
+            <MailCheck className="size-3" aria-hidden="true" />
+            {mail}
+          </span>
+        )}
+        {mode === 'ops' && e.kind === 'payment' && (e.emailStatus === 'pending' || e.emailStatus === 'failed') && (
+          <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={() => void ledger.markEmailed(e.id)}>
+            {t.fin.markEmailed}
+          </Button>
+        )}
+        {canVoid && (
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-destructive" onClick={() => onVoid(e)}>
+            <Ban aria-hidden="true" />
+            {t.fin.voidBtn}
+          </Button>
+        )}
+      </span>
+    </li>
+  )
+}
+
+/** The hotel's balance: credit, what is owed, each stay and every movement. */
+export function HotelLedgerCard({
+  hotelId,
+  hotelName,
+  agencyLabel,
+  balance,
+  stays,
+  ledger,
+  mode,
+  onPay,
+  onCharge,
+  onAdjust,
+  onVoid,
+}: {
+  hotelId: string
+  hotelName: string
+  agencyLabel?: string
+  balance?: HotelBalance
+  stays: BookedStay[]
+  ledger: Ledger
+  mode: 'agency' | 'ops'
+  onPay?: (b: BookedStay) => void
+  onCharge?: (b: BookedStay) => void
+  onAdjust?: () => void
+  onVoid: (e: LedgerEntry) => void
+}) {
+  const { t, lang, role } = useApp()
+  const credit = balance?.credit ?? 0
+  return (
+    <section aria-label={hotelName} data-hotel={hotelId} className="flex flex-col gap-2 rounded-md border bg-card p-3">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-bold">{hotelName}</h3>
+          {agencyLabel && <p className="text-xs text-muted-foreground">{agencyLabel}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className={cn('rounded-sm px-2 py-1 font-bold', credit > 0 ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground')}>
+            {t.fin.credit} {formatEUR(credit, lang)}
+          </span>
+          {(balance?.due ?? 0) > 0 && (
+            <span className="rounded-sm bg-destructive/10 px-2 py-1 font-bold text-destructive">
+              {t.fin.due} {formatEUR(balance!.due, lang)}
+            </span>
+          )}
+          {(balance?.prepaid ?? 0) > 0 && (
+            <span className="rounded-sm bg-muted px-2 py-1 text-muted-foreground">
+              {t.fin.prepaid} {formatEUR(balance!.prepaid, lang)}
+            </span>
+          )}
+          {mode === 'ops' && role === 'admin' && onAdjust && (
+            <Button size="sm" variant="outline" className="h-7" onClick={onAdjust}>
+              <Scale aria-hidden="true" />
+              {t.fin.adjust}
+            </Button>
+          )}
+        </div>
+      </header>
+      {credit > 0 && mode === 'agency' && <p className="text-sm font-semibold text-success">{t.fin.creditLine(formatEUR(credit, lang))}</p>}
+
+      {stays.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-sm border">
+          {stays.map((b) => {
+            const s = balance?.stays.find((x) => x.reservationId === b.reservation.id && x.stayId === b.stay.id)
+            const status = !s?.settled
+              ? s?.pendingCharges
+                ? t.fin.stPendingCharge
+                : t.fin.stWaiting
+              : s.due > 0
+                ? t.fin.stDue(formatEUR(s.due, lang))
+                : t.fin.stSettled
+            return (
+              <li key={`${b.reservation.id}-${b.stay.id}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 text-xs">
+                <span className="min-w-0">
+                  <span className="font-semibold">{b.reservation.groupName}</span>{' '}
+                  <span className="text-muted-foreground">
+                    · {cityLabel(b.stay.city, lang)} · {formatShortDate(b.stay.checkIn, lang)}
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono tabular-nums">
+                    {t.fin.charged} {s?.settled ? formatEUR(s.charged, lang) : '—'} · {t.fin.paid} {formatEUR((s?.paid ?? 0) + (s?.applied ?? 0), lang)}
+                  </span>
+                  <Badge variant={s?.settled && s.due > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
+                    {status}
+                  </Badge>
+                  {onPay && (
+                    <Button size="sm" className="h-7" onClick={() => onPay(b)}>
+                      <Wallet aria-hidden="true" />
+                      {t.fin.pay}
+                    </Button>
+                  )}
+                  {onCharge && (
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => onCharge(b)}>
+                      <Receipt aria-hidden="true" />
+                      {t.fin.sendCharge}
+                    </Button>
+                  )}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {(balance?.entries.length ?? 0) > 0 && (
+        <details open={mode === 'ops'}>
+          <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">
+            {t.fin.history} ({balance!.entries.length})
+          </summary>
+          <ul className="flex flex-col divide-y">
+            {balance!.entries.map((e) => (
+              <EntryItem key={e.id} e={e} ledger={ledger} mode={mode} onVoid={onVoid} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
+/** Hotel amounts operations passed on, waiting for the agency's finance member. */
+export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; ledger: Ledger }) {
+  const { t, lang } = useApp()
+  const [disputing, setDisputing] = useState<LedgerEntry | null>(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = entries.filter((e) => e.kind === 'charge' && e.status === 'pending')
+  if (!pending.length) return null
+  return (
+    <section aria-label={t.fin.pendingTitle(pending.length)} className="flex flex-col gap-2 rounded-md border-2 border-primary bg-primary/5 p-3">
+      <h3 className="flex items-center gap-2 text-sm font-bold">
+        <TriangleAlert className="size-4 text-primary" aria-hidden="true" />
+        {t.fin.pendingTitle(pending.length)}
+      </h3>
+      <p className="text-xs text-muted-foreground">{t.fin.pendingHint}</p>
+      <ul className="flex flex-col divide-y">
+        {pending.map((e) => (
+          <li key={e.id} className="flex flex-col gap-1 py-2 text-sm">
+            <span className="text-xs text-muted-foreground">{stayLabel(e.groupName, e.city, e.checkIn, lang)}</span>
+            <span className="font-semibold">
+              {e.hotelName} · <span className="font-mono tabular-nums">{formatEUR(e.amount, lang)}</span>
+            </span>
+            {e.note && <span className="text-xs whitespace-pre-wrap text-muted-foreground">“{e.note}”</span>}
+            <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+            <span className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  await ledger.decideCharge(e.id, true)
+                  setBusy(false)
+                }}
+              >
+                <CheckCheck aria-hidden="true" />
+                {t.fin.confirm}
+              </Button>
+              <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setDisputing(e)}>
+                {t.fin.dispute}
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {disputing && (
+        <Dialog open onOpenChange={(o) => !o && setDisputing(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t.fin.dispute}</DialogTitle>
+              <DialogDescription>
+                {disputing.hotelName} · {formatEUR(disputing.amount, lang)}
+              </DialogDescription>
+            </DialogHeader>
+            <Label htmlFor="fin-dispute" className="text-xs">
+              {t.fin.disputeNote}
+            </Label>
+            <Textarea id="fin-dispute" value={note} onChange={(ev) => setNote(ev.target.value)} className="min-h-20 text-sm" />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDisputing(null)}>
+                {t.cancel}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={!note.trim() || busy}
+                onClick={async () => {
+                  setBusy(true)
+                  const ok = await ledger.decideCharge(disputing.id, false, note.trim())
+                  setBusy(false)
+                  if (ok) {
+                    setDisputing(null)
+                    setNote('')
+                  }
+                }}
+              >
+                {t.fin.disputeSend}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </section>
+  )
+}
+
+/** The agency's finance member records a transfer: the credit with the hotel is shown and can be taken off. */
+export function PaymentDialog({ target, balance, ledger, onClose }: { target: BookedStay; balance?: HotelBalance; ledger: Ledger; onClose: () => void }) {
+  const { t, lang } = useApp()
+  const plan = paymentPlan(balance, target.reservation.id, target.stay.id)
+  const stay = balance?.stays.find((s) => s.reservationId === target.reservation.id && s.stayId === target.stay.id)
+  const [amount, setAmount] = useState(plan.toPay !== undefined && plan.toPay > 0 ? String(plan.toPay) : '')
+  const [creditUsed, setCreditUsed] = useState(plan.toPay !== undefined && plan.maxCredit > 0 ? String(plan.maxCredit) : '')
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  const [agreement, setAgreement] = useState<AttachedFile[]>([])
+  const [note, setNote] = useState('')
+  const [tried, setTried] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const amountN = parseAmount(amount)
+  const usedN = creditUsed.trim() ? parseAmount(creditUsed) : 0
+  const problems = {
+    amount: !(amountN > 0),
+    used: !(usedN >= 0) || usedN > plan.maxCredit,
+    files: files.length === 0,
+    agreement: usedN > 0 && agreement.length === 0,
+  }
+  const invalid = Object.values(problems).some(Boolean)
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t.fin.payTitle}</DialogTitle>
+          <DialogDescription>
+            {t.fin.payDesc(`${target.reservation.groupName} · ${cityLabel(target.stay.city, lang)} · ${formatShortDate(target.stay.checkIn, lang)}`, target.hotelName)}
+          </DialogDescription>
+        </DialogHeader>
+        <div role="status" className={cn('rounded-md p-3 text-sm font-semibold', plan.credit > 0 ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground')}>
+          {plan.credit > 0 ? t.fin.creditLine(formatEUR(plan.credit, lang)) : t.fin.noCredit}
+          {plan.due !== undefined && (
+            <span className="mt-1 block text-xs font-medium text-foreground">
+              {t.fin.planBill(formatEUR(plan.due, lang), formatEUR(plan.maxCredit, lang), formatEUR(plan.toPay, lang))}
+              {stay && stay.paid + stay.applied > 0 && <span className="block text-muted-foreground">{t.fin.planPaid(formatEUR(stay.paid + stay.applied, lang))}</span>}
+            </span>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="fin-amount" className={cn('text-xs', tried && problems.amount && 'text-destructive')}>
+              {t.fin.amount}
+            </Label>
+            <Input id="fin-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono" />
+          </div>
+          {plan.maxCredit > 0 && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="fin-credit" className={cn('text-xs', tried && problems.used && 'text-destructive')}>
+                {t.fin.creditUsed} <span className="text-muted-foreground">({t.fin.creditMax(formatEUR(plan.maxCredit, lang))})</span>
+              </Label>
+              <Input id="fin-credit" inputMode="decimal" value={creditUsed} onChange={(e) => setCreditUsed(e.target.value)} className="font-mono" />
+            </div>
+          )}
+        </div>
+        <FileField label={t.fin.receipt} folder="finance" files={files} onChange={setFiles} invalid={tried && problems.files} />
+        {usedN > 0 && <FileField label={t.fin.agreement} folder="finance" files={agreement} onChange={setAgreement} invalid={tried && problems.agreement} />}
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-note" className="text-xs">
+            {t.fin.note}
+          </Label>
+          <Textarea id="fin-note" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-14 text-sm" />
+        </div>
+        <p className="text-xs text-muted-foreground">{t.fin.sendNote}</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setTried(true)
+              if (invalid) return
+              setBusy(true)
+              const ok = await ledger.addPayment(target.reservation.id, target.stay.id, amountN, usedN, files, usedN > 0 ? agreement : [], note.trim() || undefined)
+              setBusy(false)
+              if (ok) onClose()
+            }}
+          >
+            <Send aria-hidden="true" />
+            {t.fin.save}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Operations pass on the hotel's final amount and invoice for a stay. */
+export function ChargeDialog({ targets, initial, ledger, onClose }: { targets: BookedStay[]; initial?: BookedStay; ledger: Ledger; onClose: () => void }) {
+  const { t, lang, agencyName } = useApp()
+  const key = (b: BookedStay) => `${b.reservation.id}|${b.stay.id}`
+  const [picked, setPicked] = useState(initial ? key(initial) : '')
+  const target = targets.find((b) => key(b) === picked)
+  const [amount, setAmount] = useState('')
+  const [files, setFiles] = useState<AttachedFile[]>(initial ? stayInvoice(initial) : [])
+  const [note, setNote] = useState('')
+  const [tried, setTried] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const amountN = parseAmount(amount)
+  const invalid = !target || !(amountN > 0) || files.length === 0
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t.fin.chargeTitle}</DialogTitle>
+          <DialogDescription>{t.fin.chargeDesc}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-charge-stay" className={cn('text-xs', tried && !target && 'text-destructive')}>
+            {t.fin.chargeStay}
+          </Label>
+          <select
+            id="fin-charge-stay"
+            value={picked}
+            onChange={(e) => {
+              setPicked(e.target.value)
+              const b = targets.find((x) => key(x) === e.target.value)
+              if (b && files.length === 0) setFiles(stayInvoice(b))
+            }}
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+          >
+            <option value="">{t.fin.chargePick}</option>
+            {targets.map((b) => (
+              <option key={key(b)} value={key(b)}>
+                {`${b.reservation.groupName} · ${cityLabel(b.stay.city, lang)} · ${formatShortDate(b.stay.checkIn, lang)} · ${b.hotelName} · ${agencyName(b.reservation.agencyId)}`}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-charge-amount" className={cn('text-xs', tried && !(amountN > 0) && 'text-destructive')}>
+            {t.fin.chargeAmount}
+          </Label>
+          <Input id="fin-charge-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44 font-mono" />
+        </div>
+        <FileField label={t.fin.chargeFiles} folder="evidence" files={files} onChange={setFiles} invalid={tried && files.length === 0} />
+        {target && stayInvoice(target).length > 0 && files.length === 0 && (
+          <Button size="sm" variant="outline" className="w-fit" onClick={() => setFiles(stayInvoice(target))}>
+            {t.fin.useInvoice}
+          </Button>
+        )}
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-charge-note" className="text-xs">
+            {t.fin.note}
+          </Label>
+          <Textarea id="fin-charge-note" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-14 text-sm" />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setTried(true)
+              if (invalid || !target) return
+              setBusy(true)
+              const ok = await ledger.addCharge(target.reservation.id, target.stay.id, amountN, files, note.trim() || undefined)
+              setBusy(false)
+              if (ok) onClose()
+            }}
+          >
+            <Send aria-hidden="true" />
+            {t.fin.chargeSend}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** A mistaken entry is voided with a reason (it stays in the list). */
+export function VoidDialog({ entry, ledger, onClose }: { entry: LedgerEntry; ledger: Ledger; onClose: () => void }) {
+  const { t, lang } = useApp()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t.fin.voidTitle}</DialogTitle>
+          <DialogDescription>
+            {entry.hotelName} · {formatEUR(Math.abs(entry.amount), lang)} — {t.fin.voidDesc}
+          </DialogDescription>
+        </DialogHeader>
+        <Label htmlFor="fin-void" className="text-xs">
+          {t.fin.voidReason}
+        </Label>
+        <Textarea id="fin-void" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16 text-sm" />
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={!note.trim() || busy}
+            onClick={async () => {
+              setBusy(true)
+              const ok = await ledger.voidEntry(entry.id, note.trim())
+              setBusy(false)
+              if (ok) onClose()
+            }}
+          >
+            {t.fin.voidBtn}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** An admin's correction or opening balance for one agency and hotel. */
+export function AdjustDialog({ agencyId, hotelId, hotelName, ledger, onClose }: { agencyId: string; hotelId: string; hotelName: string; ledger: Ledger; onClose: () => void }) {
+  const { t, agencyName } = useApp()
+  const [amount, setAmount] = useState('')
+  const [files, setFiles] = useState<AttachedFile[]>([])
+  const [note, setNote] = useState('')
+  const [tried, setTried] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const amountN = parseAmount(amount)
+  const invalid = !amountN || Number.isNaN(amountN) || files.length === 0 || !note.trim()
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t.fin.adjustTitle}</DialogTitle>
+          <DialogDescription>
+            {agencyName(agencyId)} · {hotelName} — {t.fin.adjustDesc}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-adjust" className={cn('text-xs', tried && (!amountN || Number.isNaN(amountN)) && 'text-destructive')}>
+            {t.fin.adjustAmount}
+          </Label>
+          <Input id="fin-adjust" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44 font-mono" />
+        </div>
+        <FileField label={t.fin.adjustFiles} folder="evidence" files={files} onChange={setFiles} invalid={tried && files.length === 0} />
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="fin-adjust-note" className={cn('text-xs', tried && !note.trim() && 'text-destructive')}>
+            {t.fin.voidReason}
+          </Label>
+          <Textarea id="fin-adjust-note" value={note} onChange={(e) => setNote(e.target.value)} className="min-h-14 text-sm" />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={async () => {
+              setTried(true)
+              if (invalid) return
+              setBusy(true)
+              const ok = await ledger.addAdjust(agencyId, hotelId, amountN, files, note.trim())
+              setBusy(false)
+              if (ok) onClose()
+            }}
+          >
+            {t.fin.adjust}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Groups booked stays and balances by agency and hotel, for the cards. */
+export function useHotelGroups(stays: BookedStay[], balances: HotelBalance[]) {
+  return useMemo(() => {
+    const groups = new Map<string, { agencyId: string; hotelId: string; hotelName: string; stays: BookedStay[]; balance?: HotelBalance }>()
+    for (const b of stays) {
+      const k = `${b.reservation.agencyId}|${b.hotelId}`
+      const g = groups.get(k) ?? { agencyId: b.reservation.agencyId, hotelId: b.hotelId, hotelName: b.hotelName, stays: [] }
+      g.stays.push(b)
+      groups.set(k, g)
+    }
+    for (const bal of balances) {
+      const k = `${bal.agencyId}|${bal.hotelId}`
+      const g = groups.get(k) ?? { agencyId: bal.agencyId, hotelId: bal.hotelId, hotelName: bal.hotelName, stays: [] }
+      g.balance = bal
+      if (!g.hotelName) g.hotelName = bal.hotelName
+      groups.set(k, g)
+    }
+    return [...groups.values()].sort((a, b) => a.hotelName.localeCompare(b.hotelName))
+  }, [stays, balances])
+}

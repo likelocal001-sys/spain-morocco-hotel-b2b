@@ -8,6 +8,7 @@ import { BrandLogo } from '@/components/brand-logo'
 import { NotificationBell } from '@/components/notification-bell'
 import { DesktopNotifyButton } from '@/components/desktop-notify-button'
 import { AgencyDocumentsButton } from '@/components/client/agency-documents'
+import { FinanceButton } from '@/components/finance/finance-button'
 import { EmailSignatureButton } from '@/components/email-signature'
 
 export const LANG_OPTIONS: { value: Lang; label: string }[] = [
@@ -81,6 +82,7 @@ export function AppHeader() {
           <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
           <div className="flex items-center gap-3 text-xs">
             {role === 'client' && <AgencyDocumentsButton />}
+            {role === 'client' && <FinanceButton />}
             <NotificationBell />
             <DesktopNotifyButton />
             <div className="min-w-0 text-right leading-tight">

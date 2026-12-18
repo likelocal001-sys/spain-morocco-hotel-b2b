@@ -240,6 +240,22 @@ export function MembersTab() {
                         ))}
                       </SelectContent>
                     </Select>
+                    {member.role === 'client' && member.agencyId && (
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(member.finance)}
+                        title={t.fin.financeHint}
+                        onClick={async () => {
+                          if (await updateMember(member.id, { finance: !member.finance })) toast.success(t.fin.financeSaved(!member.finance))
+                        }}
+                        className={cn(
+                          'mt-1 rounded-sm border px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                          member.finance ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:border-foreground/40',
+                        )}
+                      >
+                        {member.finance ? t.fin.financeOn : t.fin.financeOff}
+                      </button>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Select

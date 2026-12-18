@@ -104,6 +104,7 @@ function initialState() {
       { id: 3, user_id: USERS.admin.id, reservation_id: 'E2E-2', kind: 'new_reservation', detail: { group: 'Claim Group' }, created_at: new Date().toISOString(), read_at: null },
     ],
     member_change_log: [],
+    hotel_ledger: [],
     // Every day a workday, so the reminder shows whatever day the tests run.
     attendance_settings: [
       { id: 1, work_start: '00:00:00', work_end: '23:59:00', grace_minutes: 0, timezone: 'Africa/Casablanca', workdays: [0, 1, 2, 3, 4, 5, 6], allowed_networks: ['41.92.115.23/32'], require_device: true },
@@ -174,6 +175,7 @@ function visible(table, user) {
   if (!user) return []
   if (table === 'notifications') return rows.filter((n) => n.user_id === user.id)
   if (user.role !== 'client') return rows
+  if (table === 'hotel_ledger') return isFinance(user) ? rows.filter((e) => e.agency_id === user.agency_id) : []
   if (table === 'reservations') return rows.filter((r) => r.agency_id === user.agency_id)
   if (table === 'profiles') return rows.filter((p) => p.id === user.id)
   if (table === 'hotel_comments') return rows.filter((c) => c.agency_id === user.agency_id)
@@ -195,6 +197,50 @@ const matches = (row, filters) => filters.every(([k, v]) => (Array.isArray(v) ? 
 
 function rowWithData(row) {
   return { ...row, data: { ...row.data, status: row.status } }
+}
+
+/** As public.is_finance(): a client marked as a finance member of its agency. */
+const isFinance = (user) => user?.role === 'client' && Boolean(state.profiles.find((p) => p.id === user.id)?.finance)
+
+/** As public.ledger_credit: the agency's credit with the hotel. */
+function ledgerCredit(agency, hotel) {
+  const rows = state.hotel_ledger.filter((e) => e.agency_id === agency && e.hotel_id === hotel && e.status !== 'void')
+  const stays = new Map()
+  let credit = 0
+  for (const e of rows) {
+    if (e.kind === 'adjust') {
+      if (e.status === 'confirmed') credit += Number(e.amount)
+      continue
+    }
+    const k = `${e.reservation_id}|${e.stay_id}`
+    const s = stays.get(k) ?? { charged: 0, settled: false, paid: 0, applied: 0 }
+    if (e.kind === 'charge' && e.status === 'confirmed') (s.charged += Number(e.amount)), (s.settled = true)
+    if (e.kind === 'payment' && e.status === 'confirmed') (s.paid += Number(e.amount)), (s.applied += Number(e.credit_used))
+    stays.set(k, s)
+  }
+  for (const s of stays.values()) credit += (s.settled ? Math.max(s.paid + s.applied - s.charged, 0) : 0) - s.applied
+  return Math.round(credit * 100) / 100
+}
+
+function ledgerStay(reservation, stayId) {
+  const row = state.reservations.find((r) => r.id === reservation)
+  const stay = (row?.data.stays ?? []).find((s) => s.id === stayId)
+  if (!stay?.hotelId || !(row.status === 'confirmed' || row.data.negotiation?.[stayId]?.steps?.includes('optionHeld'))) return null
+  const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
+  return { row, stay, base: { agency_id: row.agency_id, hotel_id: stay.hotelId, hotel_name: hotel?.nameEs ?? '', reservation_id: row.id, stay_id: stayId, group_name: row.data.groupName, check_in: stay.checkIn, city: stay.city } }
+}
+
+function ledgerInsert(entry, user) {
+  const row = {
+    id: state.hotel_ledger.length + 1,
+    reservation_id: null, stay_id: null, group_name: null, check_in: null, city: null,
+    credit_used: 0, files: [], agreement_files: [], note: null, created_by: user.id, created_by_name: user.full_name,
+    created_at: new Date().toISOString(), decided_by: null, decided_by_name: null, decided_at: null, decide_note: null,
+    email_status: null, email_to: null, emailed_at: null,
+    ...entry,
+  }
+  state.hotel_ledger.push(row)
+  return row.id
 }
 
 async function handle(req, res) {
@@ -513,6 +559,59 @@ async function handle(req, res) {
       const row = { id, agency_id: data.agencyId, status: 'pending', data, version: 0 }
       state.reservations.unshift(row)
       return send(res, 200, rowWithData(row).data)
+    }
+    if (rpc[1].startsWith('ledger_')) {
+      const fail = (message) => send(res, 400, { message, code: 'P0001' })
+      const ops = user && user.role !== 'client'
+      const files = (v) => (Array.isArray(v) ? v : [])
+      if (rpc[1] === 'ledger_add_charge') {
+        if (!ops) return fail('operations only')
+        const st = ledgerStay(args.p_reservation, args.p_stay)
+        if (!st) return fail('hotel not booked yet')
+        if (!files(args.p_files).length) return fail('hotel invoice is required')
+        if (!(args.p_amount > 0)) return fail('amount')
+        return send(res, 200, ledgerInsert({ ...st.base, kind: 'charge', amount: args.p_amount, status: 'pending', files: args.p_files, note: args.p_note }, user))
+      }
+      const entry = state.hotel_ledger.find((e) => e.id === args.p_id)
+      if (rpc[1] === 'ledger_decide_charge') {
+        if (!isFinance(user) || entry?.agency_id !== user.agency_id) return fail('finance members only')
+        if (entry.kind !== 'charge' || entry.status !== 'pending') return fail('already decided')
+        if (!args.p_ok && !String(args.p_note ?? '').trim()) return fail('note required')
+        Object.assign(entry, { status: args.p_ok ? 'confirmed' : 'disputed', decided_by: user.id, decided_by_name: user.full_name, decided_at: new Date().toISOString(), decide_note: args.p_note ?? null })
+        return send(res, 200, null)
+      }
+      if (rpc[1] === 'ledger_add_payment') {
+        if (!isFinance(user)) return fail('finance members only')
+        const st = ledgerStay(args.p_reservation, args.p_stay)
+        if (!st || st.row.agency_id !== user.agency_id) return fail('hotel not booked yet')
+        if (!files(args.p_files).length) return fail('bank receipt is required')
+        const used = Number(args.p_credit_used ?? 0)
+        if (used > 0 && !files(args.p_agreement_files).length) return fail('agreement with the hotel is required')
+        if (used > ledgerCredit(st.base.agency_id, st.base.hotel_id)) return fail('not enough credit')
+        return send(res, 200, ledgerInsert({ ...st.base, kind: 'payment', amount: args.p_amount, credit_used: used, status: 'confirmed', files: args.p_files, agreement_files: used > 0 ? args.p_agreement_files : [], note: args.p_note, email_status: 'pending' }, user))
+      }
+      if (rpc[1] === 'ledger_add_adjust') {
+        if (user?.role !== 'admin') return fail('manager only')
+        const hotel = state.hotels.find((h) => h.id === args.p_hotel)?.data
+        return send(res, 200, ledgerInsert({ agency_id: args.p_agency, hotel_id: args.p_hotel, hotel_name: hotel?.nameEs ?? '', kind: 'adjust', amount: args.p_amount, status: 'confirmed', files: args.p_files, note: args.p_note }, user))
+      }
+      if (rpc[1] === 'ledger_void') {
+        if (!ops || !entry) return fail('operations only')
+        if (user.role !== 'admin' && !(entry.kind === 'charge' && ['pending', 'disputed'].includes(entry.status))) return fail('manager only')
+        const before = entry.status
+        entry.status = 'void'
+        if (ledgerCredit(entry.agency_id, entry.hotel_id) < 0) {
+          entry.status = before
+          return fail('credit already used')
+        }
+        Object.assign(entry, { decide_note: args.p_note, decided_by_name: user.full_name, decided_at: new Date().toISOString() })
+        return send(res, 200, null)
+      }
+      if (rpc[1] === 'ledger_mark_emailed') {
+        if (!ops || !entry) return fail('operations only')
+        if (entry.kind === 'payment' && ['pending', 'failed'].includes(entry.email_status)) Object.assign(entry, { email_status: 'manual', emailed_at: new Date().toISOString() })
+        return send(res, 200, null)
+      }
     }
     return send(res, 404, { message: `rpc ${rpc[1]} not mocked` })
   }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, BellRing, CheckCheck, ChevronDown, ChevronUp, Mail, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import { AGENCY_KINDS, AgencyDecisionPopup } from '@/components/admin/agency-decision-popup'
+import { AGENCY_KINDS, AgencyDecisionPopup, LEDGER_KINDS } from '@/components/admin/agency-decision-popup'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -311,7 +311,12 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
             <span className="relative inline-flex size-3 rounded-full bg-white" />
           </span>
           {late.length ? <AlertTriangle className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" /> : <BellRing className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />}
-          {t.popupLowered(items.length, messages.length, late.length > 0)}
+          {t.popupLowered(
+            items.length,
+            messages.filter((n) => !LEDGER_KINDS.has(n.kind)).length,
+            late.length > 0,
+            messages.filter((n) => LEDGER_KINDS.has(n.kind)).length,
+          )}
           <ChevronUp className="size-4" aria-hidden="true" />
         </button>
       )}

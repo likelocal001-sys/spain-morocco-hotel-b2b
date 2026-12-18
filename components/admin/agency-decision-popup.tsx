@@ -1,18 +1,23 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckCheck, ChevronDown, ClipboardCheck, MessageCircle, RotateCcw, XCircle } from 'lucide-react'
+import { CheckCheck, ChevronDown, ClipboardCheck, Landmark, MessageCircle, RotateCcw, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { HotelTalkDialog } from '@/components/hotel-talk'
 import { Button } from '@/components/ui/button'
+import { formatEUR } from '@/lib/format'
 import { cityName } from '@/lib/i18n'
 import { notificationSubject, notificationTitle, type AppNotification } from '@/lib/notifications'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 /** What each side is told about in this popup. */
-const OPS_KINDS = new Set(['hotel_confirmed', 'hotel_rejected', 'hotel_talk'])
-export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened'])
+const OPS_KINDS = new Set(['hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
+/** Ledger news (finance members only receive ledger_charge). */
+export const LEDGER_KINDS = new Set(['ledger_charge', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
+export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened', 'ledger_charge'])
+/** Opens the finance dialog (agency) or the ledger tab (operations). */
+export const OPEN_FINANCE_EVENT = 'open-finance'
 
 function readSeen(key: string): Set<number> | null {
   try {
@@ -124,8 +129,9 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
   if (!items.length) return dialog ?? null
   const rejectedCount = items.filter((n) => n.kind === 'hotel_rejected').length
   const okCount = items.filter((n) => n.kind === 'hotel_confirmed').length
-  const msgCount = items.length - rejectedCount - okCount
-  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount)
+  const finCount = items.filter((n) => LEDGER_KINDS.has(n.kind)).length
+  const msgCount = items.length - rejectedCount - okCount - finCount
+  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount, finCount)
   const tone = rejectedCount ? 'bg-destructive' : agency || msgCount ? 'bg-[#3A1D1D]' : 'bg-success'
   const border = rejectedCount ? 'border-destructive' : agency || msgCount ? 'border-[#3A1D1D]' : 'border-success'
 
@@ -176,9 +182,10 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
         </header>
         <ul className="flex flex-col divide-y overflow-y-auto">
           {items.map((n) => {
-            const rejected = n.kind === 'hotel_rejected'
+            const ledger = LEDGER_KINDS.has(n.kind)
+            const rejected = n.kind === 'hotel_rejected' || n.kind === 'ledger_disputed'
             const reopen = stillRejected(n)
-            const Icon = rejected ? XCircle : n.kind === 'hotel_confirmed' ? CheckCheck : n.kind === 'hotel_reopened' ? RotateCcw : MessageCircle
+            const Icon = ledger && !rejected ? Landmark : rejected ? XCircle : n.kind === 'hotel_confirmed' ? CheckCheck : n.kind === 'hotel_reopened' ? RotateCcw : MessageCircle
             return (
               <li key={n.id} className={cn('flex flex-col gap-1.5 px-4 py-3 text-sm', rejected && 'bg-destructive/5')}>
                 <span className="flex items-start gap-2">
@@ -190,7 +197,10 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
                     <span className={cn('text-xs font-bold', rejected ? 'text-destructive' : n.kind === 'hotel_confirmed' && 'text-success')}>
                       {notificationTitle(n.kind, t)}
                     </span>
-                    <span className="text-xs break-words text-muted-foreground">{subject(n)}</span>
+                    <span className="text-xs break-words text-muted-foreground">
+                      {subject(n)}
+                      {ledger && n.detail.amount !== undefined && ` · ${formatEUR(n.detail.amount, lang)}`}
+                    </span>
                     {n.detail.note && (
                       <span className="w-fit rounded-xl rounded-tl-sm bg-[#FEE500] px-2.5 py-1 text-xs whitespace-pre-wrap text-black">
                         {n.detail.note}
@@ -202,7 +212,13 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
                   <Button size="sm" variant={reopen ? 'destructive' : 'outline'} disabled={busy} onClick={() => void ack([n])}>
                     {reopen ? t.talkAckReopen : t.decisionPopupAck}
                   </Button>
-                  {n.reservationId && (
+                  {ledger && (
+                    <Button size="sm" onClick={() => window.dispatchEvent(new Event(OPEN_FINANCE_EVENT))}>
+                      <Landmark aria-hidden="true" />
+                      {agency ? t.fin.popupOpen : t.fin.popupOpenOps}
+                    </Button>
+                  )}
+                  {n.reservationId && !ledger && (
                     <Button size="sm" variant="outline" onClick={() => setChat(n.reservationId)}>
                       <MessageCircle aria-hidden="true" />
                       {t.talkOpen}

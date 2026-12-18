@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { OPEN_FINANCE_EVENT } from '@/components/admin/agency-decision-popup'
 import { Landmark } from 'lucide-react'
 import {
   bookedStays,
@@ -22,6 +23,11 @@ export function FinanceButton() {
   const { t, profile } = useApp()
   const ledger = useLedger()
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const show = () => setOpen(true)
+    window.addEventListener(OPEN_FINANCE_EVENT, show)
+    return () => window.removeEventListener(OPEN_FINANCE_EVENT, show)
+  }, [])
   if (!profile.finance) return null
   const pending = ledger.entries.filter((e) => e.kind === 'charge' && e.status === 'pending').length
   return (

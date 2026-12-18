@@ -133,8 +133,8 @@ const ko = {
   popupFold: '접기',
   popupLower: '팝업 내리기',
   popupLowerHint: '잠시 내려 둡니다. 새 요청·메시지가 오거나 10분이 지나면 다시 올라옵니다.',
-  popupLowered: (n: number, m: number, late: boolean) =>
-    [n && `${late ? '⚠ ' : ''}호텔 확정 요청 ${n}건`, m && `메시지 ${m}건`].filter(Boolean).join(' · ') + ' — 열기',
+  popupLowered: (n: number, m: number, late: boolean, fin = 0) =>
+    [n && `${late ? '⚠ ' : ''}호텔 확정 요청 ${n}건`, m && `메시지 ${m}건`, fin && `재경 ${fin}건`].filter(Boolean).join(' · ') + ' — 열기',
   desktopNotifyOn: '윈도우 알림이 켜졌습니다. 다른 화면을 보고 있어도 새 알림이 여기 뜹니다.',
   evidenceViewerDesc: '호텔 메일 캡처입니다. 크게 보려면 "새 창에서 열기"를 누르세요.',
   evidenceOpenTab: '새 창에서 열기',
@@ -148,8 +148,8 @@ const ko = {
   newVersionReload: '새로고침',
   popupFind: '예약 목록에서 이 단체 찾기',
   popupEnableNotify: '윈도우 알림 켜기',
-  decisionPopupTitle: (ok: number, no: number, msg = 0) =>
-    [ok && `고객사 확정 ${ok}건`, no && `거부 ${no}건`, msg && `새 메시지 ${msg}건`].filter(Boolean).join(' · '),
+  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0) =>
+    [ok && `고객사 확정 ${ok}건`, no && `거부 ${no}건`, msg && `새 메시지 ${msg}건`, fin && `재경 ${fin}건`].filter(Boolean).join(' · '),
   decisionPopupDesc: '고객사가 호텔을 확정·거부했거나 메시지를 보냈습니다. 거부 건은 확인을 누르면 블록이 풀리고 고객사에 (협의중)으로 다시 보입니다.',
   decisionPopupAck: '확인',
   decisionPopupAckAll: '모두 확인',
@@ -839,6 +839,8 @@ const ko = {
     errDecided: '이미 처리된 금액입니다.',
     errNotBooked: '아직 확정(블록)되지 않은 호텔입니다.',
     financeBadge: '재경',
+    popupOpen: '재경에서 확인',
+    popupOpenOps: '정산·크레딧 열기',
     financeOn: '재경 지정',
     financeOff: '재경 해제',
     financeHint: '재경 회원은 호텔 인보이스를 받고, 송금 등록과 호텔별 크레딧을 봅니다.',
@@ -1761,8 +1763,8 @@ const es: Dict = {
   popupFold: 'Minimizar',
   popupLower: 'Bajar avisos',
   popupLowerHint: 'Se ocultan un momento. Vuelven a subir con una nueva solicitud o mensaje, o a los 10 minutos.',
-  popupLowered: (n: number, m: number, late: boolean) =>
-    [n && `${late ? '⚠ ' : ''}${n} hotel(es) por confirmar`, m && `${m} mensaje(s)`].filter(Boolean).join(' · ') + ' — abrir',
+  popupLowered: (n: number, m: number, late: boolean, fin = 0) =>
+    [n && `${late ? '⚠ ' : ''}${n} hotel(es) por confirmar`, m && `${m} mensaje(s)`, fin && `${fin} aviso(s) de finanzas`].filter(Boolean).join(' · ') + ' — abrir',
   desktopNotifyOn: 'Avisos de Windows activados. Los nuevos avisos aparecerán aquí aunque esté en otra ventana.',
   evidenceViewerDesc: 'Capturas del correo del hotel. Para verlas en grande, pulse «Abrir en pestaña nueva».',
   evidenceOpenTab: 'Abrir en pestaña nueva',
@@ -1776,8 +1778,10 @@ const es: Dict = {
   newVersionReload: 'Recargar',
   popupFind: 'Buscar este grupo en la lista',
   popupEnableNotify: 'Activar avisos de Windows',
-  decisionPopupTitle: (ok: number, no: number, msg = 0) =>
-    [ok && `${ok} confirmado(s) por la agencia`, no && `${no} rechazado(s)`, msg && `${msg} mensaje(s) nuevo(s)`].filter(Boolean).join(' · '),
+  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0) =>
+    [ok && `${ok} confirmado(s) por la agencia`, no && `${no} rechazado(s)`, msg && `${msg} mensaje(s) nuevo(s)`, fin && `${fin} aviso(s) de liquidación`]
+      .filter(Boolean)
+      .join(' · '),
   decisionPopupDesc: 'La agencia ha confirmado o rechazado hoteles o ha escrito. En un rechazo, «Visto» libera el bloqueo y la agencia vuelve a ver la estancia como (en negociación).',
   decisionPopupAck: 'Visto',
   decisionPopupAckAll: 'Marcar todo como visto',
@@ -2468,6 +2472,8 @@ const es: Dict = {
     errDecided: 'Ese importe ya se trató.',
     errNotBooked: 'El hotel aún no está reservado (bloqueo).',
     financeBadge: 'Finanzas',
+    popupOpen: 'Abrir finanzas',
+    popupOpenOps: 'Abrir liquidación',
     financeOn: 'Marcar finanzas',
     financeOff: 'Quitar finanzas',
     financeHint: 'Los miembros de finanzas reciben las facturas de hoteles, registran pagos y ven el crédito por hotel.',

@@ -368,8 +368,9 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     mutate: mutateReservations,
     isLoading: reservationsLoading,
   } = useSWR('reservations', fetchFreshReservations, {
-    // Operations poll so cancel requests and agency edits show up without a reload.
-    refreshInterval: role && role !== 'client' ? 30_000 : 0,
+    // Operations poll so cancel requests and agency edits show up without a reload; agencies so a hotel
+    // waiting for their confirmation pops up (components/client/approval-popup.tsx).
+    refreshInterval: role ? (role === 'client' ? 60_000 : 30_000) : 0,
   })
   const { data: settlements = EMPTY_SETTLEMENTS, mutate: mutateSettlements } = useSWR('settlements', fetchSettlements)
   const { data: members = EMPTY_MEMBERS, mutate: mutateMembers } = useSWR(isAdmin ? 'members' : null, fetchMembers)

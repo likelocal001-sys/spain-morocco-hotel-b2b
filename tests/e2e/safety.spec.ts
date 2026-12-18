@@ -1172,6 +1172,53 @@ test.describe('agency approval of booked hotels', () => {
     }
   })
 
+  test('a booked hotel waiting for the agency pops up at the bottom right until it is answered', async ({ browser }) => {
+    const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        status: 'in_progress',
+        stays: [
+          { id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' },
+          { id: 'E2E-3-s2', city: 'Madrid', checkIn: '2027-05-03', checkOut: '2027-05-04', stars: 4, hotelId: 'h-e2e-2' },
+        ],
+        negotiation: {
+          'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 30, quote: quote('evidence/p1.png') },
+          // Still negotiated: the agency must not see it.
+          'E2E-3-s2': { steps: ['quoteRequested'], rates: { single: 90, twin: 110 }, quote: quote('evidence/p2.png') },
+        },
+        hotelApprovals: {},
+        hotelRejections: {},
+      },
+    })
+    const context = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    const popup = page.getByRole('alertdialog', { name: '호텔 확정 요청 1건' })
+    await expect(popup).toBeVisible()
+    await expect(popup).toContainText('Hotel Prueba')
+    await expect(popup).toContainText('T €105')
+    await expect(popup).toContainText('디파짓 30%')
+    await expect(popup).not.toContainText('Hotel Segundo')
+    await expect(popup.getByRole('button', { name: '호텔 메일 보기' })).toBeVisible()
+    const box = await popup.boundingBox()
+    const view = page.viewportSize()!
+    expect(box!.x + box!.width).toBeGreaterThan(view.width - 40)
+    expect(box!.y + box!.height).toBeGreaterThan(view.height - 40)
+    // Folded, it stays as a button; it opens again.
+    await popup.getByRole('button', { name: '접기' }).click()
+    await expect(popup).toHaveCount(0)
+    await page.getByRole('button', { name: '호텔 확정 요청 1건' }).click()
+    await expect(popup).toBeVisible()
+    // Answered: it goes away.
+    await popup.getByRole('button', { name: '확정', exact: true }).click()
+    await expect(page.getByText('호텔 1곳을 확정했습니다.')).toBeVisible()
+    await expect(popup).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /호텔 확정 요청/ })).toHaveCount(0)
+    await context.close()
+  })
+
   test('the agency sees a booked hotel with its quote and confirms it, turns one down with a reason, or confirms all at once', async ({ browser }) => {
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     await mock('/__edit', {

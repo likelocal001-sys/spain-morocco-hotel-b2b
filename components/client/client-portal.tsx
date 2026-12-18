@@ -21,6 +21,7 @@ import { ClientCancelDialog } from './client-cancel-dialog'
 import { PaxUpdateDialog } from '@/components/pax-update-dialog'
 import { MonthFilter, departureMonth } from '@/components/month-filter'
 import { AgencyDepartureCheckBanner } from '@/components/departure-check'
+import { ApprovalPopup } from './approval-popup'
 
 export function ClientPortal() {
   const { t, reservations, currentAgencyId, agencyName, updateReservation } = useApp()
@@ -67,6 +68,8 @@ export function ClientPortal() {
       </div>
 
       <AgencyBillingNotice />
+
+      <ApprovalPopup />
 
       <AgencyDepartureCheckBanner reservations={mine} onCancel={setCancelling} />
 

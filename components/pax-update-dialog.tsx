@@ -130,7 +130,7 @@ export function PaxUpdateDialog({
   }
 
   const active = reservations.filter((r) => r.status !== 'cancelled')
-  /** Core rule: no twin reduction more than 30 days before departure, unless the departure is confirmed. */
+  /** Core rule: no twin reduction more than 32 days before departure, unless the departure is confirmed. */
   const tooEarly = (r: Reservation, rooms: RoomCounts, confirmedNow = false) =>
     twinReductionTooEarly(twinsCommitted(r), rooms.twin, daysToDeparture(r.checkIn), confirmedNow || Boolean(r.departureConfirmed))
   const lineTooEarly = (l: Line) => tooEarly(l.reservation, l.rooms, Boolean(l.status?.confirmed))
@@ -150,6 +150,7 @@ export function PaxUpdateDialog({
       const warnings: string[] = []
       if (byDate) warnings.push(t.paxMatchedByDate.replace('{ref}', row.ref))
       if (p.action === 'zero') warnings.push(t.paxZero)
+      if (p.action === 'early') warnings.push(t.paxEarly.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
       if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
       if (p.action === 'decrease') {
         warnings.push(

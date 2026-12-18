@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assignHotelPatch } from '@/lib/inquiries'
 import { checkQuote, depositOf, stayTotal } from '@/lib/stay-quote'
-import { approvalState } from '@/lib/hotel-approval'
+import { approvalState, confirmedHotelsTotal } from '@/lib/hotel-approval'
 import type { Hotel, Reservation } from '@/lib/types'
 
 const rooms = { single: 1, twin: 10, triple: 0 }
@@ -61,4 +61,34 @@ test('approval: the agency confirms a booked hotel with its quote, or turns it d
   assert.equal(approvalState(withNeg(quoted, { hotelRejections: { s: no } }), stay), 'rejected')
   // A new email from the hotel (a new quote) is asked again.
   assert.equal(approvalState(withNeg({ ...quoted, quote: { ...quote, evidence: { ...file, path: 'evidence/y.png' } } }, { hotelRejections: { s: no } }), stay), 'pending')
+})
+
+test('confirmed total: only the hotels the agency confirmed, rooms × confirmed rate × nights', () => {
+  const file2 = { ...file, path: 'evidence/z.png' }
+  const quote = { at: 'x', byId: 'u', byName: 'U', evidence: file }
+  const stays = [
+    { id: 's1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'a', requestTags: [] },
+    { id: 's2', city: 'Sevilla', checkIn: '2027-03-12', checkOut: '2027-03-13', stars: 4, hotelId: 'b', requestTags: [] },
+    { id: 's3', city: 'Granada', checkIn: '2027-03-13', checkOut: '2027-03-14', stars: 4, hotelId: 'c', requestTags: [] },
+  ]
+  const neg = (single: number, twin: number) => ({ steps: ['optionHeld'], rates: { single, twin }, deposit: 0, quote })
+  const r = {
+    id: 'r',
+    status: 'in_progress',
+    rooms,
+    stays,
+    negotiation: { s1: neg(90, 110), s2: neg(80, 100), s3: { ...neg(70, 90), quote: { ...quote, evidence: file2 } } },
+    hotelApprovals: {
+      s1: { hotelId: 'a', single: 90, twin: 110, deposit: 0, quotePath: file.path, at: 'y' },
+      s2: { hotelId: 'b', single: 80, twin: 100, deposit: 0, quotePath: file.path, at: 'y' },
+      // Confirmed an older quote: waiting again, not counted.
+      s3: { hotelId: 'c', single: 70, twin: 90, deposit: 0, quotePath: file.path, at: 'y' },
+    },
+  } as unknown as Reservation
+  const sum = confirmedHotelsTotal(r, () => undefined)
+  assert.deepEqual(sum, { total: (90 + 1100) * 2 + (80 + 1000), confirmed: 2, stays: 3, unpriced: 0 })
+  // Triple rooms without a triple rate: confirmed, but the amount is not known.
+  const withTriple = { ...r, rooms: { ...rooms, triple: 2 } } as Reservation
+  assert.deepEqual(confirmedHotelsTotal(withTriple, () => undefined), { total: 0, confirmed: 2, stays: 3, unpriced: 2 })
+  assert.equal(confirmedHotelsTotal(withTriple, () => ({ rates: { triple: 130 } }) as unknown as Hotel).total, (90 + 1100 + 260) * 2 + (80 + 1000 + 260))
 })

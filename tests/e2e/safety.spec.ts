@@ -1206,10 +1206,16 @@ test.describe('agency approval of booked hotels', () => {
     await expect(popup).toContainText('T €105')
     await expect(popup).toContainText('디파짓 30%')
     await expect(popup).not.toContainText('Hotel Segundo')
-    // The hotel's email opens in a new tab to look at.
-    const [tab] = await Promise.all([page.waitForEvent('popup'), popup.getByRole('button', { name: '호텔 메일 보기' }).click()])
+    // The hotel's email shows in the page, and can be opened in a new tab.
+    await popup.getByRole('button', { name: '호텔 메일 보기' }).click()
+    const viewer = page.getByRole('dialog', { name: '호텔 메일 보기' })
+    await expect(viewer.getByRole('img', { name: 'cotizacion.png' })).toBeVisible()
+    await expect.poll(() => viewer.getByRole('img', { name: 'cotizacion.png' }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    const [tab] = await Promise.all([page.waitForEvent('popup'), viewer.getByRole('link', { name: '새 창에서 열기' }).click()])
     await expect.poll(() => tab.url()).toContain('p1.png')
     await tab.close()
+    await page.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
     const box = await popup.boundingBox()
     const view = page.viewportSize()!
     expect(box!.x + box!.width).toBeGreaterThan(view.width - 40)
@@ -1230,9 +1236,9 @@ test.describe('agency approval of booked hotels', () => {
     const conflict = docs.getByRole('listitem').filter({ hasText: 'Conflict Group' })
     await expect(conflict).toContainText('Hotel Prueba')
     await expect(conflict).not.toContainText('Hotel Segundo')
-    const [docTab] = await Promise.all([page.waitForEvent('popup'), conflict.getByRole('button', { name: '호텔 메일 보기' }).click()])
-    await expect.poll(() => docTab.url()).toContain('p1.png')
-    await docTab.close()
+    await conflict.getByRole('button', { name: '호텔 메일 보기' }).click()
+    await expect(page.getByRole('dialog', { name: '호텔 메일 보기' }).getByRole('img', { name: 'cotizacion.png' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     // Answered: it goes away.
     await popup.getByRole('button', { name: '확정', exact: true }).click()

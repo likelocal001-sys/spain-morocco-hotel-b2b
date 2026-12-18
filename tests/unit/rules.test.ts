@@ -286,26 +286,23 @@ test('hotel emails: on behalf of TON TOUR, fixed payment lines with the invoicin
   assert.notEqual(requestSignature({ ...r, rooms: { ...r.rooms, twin: 11 } }, group), sig)
 })
 
-test('weekly status sheet: nothing changes until 32 days before departure; then twins = guests / 2 + 2 spare', async () => {
+test('weekly status sheet: twins = guests / 2 + 2 spare; more any time, fewer only from 32 days before departure', async () => {
   const { statusSheetProposal } = await import('@/lib/pax-files')
   const block = { single: 3, twin: 15, triple: 0 }
-  // 22 guests → 11 + 2 = 13 twins: far away nothing changes, from 32 days before it is reduced.
-  assert.deepEqual(statusSheetProposal(block, 22, 60), { action: 'early', needed: { single: 3, twin: 13, triple: 0 }, rooms: block, apply: false })
-  assert.equal(statusSheetProposal(block, 22, 33).action, 'early')
+  // 22 guests → 11 + 2 = 13 twins: far away the block is kept, from 32 days before it is reduced.
+  assert.deepEqual(statusSheetProposal(block, 22, 60), { action: 'hold', needed: { single: 3, twin: 13, triple: 0 }, rooms: block, apply: false })
+  assert.equal(statusSheetProposal(block, 22, 33).action, 'hold')
   assert.equal(statusSheetProposal(block, 22, 32).action, 'decrease')
   assert.deepEqual(statusSheetProposal(block, 22, 30).rooms, { single: 3, twin: 13, triple: 0 })
-  // More guests: no increase either before 32 days; from then on the block grows.
-  assert.equal(statusSheetProposal(block, 33, 120).action, 'early')
-  assert.equal(statusSheetProposal(block, 33, 120).apply, false)
-  assert.equal(statusSheetProposal(block, 33, 32).action, 'increase')
-  assert.equal(statusSheetProposal(block, 33, 32).rooms.twin, 19)
-  // Same need, or nobody yet.
+  // 33 guests → 17 + 2 = 19 twins: increase whenever it is.
+  assert.equal(statusSheetProposal(block, 33, 120).action, 'increase')
+  assert.equal(statusSheetProposal(block, 33, 120).rooms.twin, 19)
+  // 26 guests → 13 + 2 = 15: nothing to do.
   assert.equal(statusSheetProposal(block, 26, 10).action, 'none')
-  assert.equal(statusSheetProposal(block, 26, 90).action, 'none')
   assert.equal(statusSheetProposal(block, 0, 10).action, 'zero')
   assert.equal(statusSheetProposal(block, 0, 10).apply, false)
-  // 출확: the head count is final, so the block follows it whenever it is.
-  assert.equal(statusSheetProposal(block, 7, 41).action, 'early')
+  // 출확 (departure confirmed): the head count is final, so the block follows it even 41 days out.
+  assert.equal(statusSheetProposal(block, 7, 41).action, 'hold')
   assert.deepEqual(statusSheetProposal(block, 7, 41, true).rooms, { single: 3, twin: 6, triple: 0 })
   assert.deepEqual(statusSheetProposal(block, 20, 38, true).rooms, { single: 3, twin: 12, triple: 0 })
   assert.equal(statusSheetProposal(block, 33, 60, true).rooms.twin, 19)

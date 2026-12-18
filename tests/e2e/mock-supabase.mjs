@@ -200,6 +200,10 @@ function rowWithData(row) {
 }
 
 /** As public.is_finance(): a client marked as a finance member of its agency. */
+// The members of an agency as agency_people() names them; one colleague besides the signed-in agency user.
+const AGENCY_COLLEAGUE = { id: '44444444-4444-4444-8444-444444444444', name: 'Agency Lee' }
+const agencyPeople = (agencyId) =>
+  [...state.profiles.filter((p) => p.agency_id === agencyId && p.role === 'client').map((p) => ({ id: p.id, name: p.full_name })), ...(agencyId === 'ag-1' ? [AGENCY_COLLEAGUE] : [])]
 const isFinance = (user) => user?.role === 'client' && Boolean(state.profiles.find((p) => p.id === user.id)?.finance)
 
 /** As public.ledger_credit: the agency's credit with the hotel. */
@@ -494,6 +498,24 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'agency_people') {
+      // Same rules as public.agency_people: the agency itself or operations; names only.
+      if (user.role === 'client' && user.agency_id !== args.p_agency) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      return send(res, 200, agencyPeople(args.p_agency))
+    }
+    if (rpc[1] === 'set_agency_contact') {
+      // Same rules as public.set_agency_contact: a member of that agency, chosen by the agency or operations.
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      if (!row || (user.role === 'client' && user.agency_id !== row.agency_id)) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const to = args.p_member ? agencyPeople(row.agency_id).find((p) => p.id === args.p_member) : null
+      if (args.p_member && !to) return send(res, 400, { message: 'agency_contact_not_member', code: 'P0001' })
+      const at = new Date().toISOString()
+      const history = [...(row.data.agencyContactHistory ?? []), { at, from: row.data.agencyContact?.name, to: to?.name, byName: user.full_name }]
+      const { agencyContact: _old, ...rest } = row.data
+      row.data = { ...rest, agencyContactHistory: history, ...(to && { agencyContact: { ...to, at, byName: user.full_name } }) }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
     if (rpc[1] === 'reopen_rejected_hotel') {
       const row = state.reservations.find((r) => r.id === args.p_reservation)
       const stay = (row?.data.stays ?? []).find((s) => s.id === args.p_stay)
@@ -656,7 +678,15 @@ async function handle(req, res) {
     }
     const rows = visible(table, user).filter((r) => matches(r, filters))
     for (const row of rows) {
+      // Like guard_agency_contact: only set_agency_contact() writes the agency's person in charge.
+      const kept = table === 'reservations' ? { agencyContact: row.data?.agencyContact, agencyContactHistory: row.data?.agencyContactHistory } : null
       Object.assign(row, body)
+      if (kept && body.data) {
+        delete row.data.agencyContact
+        delete row.data.agencyContactHistory
+        if (kept.agencyContact) row.data.agencyContact = kept.agencyContact
+        if (kept.agencyContactHistory) row.data.agencyContactHistory = kept.agencyContactHistory
+      }
       if (body.data) {
         delete row.data.rowVersion
         if (table === 'reservations' && user.role !== 'client') row.status = body.data.status ?? row.status

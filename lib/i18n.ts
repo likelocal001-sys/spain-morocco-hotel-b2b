@@ -131,6 +131,10 @@ const ko = {
   popupTitle: (n: number) => `호텔 확정 요청 ${n}건`,
   popupDesc: '운영팀이 객실 블록을 확보했습니다. 호텔 메일 캡처와 요금을 보고 확정하거나 거부해 주세요.',
   popupFold: '접기',
+  popupLower: '팝업 내리기',
+  popupLowerHint: '잠시 내려 둡니다. 새 요청·메시지가 오거나 10분이 지나면 다시 올라옵니다.',
+  popupLowered: (n: number, m: number, late: boolean) =>
+    [n && `${late ? '⚠ ' : ''}호텔 확정 요청 ${n}건`, m && `메시지 ${m}건`].filter(Boolean).join(' · ') + ' — 열기',
   desktopNotifyOn: '윈도우 알림이 켜졌습니다. 다른 화면을 보고 있어도 새 알림이 여기 뜹니다.',
   evidenceViewerDesc: '호텔 메일 캡처입니다. 크게 보려면 "새 창에서 열기"를 누르세요.',
   evidenceOpenTab: '새 창에서 열기',
@@ -1646,6 +1650,10 @@ const es: Dict = {
   popupTitle: (n: number) => `${n} hotel(es) por confirmar`,
   popupDesc: 'Hemos asegurado el bloqueo. Revise la captura del email del hotel y las tarifas, y confirme o rechace.',
   popupFold: 'Minimizar',
+  popupLower: 'Bajar avisos',
+  popupLowerHint: 'Se ocultan un momento. Vuelven a subir con una nueva solicitud o mensaje, o a los 10 minutos.',
+  popupLowered: (n: number, m: number, late: boolean) =>
+    [n && `${late ? '⚠ ' : ''}${n} hotel(es) por confirmar`, m && `${m} mensaje(s)`].filter(Boolean).join(' · ') + ' — abrir',
   desktopNotifyOn: 'Avisos de Windows activados. Los nuevos avisos aparecerán aquí aunque esté en otra ventana.',
   evidenceViewerDesc: 'Capturas del correo del hotel. Para verlas en grande, pulse «Abrir en pestaña nueva».',
   evidenceOpenTab: 'Abrir en pestaña nueva',

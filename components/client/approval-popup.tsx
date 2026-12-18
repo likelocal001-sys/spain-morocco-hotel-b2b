@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BellRing, CheckCheck, Mail, XCircle } from 'lucide-react'
+import { AlertTriangle, BellRing, CheckCheck, ChevronDown, ChevronUp, Mail, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import { AgencyDecisionPopup } from '@/components/admin/agency-decision-popup'
+import { AGENCY_KINDS, AgencyDecisionPopup } from '@/components/admin/agency-decision-popup'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -19,6 +19,8 @@ import { cn } from '@/lib/utils'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 
 const SEEN_KEY = 'approval-popup-seen'
+/** Lowered popups come back up by themselves after this long, so nothing is forgotten. */
+const RAISE_AFTER_MS = 10 * 60_000
 
 function readSeen(): Set<string> | null {
   try {
@@ -49,7 +51,7 @@ const daysUntil = (iso: string, today = new Date().toISOString().slice(0, 10)) =
  * also raises a Windows notification that stays on screen until clicked (when the agency allowed them).
  */
 export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void } = {}) {
-  const { t, lang, reservations, currentAgencyId, hotelById, approveHotels, rejectHotel } = useApp()
+  const { t, lang, reservations, notifications, currentAgencyId, hotelById, approveHotels, rejectHotel } = useApp()
   const items = useMemo<Item[]>(
     () =>
       reservations
@@ -73,6 +75,9 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
         .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn)),
     [reservations, currentAgencyId, hotelById],
   )
+  // Unread messages from operations shown in the same stack (AgencyDecisionPopup).
+  const messages = notifications.filter((n) => AGENCY_KINDS.has(n.kind) && !n.readAt)
+  const [lowered, setLowered] = useState(false)
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState<Item | null>(null)
   const [note, setNote] = useState('')
@@ -91,6 +96,7 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
     known.current = new Set(items.map((i) => i.key))
     writeSeen([...known.current])
     if (!fresh.length) return
+    setLowered(false)
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const first = fresh[0]
       const lateNow = fresh.some((i) => i.days <= REQUEST_DAYS)
@@ -110,6 +116,40 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys])
 
+
+  // A new message also brings the stack back up (its own popup raises the Windows notification).
+  const lastMessage = messages.reduce((max, n) => Math.max(max, n.id), 0)
+  const seenMessage = useRef(lastMessage)
+  useEffect(() => {
+    if (lastMessage > seenMessage.current) setLowered(false)
+    seenMessage.current = lastMessage
+  }, [lastMessage])
+
+  // Lowered, it comes back up after a while.
+  useEffect(() => {
+    if (!lowered) return
+    const timer = setTimeout(() => setLowered(false), RAISE_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [lowered])
+
+  // The tab title counts what waits, also while lowered or behind another window.
+  const waiting = items.length + messages.length
+  useEffect(() => {
+    if (!waiting) return
+    const prefix = `(${waiting}) `
+    const apply = () => {
+      const base = document.title.replace(/^\(\d+\) /, '')
+      if (document.title !== prefix + base) document.title = prefix + base
+    }
+    apply()
+    // The page's own title can be set again after this (e.g. while the page finishes loading): keep the count on it.
+    const observer = new MutationObserver(apply)
+    observer.observe(document.head, { subtree: true, childList: true, characterData: true })
+    return () => {
+      observer.disconnect()
+      document.title = document.title.replace(/^\(\d+\) /, '')
+    }
+  }, [waiting])
 
   async function approve(list: Item[]) {
     setBusy(true)
@@ -257,7 +297,41 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
           </DialogContent>
         </Dialog>
       )}
-      <div className="fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px]">
+      {lowered && waiting > 0 && (
+        <button
+          type="button"
+          onClick={() => setLowered(false)}
+          className={cn(
+            'fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-2xl ring-4 hover:opacity-90',
+            late.length ? 'bg-destructive ring-destructive/30' : 'bg-primary ring-primary/30',
+          )}
+        >
+          <span className="relative flex size-3" aria-hidden="true">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75 motion-reduce:animate-none" />
+            <span className="relative inline-flex size-3 rounded-full bg-white" />
+          </span>
+          {late.length ? <AlertTriangle className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" /> : <BellRing className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />}
+          {t.popupLowered(items.length, messages.length, late.length > 0)}
+          <ChevronUp className="size-4" aria-hidden="true" />
+        </button>
+      )}
+      <div
+        className={cn(
+          'fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px]',
+          lowered && 'hidden',
+        )}
+      >
+        {waiting > 0 && (
+          <button
+            type="button"
+            onClick={() => setLowered(true)}
+            title={t.popupLowerHint}
+            className="flex items-center gap-1 rounded-full border bg-card px-3 py-1 text-xs font-semibold text-muted-foreground shadow-md hover:text-foreground"
+          >
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+            {t.popupLower}
+          </button>
+        )}
         {late.length > 0 && panel('late', late)}
         {upcoming.length > 0 && panel('new', upcoming)}
         {/* Messages from operations and hotels they reopened (the hotel chat). */}

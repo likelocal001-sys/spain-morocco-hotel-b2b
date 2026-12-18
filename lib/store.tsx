@@ -375,13 +375,15 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     // Operations poll so cancel requests and agency edits show up without a reload; agencies so a hotel
     // waiting for their confirmation pops up (components/client/approval-popup.tsx).
     refreshInterval: role ? (role === 'client' ? 60_000 : 30_000) : 0,
+    // Also while the tab is behind another window: the popups and Windows notifications depend on it.
+    refreshWhenHidden: true,
   })
   const { data: settlements = EMPTY_SETTLEMENTS, mutate: mutateSettlements } = useSWR('settlements', fetchSettlements)
   const { data: members = EMPTY_MEMBERS, mutate: mutateMembers } = useSWR(isAdmin ? 'members' : null, fetchMembers)
   const { data: notifications = EMPTY_NOTIFICATIONS, mutate: mutateNotifications } = useSWR(
     'notifications',
     fetchNotifications,
-    { refreshInterval: 30_000 },
+    { refreshInterval: 30_000, refreshWhenHidden: true },
   )
 
   const reservationsRef = useRef(reservations)

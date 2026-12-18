@@ -702,6 +702,12 @@ function StayCard({
               {breaksText}
             </p>
           )}
+          {hotel && negotiation.quote && !secured && (
+            // The quote alone does not reach the agency: until the block is ticked it reads "(negotiating)".
+            <p role="status" className="rounded-md border border-warning/60 bg-warning/15 px-2.5 py-1.5 text-xs font-medium text-warning-foreground">
+              {t.quoteNotBlocked}
+            </p>
+          )}
           <fieldset className="flex flex-col gap-1.5">
             <legend className="sr-only">{t.stayNegotiation}</legend>
             {NEGOTIATION_STEPS.map((step, i) => {

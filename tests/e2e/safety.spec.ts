@@ -1246,6 +1246,65 @@ test.describe('agency approval of booked hotels', () => {
     await context.close()
   })
 
+  test('a rejection goes to operations with its note; "확인" reopens the stay and the chat keeps everything', async ({ browser }) => {
+    const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        status: 'in_progress',
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' }],
+        negotiation: { 'E2E-3-s1': { steps: ['quoteRequested', 'quoteReceived', 'optionHeld'], rates: { single: 85, twin: 105 }, deposit: 0, quote: quote('evidence/c1.png') } },
+        hotelApprovals: {},
+        hotelRejections: {},
+        hotelTalk: [],
+      },
+    })
+    const agencyCtx = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(agencyCtx, 'agency')
+    const agency = await agencyCtx.newPage()
+    await agency.goto('/')
+    const popup = agency.getByRole('alertdialog', { name: '호텔 확정 요청 1건' })
+    await popup.getByRole('button', { name: '거부', exact: true }).click()
+    const dialog = agency.getByRole('dialog', { name: '이 호텔을 거부합니다' })
+    await dialog.getByLabel('거부 사유 (필수)').fill('조식이 없어서 안 됩니다')
+    await dialog.getByRole('button', { name: '거부하기' }).click()
+    await expect(rowOf(agency, 'E2E-3').getByText('고객사 거부')).toBeVisible()
+
+    // Operations: the note pops up; the chat shows it; they answer and reopen the stay.
+    const opsCtx = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(opsCtx, 'admin')
+    const ops = await opsCtx.newPage()
+    await ops.goto('/')
+    const decided = ops.getByRole('alertdialog', { name: '거부 1건' })
+    await expect(decided).toContainText('조식이 없어서 안 됩니다')
+    await decided.getByRole('button', { name: '대화' }).click()
+    const chat = ops.getByRole('dialog', { name: '호텔 대화' })
+    await expect(chat.getByRole('log')).toContainText('호텔 거부')
+    await expect(chat.getByRole('log')).toContainText('조식이 없어서 안 됩니다')
+    await chat.getByLabel('메시지', { exact: true }).fill('조식 포함 호텔로 다시 찾겠습니다')
+    await chat.getByLabel('메시지', { exact: true }).press('Enter')
+    await expect(chat.getByRole('log')).toContainText('조식 포함 호텔로 다시 찾겠습니다')
+    await ops.keyboard.press('Escape')
+    await decided.getByRole('button', { name: '확인 · 다시 협의' }).click()
+    await expect(ops.getByText('1곳의 블록을 풀었습니다', { exact: false })).toBeVisible()
+    await expect(decided).toHaveCount(0)
+    await opsCtx.close()
+
+    // The agency: the stay reads "(negotiating)" again; operations' message pops up; the chat has it all.
+    await agency.reload()
+    const row = rowOf(agency, 'E2E-3')
+    await expect(row.getByText('(협의중)')).toBeVisible()
+    await expect(row).not.toContainText('Hotel Prueba')
+    const news = agency.getByRole('alertdialog', { name: '새 메시지 2건' })
+    await expect(news).toContainText('조식 포함 호텔로 다시 찾겠습니다')
+    await row.getByRole('button', { name: /대화 \(3\)/ }).click()
+    const log = agency.getByRole('dialog', { name: '호텔 대화' }).getByRole('log')
+    await expect(log).toContainText('조식이 없어서 안 됩니다')
+    await expect(log).toContainText('조식 포함 호텔로 다시 찾겠습니다')
+    await expect(log).toContainText('다시 협의 (새 호텔을 찾습니다)')
+    await agencyCtx.close()
+  })
+
   test('the agency sees a booked hotel with its quote and confirms it, turns one down with a reason, or confirms all at once', async ({ browser }) => {
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     await mock('/__edit', {
@@ -1331,17 +1390,18 @@ test.describe('agency approval of booked hotels', () => {
     await expect(opsRow.getByText('고객사 확정', { exact: true })).toHaveCount(1)
     await expect(opsRow.getByText('고객사 확정 대기')).toHaveCount(1)
     await expect(opsRow.getByText('고객사 거부')).toHaveCount(1)
-    // A popup at the bottom right tells operations, with the agency's reason, until they mark it seen.
-    const decided = opsPage.getByRole('alertdialog', { name: '고객사 확정 2건 · 거부 1건' })
-    await expect(decided).toBeVisible()
-    await expect(decided).toContainText('“시내에서 너무 멉니다”')
-    await decided.getByRole('button', { name: '확인', exact: true }).first().click()
-    await expect(opsPage.getByRole('alertdialog', { name: /고객사 확정 1건 · 거부 1건|고객사 확정 2건/ })).toBeVisible()
-    await opsPage.getByRole('alertdialog', { name: /고객사 확정/ }).getByRole('button', { name: '모두 확인' }).click()
-    await expect(opsPage.getByRole('alertdialog', { name: /고객사 확정|거부/ })).toHaveCount(0)
     await opsPage.getByRole('tab', { name: '호텔 문의' }).click()
     await expect(opsPage.getByRole('heading', { name: /고객사 확정 대기 · 거부/ })).toBeVisible()
     await expect(opsPage.getByText('고객사 거부: 시내에서 너무 멉니다')).toBeVisible()
+    // A popup at the bottom right tells operations, with the agency's reason, until they mark it seen.
+    const decided = opsPage.getByRole('alertdialog', { name: '고객사 확정 2건 · 거부 1건' })
+    await expect(decided).toBeVisible()
+    await expect(decided).toContainText('시내에서 너무 멉니다')
+    await decided.getByRole('button', { name: '확인', exact: true }).first().click()
+    await expect(opsPage.getByRole('alertdialog', { name: '고객사 확정 1건 · 거부 1건' })).toBeVisible()
+    await opsPage.getByRole('alertdialog', { name: /고객사 확정/ }).getByRole('button', { name: '모두 확인' }).click()
+    await expect(opsPage.getByText('1곳의 블록을 풀었습니다', { exact: false })).toBeVisible()
+    await expect(opsPage.getByRole('alertdialog', { name: /고객사 확정|거부/ })).toHaveCount(0)
     await ops.close()
   })
 })

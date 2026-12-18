@@ -342,6 +342,9 @@ export interface Reservation {
   hotelApprovals?: Record<string, HotelApproval>
   /** Stay id → the agency turned this hotel down, with its reason (written by the server only). */
   hotelRejections?: Record<string, HotelRejection>
+  /** The agency and operations talking about the hotels: messages, confirmations, rejections with their reason
+   * and reopened stays, oldest first (written by the server only, never edited). */
+  hotelTalk?: HotelTalkEntry[]
   /** The D-32 confirmation request emailed to the agency (written by the server only). */
   confirmMail?: ConfirmMail
   /** Hotels the server confirmed at D-30 because the agency had not answered (written by the server only). */
@@ -632,6 +635,20 @@ export interface HotelApproval {
   quotePath?: string
   /** Confirmed by the server at D-30: the agency had not answered. */
   auto?: boolean
+  at: string
+  byId?: string
+  byName?: string
+}
+
+/** One line of the hotel chat (supabase/migrations/20270104_hotel_talk.sql). */
+export interface HotelTalkEntry {
+  id: string
+  /** The stay it is about; none for the booking as a whole. */
+  stay?: string
+  hotelId?: string
+  kind: 'message' | 'approve' | 'reject' | 'reopen'
+  side: 'agency' | 'ops'
+  text?: string
   at: string
   byId?: string
   byName?: string

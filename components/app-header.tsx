@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import type { Lang } from '@/lib/types'
 import { BrandLogo } from '@/components/brand-logo'
 import { NotificationBell } from '@/components/notification-bell'
+import { DesktopNotifyButton } from '@/components/desktop-notify-button'
 import { AgencyDocumentsButton } from '@/components/client/agency-documents'
 import { EmailSignatureButton } from '@/components/email-signature'
 
@@ -81,6 +82,7 @@ export function AppHeader() {
           <div className="flex items-center gap-3 text-xs">
             {role === 'client' && <AgencyDocumentsButton />}
             <NotificationBell />
+            <DesktopNotifyButton />
             <div className="min-w-0 text-right leading-tight">
               <p className="font-medium">
                 {role === 'admin' ? t.roleAdminBadge : role === 'staff' ? t.roleStaffBadge : agencyName(currentAgencyId)}

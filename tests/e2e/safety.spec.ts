@@ -84,6 +84,19 @@ test.describe('agency', () => {
     await expect(page.getByTestId('notification-count')).toHaveCount(0)
     const state = await mock('/__state')
     expect(state.notifications.filter((n: { user_id: string; read_at: string | null }) => n.user_id !== ADMIN_ID && !n.read_at)).toHaveLength(0)
+
+    // Pressed by mistake: the toast brings it back at once…
+    await page.locator('[data-sonner-toast]').getByRole('button', { name: '되돌리기' }).click()
+    await expect(page.getByTestId('notification-count')).toHaveText('1')
+    await expect
+      .poll(async () => (await mock('/__state')).notifications.filter((n: { user_id: string; read_at: string | null }) => n.user_id !== ADMIN_ID && !n.read_at).length)
+      .toBe(1)
+    // …and later, a read one can be set unread again from the list.
+    await page.getByTestId('notification-bell').click()
+    await page.getByRole('dialog', { name: '알림' }).getByRole('button', { name: '모두 읽음' }).click()
+    await expect(page.getByTestId('notification-count')).toHaveCount(0)
+    await page.getByRole('dialog', { name: '알림' }).getByRole('button', { name: '안 읽음으로' }).first().click()
+    await expect(page.getByTestId('notification-count')).toHaveText('1')
   })
 })
 

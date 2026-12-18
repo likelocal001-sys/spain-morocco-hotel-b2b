@@ -1,6 +1,7 @@
 'use client'
 
-import { Bell } from 'lucide-react'
+import { Bell, RotateCcw } from 'lucide-react'
+import { toast } from 'sonner'
 import { useEffect, useRef, useState } from 'react'
 import { cityName } from '@/lib/i18n'
 import { ACTION_KINDS, notificationSubject, notificationTitle } from '@/lib/notifications'
@@ -18,7 +19,7 @@ function timeAgo(iso: string, lang: 'ko' | 'es', justNow: string) {
 }
 
 export function NotificationBell() {
-  const { t, lang, notifications, markNotificationsRead } = useApp()
+  const { t, lang, notifications, markNotificationsRead, markNotificationsUnread } = useApp()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const unread = notifications.filter((n) => !n.readAt)
@@ -69,7 +70,14 @@ export function NotificationBell() {
             {unread.length > 0 && (
               <button
                 type="button"
-                onClick={() => markNotificationsRead()}
+                onClick={() => {
+                  const ids = unread.map((n) => n.id)
+                  markNotificationsRead(ids)
+                  toast(t.notificationsMarkedRead(ids.length), {
+                    duration: 10_000,
+                    action: { label: t.notificationsUndo, onClick: () => markNotificationsUnread(ids) },
+                  })
+                }}
                 className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
                 {t.notificationsMarkAll}
@@ -81,7 +89,7 @@ export function NotificationBell() {
           ) : (
             <ul className="max-h-[60vh] divide-y divide-border overflow-y-auto">
               {notifications.map((n) => (
-                <li key={n.id}>
+                <li key={n.id} className="relative">
                   <button
                     type="button"
                     onClick={() => !n.readAt && markNotificationsRead([n.id])}
@@ -97,7 +105,7 @@ export function NotificationBell() {
                         n.readAt ? 'bg-transparent' : ACTION_KINDS.has(n.kind) ? 'bg-brand' : 'bg-muted-foreground/50',
                       )}
                     />
-                    <span className="min-w-0 flex-1">
+                    <span className={cn('min-w-0 flex-1', n.readAt && 'pr-20')}>
                       <span className={cn('block text-xs', !n.readAt && 'font-semibold')}>
                         {notificationTitle(n.kind, t)}
                       </span>
@@ -110,6 +118,17 @@ export function NotificationBell() {
                       <span className="mt-0.5 block text-[10px] text-muted-foreground">{timeAgo(n.createdAt, lang, t.justNow)}</span>
                     </span>
                   </button>
+                  {n.readAt && (
+                    <button
+                      type="button"
+                      onClick={() => markNotificationsUnread([n.id])}
+                      title={t.notificationsMarkUnreadHint}
+                      className="absolute top-2 right-2 flex items-center gap-1 rounded-sm border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                    >
+                      <RotateCcw className="size-3" aria-hidden="true" />
+                      {t.notificationsMarkUnread}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

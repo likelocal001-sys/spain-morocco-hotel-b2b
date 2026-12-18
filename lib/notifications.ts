@@ -5,7 +5,7 @@ export interface AppNotification {
   id: number
   reservationId: string | null
   kind: string
-  detail: { group?: string; checkIn?: string; stay?: string; city?: string; note?: string }
+  detail: { group?: string; checkIn?: string; stay?: string; city?: string; note?: string; amount?: number }
   createdAt: string
   readAt: string | null
 }

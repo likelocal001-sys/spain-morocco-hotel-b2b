@@ -8,7 +8,7 @@ import { setPreviewReadOnly } from '@/lib/preview-guard'
 import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
 import { AttendanceReminder } from './attendance-reminder'
-import { AgencyDecisionPopup } from './agency-decision-popup'
+import { AgencyDecisionPopup, OPEN_FINANCE_EVENT } from './agency-decision-popup'
 import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
@@ -106,6 +106,11 @@ function Backoffice() {
     setFocus({ kind, nonce: Date.now() })
   }
   useUrgentWatcher(open)
+  useEffect(() => {
+    const show = () => setTab('ledger')
+    window.addEventListener(OPEN_FINANCE_EVENT, show)
+    return () => window.removeEventListener(OPEN_FINANCE_EVENT, show)
+  }, [])
   return (
     <div className="flex flex-col gap-5">
       <div>

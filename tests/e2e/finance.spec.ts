@@ -60,11 +60,18 @@ test.describe('finance members and hotel credit', () => {
     // The agency's finance member confirms it and pays 1,000: 200 stays as credit with the hotel.
     const agencyContext = await browser.newContext()
     await signIn(agencyContext, 'agency')
-    const agency = await openFinance(agencyContext)
+    // A popup tells the finance member and opens the finance dialog.
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    const popup = agency.getByRole('alertdialog').filter({ hasText: '호텔 최종 금액 확인 요청' })
+    await expect(popup).toContainText('€800.00')
+    await popup.getByRole('button', { name: '재경에서 확인' }).click()
     const fin = agency.getByRole('dialog')
     await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeVisible()
     await fin.getByRole('button', { name: '금액 확인' }).click()
     await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeHidden()
+    // Answered: the popup notice clears by itself.
+    await expect(agency.getByRole('alertdialog').filter({ hasText: '호텔 최종 금액 확인 요청' })).toHaveCount(0)
     const card = fin.getByRole('region', { name: 'Hotel Prueba' })
     await card.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '송금 등록' }).click()
     const pay = agency.getByRole('dialog').filter({ hasText: '송금 등록 · 호텔에 메일' })
@@ -81,7 +88,7 @@ test.describe('finance members and hotel credit', () => {
     // Next booking with the same hotel: the credit is shown and taken off; the hotel's agreement is required.
     await sendCharge(page, 'Conflict Group', '500')
     await agency.reload()
-    await agency.getByRole('button', { name: /^재경/ }).click()
+    await agency.getByRole('alertdialog').getByRole('button', { name: '재경에서 확인' }).click()
     await fin.getByRole('button', { name: '금액 확인' }).click()
     await card.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 등록' }).click()
     await expect(pay.getByRole('status')).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)

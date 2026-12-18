@@ -570,7 +570,11 @@ async function handle(req, res) {
         if (!st) return fail('hotel not booked yet')
         if (!files(args.p_files).length) return fail('hotel invoice is required')
         if (!(args.p_amount > 0)) return fail('amount')
-        return send(res, 200, ledgerInsert({ ...st.base, kind: 'charge', amount: args.p_amount, status: 'pending', files: args.p_files, note: args.p_note }, user))
+        const id = ledgerInsert({ ...st.base, kind: 'charge', amount: args.p_amount, status: 'pending', files: args.p_files, note: args.p_note }, user)
+        // As finance_recipients(): the agency's finance members are told.
+        for (const p of state.profiles.filter((x) => x.agency_id === st.base.agency_id && x.finance))
+          state.notifications.push({ id: state.notifications.length + 100, user_id: p.id, reservation_id: st.row.id, kind: 'ledger_charge', detail: { group: st.base.group_name, checkIn: st.base.check_in, stay: args.p_stay, city: st.base.city, amount: args.p_amount }, created_at: new Date().toISOString(), read_at: null })
+        return send(res, 200, id)
       }
       const entry = state.hotel_ledger.find((e) => e.id === args.p_id)
       if (rpc[1] === 'ledger_decide_charge') {

@@ -31,7 +31,7 @@ export function useCanSeeLedger() {
 
 /** The hotel ledger the user may see (operations: all; an agency's finance members: their agency) and its actions. */
 export function useLedger() {
-  const { t } = useApp()
+  const { t, notifications, markNotificationsRead } = useApp()
   const allowed = useCanSeeLedger()
   const { data: entries = [], mutate, isLoading } = useSWR(allowed ? 'hotel-ledger' : null, fetchLedger, {
     refreshInterval: 60_000,
@@ -71,8 +71,16 @@ export function useLedger() {
     refresh: mutate,
     addCharge: (reservationId: string, stayId: string, amount: number, files: AttachedFile[], note?: string) =>
       call('ledger_add_charge', { p_reservation: reservationId, p_stay: stayId, p_amount: amount, p_files: files, p_note: note ?? null }, t.fin.chargeSent),
-    decideCharge: (id: number, ok: boolean, note?: string) =>
-      call('ledger_decide_charge', { p_id: id, p_ok: ok, p_note: note ?? null }, ok ? t.fin.chargeConfirmed : t.fin.chargeDisputed),
+    decideCharge: async (id: number, ok: boolean, note?: string) => {
+      const done = await call('ledger_decide_charge', { p_id: id, p_ok: ok, p_note: note ?? null }, ok ? t.fin.chargeConfirmed : t.fin.chargeDisputed)
+      // Answered: its popup notice goes away by itself.
+      const e = entries.find((x) => x.id === id)
+      const ids = notifications
+        .filter((n) => n.kind === 'ledger_charge' && !n.readAt && e && n.reservationId === e.reservationId && n.detail.stay === e.stayId)
+        .map((n) => n.id)
+      if (done && ids.length) markNotificationsRead(ids)
+      return done
+    },
     addPayment: async (
       reservationId: string,
       stayId: string,

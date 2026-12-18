@@ -1220,11 +1220,20 @@ test.describe('agency approval of booked hotels', () => {
     await expect(page.locator('#client-search')).toHaveValue('Conflict Group')
     await expect(rowOf(page, 'E2E-3')).toBeVisible()
     await expect(rowOf(page, 'E2E-1')).toHaveCount(0)
-    // Folded, it stays as a button; it opens again.
-    await popup.getByRole('button', { name: '접기' }).click()
-    await expect(popup).toHaveCount(0)
-    await page.getByRole('button', { name: '호텔 확정 요청 1건' }).click()
+    // It cannot be folded or closed: it stays until the hotel is answered.
+    await expect(popup.getByRole('button', { name: '접기' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await expect(popup).toBeVisible()
+    // 서류함 in the header: the booked hotel's email, never the one still negotiated; it opens in a new tab.
+    await page.getByRole('button', { name: '서류함' }).click()
+    const docs = page.getByRole('dialog', { name: '서류함' })
+    const conflict = docs.getByRole('listitem').filter({ hasText: 'Conflict Group' })
+    await expect(conflict).toContainText('Hotel Prueba')
+    await expect(conflict).not.toContainText('Hotel Segundo')
+    const [docTab] = await Promise.all([page.waitForEvent('popup'), conflict.getByRole('button', { name: '호텔 메일 보기' }).click()])
+    await expect.poll(() => docTab.url()).toContain('p1.png')
+    await docTab.close()
+    await page.keyboard.press('Escape')
     // Answered: it goes away.
     await popup.getByRole('button', { name: '확정', exact: true }).click()
     await expect(page.getByText('호텔 1곳을 확정했습니다.')).toBeVisible()

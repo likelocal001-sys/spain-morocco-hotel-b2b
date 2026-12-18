@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, BellRing, CheckCheck, ChevronDown, Mail, XCircle } from 'lucide-react'
+import { AlertTriangle, BellRing, CheckCheck, Mail, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgencyDecisionPopup } from '@/components/admin/agency-decision-popup'
 import { EvidenceLinks } from '@/components/evidence-links'
@@ -45,7 +45,7 @@ const daysUntil = (iso: string, today = new Date().toISOString().slice(0, 10)) =
 /**
  * Fixed at the bottom right of the agency's window while any booked hotel waits for its confirmation: the
  * hotel, its rates and deposit, the capture of the hotel's email and the date to answer by, with confirm and
- * turn-down buttons. It can be folded to a small button but stays until every hotel is answered. A new hotel
+ * turn-down buttons. It cannot be folded or closed: it stays until every hotel is answered. A new hotel
  * also raises a Windows notification that stays on screen until clicked (when the agency allowed them).
  */
 export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void } = {}) {
@@ -73,7 +73,6 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
         .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn)),
     [reservations, currentAgencyId, hotelById],
   )
-  const [folded, setFolded] = useState<Record<'late' | 'new', boolean>>({ late: false, new: false })
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState<Item | null>(null)
   const [note, setNote] = useState('')
@@ -92,7 +91,6 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
     known.current = new Set(items.map((i) => i.key))
     writeSeen([...known.current])
     if (!fresh.length) return
-    setFolded({ late: false, new: false })
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const first = fresh[0]
       const lateNow = fresh.some((i) => i.days <= REQUEST_DAYS)
@@ -106,7 +104,6 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
       })
       n.onclick = () => {
         window.focus()
-        setFolded({ late: false, new: false })
         n.close()
       }
     }
@@ -144,20 +141,6 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
     const warn = kind === 'late'
     const title = warn ? t.popupLateTitle(new Set(list.map((i) => i.reservation.id)).size, list.length) : t.popupTitle(list.length)
     const Icon = warn ? AlertTriangle : BellRing
-    if (folded[kind])
-      return (
-        <button
-          type="button"
-          onClick={() => setFolded((f) => ({ ...f, [kind]: false }))}
-          className={cn(
-            'flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold shadow-lg',
-            warn ? 'bg-destructive text-white hover:bg-destructive/90' : 'bg-primary text-primary-foreground hover:bg-primary/90',
-          )}
-        >
-          <Icon className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-          {title}
-        </button>
-      )
     return (
       <section
         role="alertdialog"
@@ -176,15 +159,6 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
             </h2>
             <p className="text-xs opacity-90">{warn ? t.popupLateDesc : t.popupDesc}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setFolded((f) => ({ ...f, [kind]: true }))}
-            aria-label={t.popupFold}
-            title={t.popupFold}
-            className="rounded-sm p-1 hover:bg-white/15"
-          >
-            <ChevronDown className="size-4" aria-hidden="true" />
-          </button>
         </header>
         <ul className="flex flex-col divide-y overflow-y-auto">
           {list.map((item) => {

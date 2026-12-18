@@ -95,6 +95,13 @@ export async function viewAttachment(file: AttachedFile): Promise<DownloadResult
   return 'ok'
 }
 
+/** A link to look at the stored file in the browser (no download), valid for `seconds`. */
+export async function viewLink(file: AttachedFile, seconds = 600): Promise<string | undefined> {
+  if (!file.path) return undefined
+  const { data, error } = await createClient().storage.from(ATTACHMENT_BUCKET).createSignedUrl(file.path, seconds)
+  return error ? undefined : data?.signedUrl
+}
+
 /** The stored file's bytes (e.g. to show an order Excel in the page). */
 export async function readAttachment(file: AttachedFile): Promise<ArrayBuffer> {
   if (!file.path) throw new Error('legacy')

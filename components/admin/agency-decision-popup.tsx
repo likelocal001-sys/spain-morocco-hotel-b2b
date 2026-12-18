@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 
 /** What each side is told about in this popup. */
 const OPS_KINDS = new Set(['hotel_confirmed', 'hotel_rejected', 'hotel_talk'])
-const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened'])
+export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened'])
 
 function readSeen(key: string): Set<number> | null {
   try {

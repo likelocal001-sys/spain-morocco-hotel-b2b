@@ -1243,6 +1243,16 @@ test.describe('agency approval of booked hotels', () => {
     await expect(popup.getByRole('button', { name: '접기' })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(popup).toBeVisible()
+    // It can be lowered for a while: a blinking button keeps counting, the tab title too, and one click raises it.
+    await expect(page).toHaveTitle(/^\(1\) /)
+    await page.getByRole('button', { name: '팝업 내리기' }).click()
+    await expect(popup).toBeHidden()
+    const lowered = page.getByRole('button', { name: '호텔 확정 요청 1건 — 열기' })
+    await expect(lowered).toBeVisible()
+    await expect(page).toHaveTitle(/^\(1\) /)
+    await lowered.click()
+    await expect(popup).toBeVisible()
+    await expect(lowered).toHaveCount(0)
     // 서류함 in the header: the booked hotel's email, never the one still negotiated; it opens in a new tab.
     await page.getByRole('button', { name: '서류함' }).click()
     const docs = page.getByRole('dialog', { name: '서류함' })
@@ -1258,6 +1268,7 @@ test.describe('agency approval of booked hotels', () => {
     await expect(page.getByText('호텔 1곳을 확정했습니다.')).toBeVisible()
     await expect(popup).toHaveCount(0)
     await expect(page.getByRole('button', { name: /호텔 확정 요청/ })).toHaveCount(0)
+    await expect(page).not.toHaveTitle(/^\(\d+\) /)
     await context.close()
   })
 

@@ -1219,6 +1219,33 @@ test.describe('agency approval of booked hotels', () => {
     await context.close()
   })
 
+  test('a group within 32 days of departure with hotels unanswered gets a red warning popup', async ({ browser }) => {
+    const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        status: 'in_progress',
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: day(20), checkOut: day(21), stars: 4, hotelId: 'h-e2e' }],
+        negotiation: { 'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 0, quote: quote('evidence/l1.png') } },
+        hotelApprovals: {},
+        hotelRejections: {},
+      },
+    })
+    const context = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    const late = page.getByRole('alertdialog', { name: /출발 32일 이내 · 미확정 1개 단체/ })
+    await expect(late).toBeVisible()
+    await expect(late).toContainText('D-20')
+    await expect(late).toContainText('Hotel Prueba')
+    await expect(page.getByRole('alertdialog', { name: /^호텔 확정 요청/ })).toHaveCount(0)
+    await late.getByRole('button', { name: '확정', exact: true }).click()
+    await expect(late).toHaveCount(0)
+    await context.close()
+  })
+
   test('the agency sees a booked hotel with its quote and confirms it, turns one down with a reason, or confirms all at once', async ({ browser }) => {
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     await mock('/__edit', {
@@ -1304,6 +1331,14 @@ test.describe('agency approval of booked hotels', () => {
     await expect(opsRow.getByText('고객사 확정', { exact: true })).toHaveCount(1)
     await expect(opsRow.getByText('고객사 확정 대기')).toHaveCount(1)
     await expect(opsRow.getByText('고객사 거부')).toHaveCount(1)
+    // A popup at the bottom right tells operations, with the agency's reason, until they mark it seen.
+    const decided = opsPage.getByRole('alertdialog', { name: '고객사 확정 2건 · 거부 1건' })
+    await expect(decided).toBeVisible()
+    await expect(decided).toContainText('“시내에서 너무 멉니다”')
+    await decided.getByRole('button', { name: '확인', exact: true }).first().click()
+    await expect(opsPage.getByRole('alertdialog', { name: /고객사 확정 1건 · 거부 1건|고객사 확정 2건/ })).toBeVisible()
+    await opsPage.getByRole('alertdialog', { name: /고객사 확정/ }).getByRole('button', { name: '모두 확인' }).click()
+    await expect(opsPage.getByRole('alertdialog', { name: /고객사 확정|거부/ })).toHaveCount(0)
     await opsPage.getByRole('tab', { name: '호텔 문의' }).click()
     await expect(opsPage.getByRole('heading', { name: /고객사 확정 대기 · 거부/ })).toBeVisible()
     await expect(opsPage.getByText('고객사 거부: 시내에서 너무 멉니다')).toBeVisible()

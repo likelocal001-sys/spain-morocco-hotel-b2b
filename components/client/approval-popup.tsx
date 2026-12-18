@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BellRing, CheckCheck, ChevronDown, Mail, XCircle } from 'lucide-react'
+import { AlertTriangle, BellRing, CheckCheck, ChevronDown, Mail, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { REQUEST_DAYS, departureOf } from '@/lib/confirm-mail'
 import { formatEUR, formatShortDate, nightsBetween } from '@/lib/format'
 import { confirmDeadline, daysToConfirm, quoteKey, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
@@ -35,7 +36,10 @@ function writeSeen(keys: string[]) {
   }
 }
 
-type Item = { reservation: Reservation; stay: Stay; hotel: Hotel; key: string }
+type Item = { reservation: Reservation; stay: Stay; hotel: Hotel; key: string; days: number }
+
+const daysUntil = (iso: string, today = new Date().toISOString().slice(0, 10)) =>
+  Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
 
 /**
  * Fixed at the bottom right of the agency's window while any booked hotel waits for its confirmation: the
@@ -53,13 +57,22 @@ export function ApprovalPopup() {
           staysToApprove(r, hotelById).flatMap((stay) => {
             const hotel = hotelById(stay.hotelId)
             if (!hotel) return []
-            return [{ reservation: r, stay, hotel, key: `${r.id}:${stay.id}:${quoteKey(r.negotiation?.[stay.id]?.quote) ?? ''}` }]
+            return [
+              {
+                reservation: r,
+                stay,
+                hotel,
+                // Reaching D-32 unanswered counts as new: the red warning opens and alerts again.
+                key: `${r.id}:${stay.id}:${quoteKey(r.negotiation?.[stay.id]?.quote) ?? ''}${daysUntil(departureOf(r)) <= REQUEST_DAYS ? ':late' : ''}`,
+                days: daysUntil(departureOf(r)),
+              },
+            ]
           }),
         )
         .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn)),
     [reservations, currentAgencyId, hotelById],
   )
-  const [folded, setFolded] = useState(false)
+  const [folded, setFolded] = useState<Record<'late' | 'new', boolean>>({ late: false, new: false })
   const [busy, setBusy] = useState(false)
   const [rejecting, setRejecting] = useState<Item | null>(null)
   const [note, setNote] = useState('')
@@ -78,10 +91,11 @@ export function ApprovalPopup() {
     known.current = new Set(items.map((i) => i.key))
     writeSeen([...known.current])
     if (!fresh.length) return
-    setFolded(false)
+    setFolded({ late: false, new: false })
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const first = fresh[0]
-      const n = new Notification(`Hotel Like Local · ${t.popupTitle(items.length)}`, {
+      const lateNow = fresh.some((i) => i.days <= REQUEST_DAYS)
+      const n = new Notification(`Hotel Like Local · ${lateNow ? `⚠ ${t.popupLateShort}` : t.popupTitle(items.length)}`, {
         body: fresh
           .slice(0, 3)
           .map((i) => `${i.reservation.groupName} · ${cityLabel(i.stay.city, lang)} · ${i.hotel.nameEs}`)
@@ -91,7 +105,7 @@ export function ApprovalPopup() {
       })
       n.onclick = () => {
         window.focus()
-        setFolded(false)
+        setFolded({ late: false, new: false })
         n.close()
       }
     }
@@ -122,6 +136,122 @@ export function ApprovalPopup() {
     }
   }
 
+  // Groups within 32 days of departure that still have hotels to answer get their own red warning.
+  const late = items.filter((i) => i.days <= REQUEST_DAYS)
+  const upcoming = items.filter((i) => i.days > REQUEST_DAYS)
+
+  function panel(kind: 'late' | 'new', list: Item[]) {
+    const warn = kind === 'late'
+    const title = warn ? t.popupLateTitle(new Set(list.map((i) => i.reservation.id)).size, list.length) : t.popupTitle(list.length)
+    const Icon = warn ? AlertTriangle : BellRing
+    if (folded[kind])
+      return (
+        <button
+          type="button"
+          onClick={() => setFolded((f) => ({ ...f, [kind]: false }))}
+          className={cn(
+            'flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold shadow-lg',
+            warn ? 'bg-destructive text-white hover:bg-destructive/90' : 'bg-primary text-primary-foreground hover:bg-primary/90',
+          )}
+        >
+          <Icon className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+          {title}
+        </button>
+      )
+    return (
+      <section
+        role="alertdialog"
+        aria-labelledby={`approval-popup-${kind}`}
+        className={cn(
+          'flex w-full flex-col overflow-hidden rounded-lg border-2 bg-card shadow-2xl',
+          late.length && upcoming.length ? 'max-h-[42dvh]' : 'max-h-[70dvh]',
+          warn ? 'border-destructive' : 'border-primary',
+        )}
+      >
+        <header className={cn('flex items-start gap-2 px-4 py-3', warn ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground')}>
+          <Icon className="mt-0.5 size-5 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <h2 id={`approval-popup-${kind}`} className="text-sm font-bold">
+              {title}
+            </h2>
+            <p className="text-xs opacity-90">{warn ? t.popupLateDesc : t.popupDesc}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFolded((f) => ({ ...f, [kind]: true }))}
+            aria-label={t.popupFold}
+            title={t.popupFold}
+            className="rounded-sm p-1 hover:bg-white/15"
+          >
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </button>
+        </header>
+        <ul className="flex flex-col divide-y overflow-y-auto">
+          {list.map((item) => {
+            const { reservation: r, stay, hotel } = item
+            const rates = stayRates(r, stay, hotel)
+            const quote = stayQuote(r, stay.id)
+            const deadline = confirmDeadline(r, stay.id)
+            const days = daysToConfirm(r, stay.id)
+            return (
+              <li key={item.key} className={cn('flex flex-col gap-1 px-4 py-3 text-sm', warn && 'bg-destructive/5')}>
+                <span className="text-xs text-muted-foreground">
+                  <span className="font-semibold text-foreground">{r.groupName}</span> · {cityLabel(stay.city, lang)} ·{' '}
+                  {formatShortDate(stay.checkIn, lang)} {nightsBetween(stay.checkIn, stay.checkOut)}
+                  {t.nightsUnit}
+                </span>
+                {warn && (
+                  <span className="w-fit rounded-sm bg-destructive px-1.5 py-0.5 text-[11px] font-bold text-white">
+                    {t.popupLateDeparture(formatShortDate(departureOf(r), lang), item.days)}
+                  </span>
+                )}
+                <span className="font-semibold">
+                  {hotel.nameEs} <span className="font-mono text-xs text-warning-foreground">{hotel.stars}★</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs tabular-nums">
+                  {rates.single != null && <span>S {formatEUR(rates.single, lang)}</span>}
+                  {rates.twin != null && <span>T {formatEUR(rates.twin, lang)}</span>}
+                  {quote && <span className="font-sans font-semibold">{t.sq.depositShort(quote.deposit)}</span>}
+                </span>
+                {quote?.evidence && <EvidenceLinks files={recordFiles(quote.quote)} label={t.sq.viewMail} icon={Mail} className="text-xs" />}
+                {deadline && days !== undefined && (
+                  <span className={cn('text-xs font-semibold', days <= 1 ? 'text-destructive' : 'text-warning-foreground')}>
+                    {t.confirmBy(formatShortDate(deadline.date, lang), days, deadline.auto)}
+                  </span>
+                )}
+                <span className="mt-1 flex gap-2">
+                  <Button size="sm" variant={warn ? 'destructive' : 'default'} disabled={busy} onClick={() => void approve([item])}>
+                    <CheckCheck aria-hidden="true" />
+                    {t.approveOne}
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => setRejecting(item)} className="text-destructive">
+                    <XCircle aria-hidden="true" />
+                    {t.rejectOne}
+                  </Button>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+        {(list.length > 1 || permission === 'default') && (
+          <footer className="flex flex-wrap gap-2 border-t bg-muted/40 px-4 py-2.5">
+            {list.length > 1 && (
+              <Button size="sm" variant={warn ? 'destructive' : 'default'} disabled={busy} onClick={() => void approve(list)}>
+                <CheckCheck aria-hidden="true" />
+                {t.approveAll(list.length)}
+              </Button>
+            )}
+            {permission === 'default' && (
+              <Button size="sm" variant="outline" onClick={async () => setPermission(await Notification.requestPermission())}>
+                {t.popupEnableNotify}
+              </Button>
+            )}
+          </footer>
+        )}
+      </section>
+    )
+  }
+
   return (
     <>
       {rejecting && (
@@ -146,100 +276,10 @@ export function ApprovalPopup() {
           </DialogContent>
         </Dialog>
       )}
-      {folded ? (
-        <button
-          type="button"
-          onClick={() => setFolded(false)}
-          className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-lg hover:bg-primary/90"
-        >
-          <BellRing className="size-4 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-          {t.popupTitle(items.length)}
-        </button>
-      ) : (
-        <section
-          role="alertdialog"
-          aria-labelledby="approval-popup-title"
-          className="fixed right-4 bottom-4 left-4 z-40 flex max-h-[70dvh] flex-col overflow-hidden rounded-lg border-2 border-primary bg-card shadow-2xl sm:left-auto sm:w-[400px]"
-        >
-          <header className="flex items-start gap-2 bg-primary px-4 py-3 text-primary-foreground">
-            <BellRing className="mt-0.5 size-5 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <h2 id="approval-popup-title" className="text-sm font-bold">
-                {t.popupTitle(items.length)}
-              </h2>
-              <p className="text-xs text-primary-foreground/85">{t.popupDesc}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFolded(true)}
-              aria-label={t.popupFold}
-              title={t.popupFold}
-              className="rounded-sm p-1 hover:bg-primary-foreground/15"
-            >
-              <ChevronDown className="size-4" aria-hidden="true" />
-            </button>
-          </header>
-          <ul className="flex flex-col divide-y overflow-y-auto">
-            {items.map((item) => {
-              const { reservation: r, stay, hotel } = item
-              const rates = stayRates(r, stay, hotel)
-              const quote = stayQuote(r, stay.id)
-              const deadline = confirmDeadline(r, stay.id)
-              const days = daysToConfirm(r, stay.id)
-              return (
-                <li key={item.key} className="flex flex-col gap-1 px-4 py-3 text-sm">
-                  <span className="text-xs text-muted-foreground">
-                    <span className="font-semibold text-foreground">{r.groupName}</span> · {cityLabel(stay.city, lang)} ·{' '}
-                    {formatShortDate(stay.checkIn, lang)} {nightsBetween(stay.checkIn, stay.checkOut)}
-                    {t.nightsUnit}
-                  </span>
-                  <span className="font-semibold">
-                    {hotel.nameEs} <span className="font-mono text-xs text-warning-foreground">{hotel.stars}★</span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs tabular-nums">
-                    {rates.single != null && <span>S {formatEUR(rates.single, lang)}</span>}
-                    {rates.twin != null && <span>T {formatEUR(rates.twin, lang)}</span>}
-                    {quote && <span className="font-sans font-semibold">{t.sq.depositShort(quote.deposit)}</span>}
-                  </span>
-                  {quote?.evidence && (
-                    <EvidenceLinks files={recordFiles(quote.quote)} label={t.sq.viewMail} icon={Mail} className="text-xs" />
-                  )}
-                  {deadline && days !== undefined && (
-                    <span className={cn('text-xs font-semibold', days <= 1 ? 'text-destructive' : 'text-warning-foreground')}>
-                      {t.confirmBy(formatShortDate(deadline.date, lang), days, deadline.auto)}
-                    </span>
-                  )}
-                  <span className="mt-1 flex gap-2">
-                    <Button size="sm" disabled={busy} onClick={() => void approve([item])}>
-                      <CheckCheck aria-hidden="true" />
-                      {t.approveOne}
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => setRejecting(item)} className="text-destructive">
-                      <XCircle aria-hidden="true" />
-                      {t.rejectOne}
-                    </Button>
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
-          {(items.length > 1 || permission === 'default') && (
-            <footer className="flex flex-wrap gap-2 border-t bg-muted/40 px-4 py-2.5">
-              {items.length > 1 && (
-                <Button size="sm" disabled={busy} onClick={() => void approve(items)}>
-                  <CheckCheck aria-hidden="true" />
-                  {t.approveAll(items.length)}
-                </Button>
-              )}
-              {permission === 'default' && (
-                <Button size="sm" variant="outline" onClick={async () => setPermission(await Notification.requestPermission())}>
-                  {t.popupEnableNotify}
-                </Button>
-              )}
-            </footer>
-          )}
-        </section>
-      )}
+      <div className="fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px]">
+        {late.length > 0 && panel('late', late)}
+        {upcoming.length > 0 && panel('new', upcoming)}
+      </div>
     </>
   )
 }

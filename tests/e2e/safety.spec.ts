@@ -1364,6 +1364,7 @@ test.describe('agency approval of booked hotels', () => {
       id: 'E2E-3',
       patch: {
         status: 'in_progress',
+        rooms: { single: 1, twin: 10, triple: 0 },
         stays: [
           { id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' },
           { id: 'E2E-3-s2', city: 'Madrid', checkIn: '2027-05-03', checkOut: '2027-05-04', stars: 5, hotelId: 'h-e2e-2' },
@@ -1406,6 +1407,8 @@ test.describe('agency approval of booked hotels', () => {
     await expect(row.getByText('디파짓 50%')).toHaveCount(0)
     await expect(stay(5).getByRole('button', { name: /^확정: / })).toHaveCount(0)
     await expect(row.getByRole('button', { name: '전체 확정 (3곳)' })).toBeVisible()
+    // Nothing confirmed yet: no total.
+    await expect(row.getByText(/확정 호텔 합계/)).toHaveCount(0)
 
     // Turn one down: a reason is required.
     await stay(3).getByRole('button', { name: /^거부: / }).click()
@@ -1423,6 +1426,9 @@ test.describe('agency approval of booked hotels', () => {
     await stay(2).getByRole('button', { name: /^확정: / }).click()
     await expect(row.getByText('고객사 확정')).toHaveCount(2)
     await expect(row.getByRole('button', { name: /전체 확정/ })).toHaveCount(0)
+    // Under the hotels, what the confirmed ones cost: 1 single + 10 twins, one night each.
+    await expect(row.getByText(/확정 호텔 합계 €2,325/)).toBeVisible()
+    await expect(row.getByText('호텔 2/5곳 확정')).toBeVisible()
     const saved = (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
     expect(saved.hotelApprovals['E2E-3-s1']).toMatchObject({ hotelId: 'h-e2e', single: 85, twin: 105, deposit: 30, quotePath: 'evidence/q1.png' })
     expect(saved.hotelApprovals['E2E-3-s3']).toBeUndefined()
@@ -1432,6 +1438,7 @@ test.describe('agency approval of booked hotels', () => {
     await page.reload()
     await expect(stay(1)).toContainText('디파짓 50%')
     await expect(stay(1).getByRole('button', { name: /^확정: / })).toBeVisible()
+    await expect(row.getByText(/확정 호텔 합계 €1,190/)).toBeVisible()
     await context.close()
 
     // Operations see who is confirmed, waiting or turned down, and why.
@@ -1443,6 +1450,7 @@ test.describe('agency approval of booked hotels', () => {
     await expect(opsRow.getByText('고객사 확정', { exact: true })).toHaveCount(1)
     await expect(opsRow.getByText('고객사 확정 대기')).toHaveCount(1)
     await expect(opsRow.getByText('고객사 거부')).toHaveCount(1)
+    await expect(opsRow.getByText(/확정 호텔 합계 €1,190/)).toBeVisible()
     await opsPage.getByRole('tab', { name: '호텔 문의' }).click()
     await expect(opsPage.getByRole('heading', { name: /고객사 확정 대기 · 거부/ })).toBeVisible()
     await expect(opsPage.getByText('고객사 거부: 시내에서 너무 멉니다')).toBeVisible()

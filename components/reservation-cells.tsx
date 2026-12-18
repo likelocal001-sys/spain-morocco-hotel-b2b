@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { confirmSchedule } from '@/lib/confirm-mail'
-import { approvalState, confirmDeadline, daysToConfirm, hotelBooked, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, confirmedHotelsTotal, daysToConfirm, hotelBooked, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { cityLabel } from '@/lib/i18n'
 import { stayQuote } from '@/lib/stay-quote'
@@ -364,6 +364,7 @@ export function HotelCell({
         )
       })}
       {departure && <FlightLine flight={departure} kind="departure" />}
+      {reservation.status !== 'cancelled' && <ConfirmedTotalLine reservation={reservation} />}
     </ul>
   )
 }
@@ -407,6 +408,22 @@ function ScheduleLine({ reservation: r, agency }: { reservation: Reservation; ag
       {l.text}
     </li>
   ))
+}
+
+/** Under the hotels: what the hotels the agency confirmed cost in all. */
+function ConfirmedTotalLine({ reservation }: { reservation: Reservation }) {
+  const { t, lang, hotelById } = useApp()
+  const sum = confirmedHotelsTotal(reservation, hotelById)
+  if (!sum.confirmed) return null
+  return (
+    <li title={t.confirmedTotalHint} className="mt-1 flex flex-col gap-0.5 rounded-sm border border-success/40 bg-success/10 px-2 py-1">
+      <span className="font-mono text-sm font-bold text-success tabular-nums">{t.confirmedTotal(formatEUR(sum.total, lang))}</span>
+      <span className="text-[11px] text-muted-foreground">
+        {t.confirmedTotalCount(sum.confirmed, sum.stays)}
+        {sum.unpriced > 0 && <span className="font-semibold text-destructive"> · {t.confirmedTotalUnpriced(sum.unpriced)}</span>}
+      </span>
+    </li>
+  )
 }
 
 export function RoomsCell({ reservation }: { reservation: Reservation }) {

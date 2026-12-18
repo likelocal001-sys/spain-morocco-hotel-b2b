@@ -4,7 +4,8 @@
 // is only being negotiated the agency sees "(negotiating)", never the name. Nothing that costs money (the
 // hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
 import { confirmSchedule } from './confirm-mail'
-import { getStays, isBlockSecured } from './format'
+import { getStays, isBlockSecured, nightsBetween } from './format'
+import { stayTotal } from './stay-quote'
 import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
 
 /** Every capture of an email, in order: the first file and any further screenshots. */
@@ -85,4 +86,28 @@ export function daysToConfirm(r: Reservation, stayId: string, today = new Date()
   const [y1, m1, d1] = by.split('-').map(Number)
   const [y2, m2, d2] = today.split('-').map(Number)
   return Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86_400_000)
+}
+
+/**
+ * What the hotels the agency confirmed cost in all: for each confirmed stay, rooms × the rates it confirmed ×
+ * nights. Stays still negotiated, waiting or turned down are left out; `unpriced` counts confirmed stays
+ * whose rate for a booked room type is missing.
+ */
+export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) => Hotel | undefined) {
+  const stays = getStays(r)
+  let total = 0
+  let confirmed = 0
+  let unpriced = 0
+  for (const stay of stays) {
+    const hotel = hotelById(stay.hotelId)
+    if (approvalState(r, stay, hotel) !== 'approved') continue
+    confirmed++
+    const a = r.hotelApprovals?.[stay.id]
+    const n = r.negotiation?.[stay.id]
+    const rates = { single: a?.single, twin: a?.twin, triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple }
+    const sum = stayTotal(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut))
+    if (sum === undefined) unpriced++
+    else total += sum
+  }
+  return { total: Math.round(total * 100) / 100, confirmed, stays: stays.length, unpriced }
 }

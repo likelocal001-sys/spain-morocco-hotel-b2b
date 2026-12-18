@@ -356,6 +356,10 @@ async function handle(req, res) {
         if (n.user_id === user.id && !n.read_at && (!args.p_ids || args.p_ids.includes(n.id))) n.read_at = now
       return send(res, 200, null)
     }
+    if (rpc[1] === 'mark_notifications_unread') {
+      for (const n of state.notifications) if (n.user_id === user.id && n.read_at && (args.p_ids ?? []).includes(n.id)) n.read_at = null
+      return send(res, 200, null)
+    }
     if (rpc[1] === 'mark_revisions_seen') {
       // Same as public.mark_revisions_seen: operations only, every answered or plain revision marked seen.
       const row = state.reservations.find((r) => r.id === args.p_reservation)

@@ -41,7 +41,7 @@ function writeSeen(key: string, ids: number[]) {
  * popup stack instead of fixing it itself.
  */
 export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }) {
-  const { t, lang, role, notifications, reservations, markNotificationsRead, reopenRejectedHotel } = useApp()
+  const { t, lang, role, notifications, reservations, markNotificationsRead, markNotificationsUnread, reopenRejectedHotel } = useApp()
   const agency = role === 'client'
   const kinds = agency ? AGENCY_KINDS : OPS_KINDS
   const seenKey = agency ? 'talk-popup-seen' : 'agency-decision-popup-seen'
@@ -106,9 +106,16 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
       }
       reopened++
     }
-    markNotificationsRead(list.map((n) => n.id))
+    const ids = list.map((n) => n.id)
+    markNotificationsRead(ids)
     setBusy(false)
     if (reopened) toast.success(t.talkReopenDone(reopened), { duration: 8000 })
+    // Pressed by mistake: one click brings them back (the bell can also do it later).
+    else
+      toast(t.notificationsMarkedRead(ids.length), {
+        duration: 10_000,
+        action: { label: t.notificationsUndo, onClick: () => markNotificationsUnread(ids) },
+      })
   }
 
   const chatReservation = chat ? reservations.find((r) => r.id === chat) : undefined
@@ -161,9 +168,11 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
             </h2>
             <p className="text-xs text-white/90">{agency ? t.talkPopupAgencyDesc : t.decisionPopupDesc}</p>
           </div>
-          <button type="button" onClick={() => setFolded(true)} aria-label={t.popupFold} title={t.popupFold} className="rounded-sm p-1 hover:bg-white/15">
-            <ChevronDown className="size-4" aria-hidden="true" />
-          </button>
+          {!agency && (
+            <button type="button" onClick={() => setFolded(true)} aria-label={t.popupFold} title={t.popupFold} className="rounded-sm p-1 hover:bg-white/15">
+              <ChevronDown className="size-4" aria-hidden="true" />
+            </button>
+          )}
         </header>
         <ul className="flex flex-col divide-y overflow-y-auto">
           {items.map((n) => {

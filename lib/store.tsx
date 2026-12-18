@@ -101,6 +101,8 @@ interface AppContextValue {
   notifications: AppNotification[]
   /** Marks the given notifications read (all when omitted). */
   markNotificationsRead: (ids?: number[]) => void
+  /** Undo a mistaken "확인": these notifications are unread (and show in the popups) again. */
+  markNotificationsUnread: (ids: number[]) => void
 }
 
 export interface DeletedRecord {
@@ -838,6 +840,20 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [mutateNotifications, failed],
   )
 
+  const markNotificationsUnread = useCallback(
+    (ids: number[]) => {
+      if (!ids.length) return
+      mutateNotifications((prev = []) => prev.map((n) => (ids.includes(n.id) ? { ...n, readAt: null } : n)), { revalidate: false })
+      supabase()
+        .rpc('mark_notifications_unread', { p_ids: ids })
+        .then(({ error }) => {
+          if (error) failed(error)
+          mutateNotifications()
+        })
+    },
+    [mutateNotifications, failed],
+  )
+
   // New notifications for others may be waiting to be emailed (e.g. right after sign-in).
   // The D-30 출확 alarms are created here too: whoever opens the app first each day makes them (once per group).
   useEffect(() => {
@@ -1021,6 +1037,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       reviewAgencyBilling,
       notifications,
       markNotificationsRead,
+      markNotificationsUnread,
     }),
     [
       lang,
@@ -1064,6 +1081,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       reviewAgencyBilling,
       notifications,
       markNotificationsRead,
+      markNotificationsUnread,
     ],
   )
 
@@ -1127,6 +1145,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),
       markNotificationsRead: () => {},
+      markNotificationsUnread: () => {},
     }
   }, [parent, staff, message])
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

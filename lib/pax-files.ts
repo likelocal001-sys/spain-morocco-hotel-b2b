@@ -459,11 +459,10 @@ export const DEFAULT_BLOCK: RoomCounts = { single: 3, twin: 15, triple: 0 }
 /** Twins always kept on top of one twin per two guests, in case of last-minute changes. */
 export const SPARE_TWINS = 2
 /**
- * Head counts move a lot until a month before departure: the weekly status sheet changes nothing before this
- * many days, and from then on rooms follow it both ways. Twins held are never reduced earlier either.
+ * Head counts move a lot until a month before departure: rooms are added whenever more guests sign up, but
+ * twins held are only reduced from this many days before departure.
  */
-export const STATUS_FROM_DAYS = 32
-export const REDUCE_FROM_DAYS = STATUS_FROM_DAYS
+export const REDUCE_FROM_DAYS = 32
 
 /** Days left before departure, counted on the hotels' calendar (Madrid), the same way the database does. */
 export function daysToDeparture(checkIn: string, now = new Date()) {
@@ -497,20 +496,19 @@ export function twinReductionTooEarly(heldTwin: number, nextTwin: number, days: 
   return nextTwin < heldTwin && days > REDUCE_FROM_DAYS && !departureConfirmed
 }
 
-export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero' | 'early'
+export type StatusAction = 'increase' | 'decrease' | 'hold' | 'none' | 'zero'
 
 /**
  * What a weekly status sheet line means for a group's block (twins only; singles and triples follow
  * the rooming list): twins needed = guests / 2 rounded up, plus two spare.
- *  - more than 32 days before departure and not confirmed (출확) → nothing changes yet ("early")
- *  - more needed than held → increase
- *  - fewer needed → reduce to the need (spare kept)
+ *  - more needed than held → increase, whenever it is
+ *  - fewer needed, departure within 32 days or confirmed (출확) → reduce to the need (spare kept)
+ *  - fewer needed, departure further away and not confirmed → keep the block
  */
 export function statusSheetProposal(current: RoomCounts, pax: number, daysToDeparture: number, departureConfirmed = false) {
   const needed: RoomCounts = { ...current, twin: twinsNeeded(pax) }
   let action: StatusAction
-  if (needed.twin !== current.twin && daysToDeparture > STATUS_FROM_DAYS && !departureConfirmed) action = 'early'
-  else if (pax <= 0) action = 'zero'
+  if (pax <= 0) action = 'zero'
   else if (needed.twin > current.twin) action = 'increase'
   else if (needed.twin === current.twin) action = 'none'
   else action = daysToDeparture <= REDUCE_FROM_DAYS || departureConfirmed ? 'decrease' : 'hold'

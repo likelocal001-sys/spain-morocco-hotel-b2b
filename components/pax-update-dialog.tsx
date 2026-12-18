@@ -150,7 +150,6 @@ export function PaxUpdateDialog({
       const warnings: string[] = []
       if (byDate) warnings.push(t.paxMatchedByDate.replace('{ref}', row.ref))
       if (p.action === 'zero') warnings.push(t.paxZero)
-      if (p.action === 'early') warnings.push(t.paxEarly.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
       if (p.action === 'hold') warnings.push(t.paxHoldFar.replace('{days}', String(days)).replace('{need}', String(p.needed.twin)))
       if (p.action === 'decrease') {
         warnings.push(

@@ -730,8 +730,8 @@ const ko = {
     depositNone: '없음',
     depositYes: '있음',
     depositPercent: '총액의 %',
-    evidence: '조건 메일 캡쳐 (요금·디파짓 · 필수 · 고객사에 보입니다)',
-    evidenceHint: '고객사가 이 캡쳐를 보고 결제 일정·취소 규정을 판단합니다. 커미션·넷가·직원 서명은 가리고 올리세요.',
+    evidence: '견적·조건 메일 캡처 (필수 · 고객사에 보입니다)',
+    evidenceHint: '견적 메일과 조건 메일이 따로 왔으면 "추가"로 둘 다 올리고, 한 메일에 다 있으면 1장만 올리면 됩니다. 고객사가 이 캡처를 새 창에서 보고 결제 일정·취소 규정을 판단합니다. 커미션·넷가·직원 서명은 가리고 올리세요.',
     summary: '저장될 견적 (호텔 메일과 비교하세요)',
     total: (nights: number) => `총액 (${nights}박)`,
     depositAmount: (pct: number, amount: string) => `디파짓 ${pct}%${amount ? ` = ${amount}` : ''}`,
@@ -2232,8 +2232,8 @@ const es: Dict = {
     depositNone: 'No',
     depositYes: 'Sí',
     depositPercent: '% del total',
-    evidence: 'Captura del correo de condiciones (tarifas, depósito · obligatoria · la ve la agencia)',
-    evidenceHint: 'La agencia decide con esta captura (plazos de pago, cancelación). Tape comisión, precio neto y firmas antes de subirla.',
+    evidence: 'Captura del correo de cotización y condiciones (obligatoria · la ve la agencia)',
+    evidenceHint: 'Si la cotización y las condiciones llegaron en correos distintos, añada las dos con «Añadir»; si están en un solo correo, basta una captura. La agencia la abre en una pestaña nueva para decidir pagos y cancelación. Oculte comisión, neto y firmas.',
     summary: 'Cotización que se guardará (compárela con el correo del hotel)',
     total: (nights: number) => `Total (${nights} noches)`,
     depositAmount: (pct: number, amount: string) => `Depósito ${pct} %${amount ? ` = ${amount}` : ''}`,
@@ -3084,8 +3084,8 @@ export const NEGOTIATION_STEP_LABELS: Record<NegotiationStep, Record<Lang, strin
 /** Steps that can only be ticked by attaching a screenshot of the email that proves them. */
 export const EVIDENCE_STEP_HINTS: Partial<Record<NegotiationStep, Record<Lang, string>>> = {
   optionHeld: {
-    ko: '호텔이 보낸 견적·조건(블록) 메일 캡처 · 고객사에 그대로 보입니다 (커미션·넷가·직원 서명은 가리세요)',
-    es: 'Captura del correo de cotización y condiciones (bloqueo) del hotel · la agencia la verá (oculte comisión, neto y firmas)',
+    ko: '호텔 견적 메일·조건(블록) 메일 캡처 · 따로 왔으면 여러 장, 한 메일이면 1장 · 고객사에 그대로 보입니다 (커미션·넷가·직원 서명은 가리세요)',
+    es: 'Captura de los correos de cotización y condiciones (bloqueo) · varias si llegaron por separado, una si es un solo correo · la agencia la verá (oculte comisión, neto y firmas)',
   },
   invoiceReceived: { ko: '호텔이 보낸 인보이스 (고객사도 볼 수 있습니다)', es: 'Factura enviada por el hotel (la agencia también la verá)' },
 }

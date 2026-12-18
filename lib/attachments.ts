@@ -68,6 +68,33 @@ export async function downloadAttachment(file: AttachedFile): Promise<DownloadRe
   return 'ok'
 }
 
+/**
+ * Opens the stored file in a new tab to look at (images and PDFs show in the browser). The tab is opened during
+ * the click, before the link is signed, so popup blockers let it through.
+ */
+export async function viewAttachment(file: AttachedFile): Promise<DownloadResult> {
+  if (!file.path) return 'legacy'
+  const win = window.open('', '_blank')
+  const { data, error } = await createClient().storage.from(ATTACHMENT_BUCKET).createSignedUrl(file.path, 300)
+  if (error || !data?.signedUrl) {
+    win?.close()
+    return 'failed'
+  }
+  if (win) {
+    win.opener = null
+    win.location.href = data.signedUrl
+  } else {
+    const link = document.createElement('a')
+    link.href = data.signedUrl
+    link.target = '_blank'
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  }
+  return 'ok'
+}
+
 /** The stored file's bytes (e.g. to show an order Excel in the page). */
 export async function readAttachment(file: AttachedFile): Promise<ArrayBuffer> {
   if (!file.path) throw new Error('legacy')

@@ -1995,3 +1995,58 @@ test.describe('hotel inquiries', () => {
     await expect(page.getByRole('button', { name: /확정 메일 올리기/ })).toHaveCount(0)
   })
 })
+
+test.describe('releasing a block the agency was asked to confirm', () => {
+  test('step 4 comes off only with a reason, which the agency reads in the chat', async ({ page, context, browser }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    const block = { at: '2026-12-02T10:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno', evidence: { name: 'b.png', size: 68, path: 'evidence/e2e-hotel.png' } }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+        negotiation: {
+          'E2E-2-s1': {
+            steps: ['quoteRequested', 'quoteReceived', 'optionHeld'],
+            checks: { optionHeld: block },
+            rates: { single: 80, twin: 100 },
+            deposit: 0,
+            confirmBy: '2027-01-15',
+            quote: { at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'respuesta.png', size: 3, path: 'evidence/old.png' } },
+          },
+        },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog').first()
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await dialog.getByRole('checkbox', { name: /호텔 조건 메일 → 고객사 확정 요청/ }).click()
+    const release = page.getByRole('dialog', { name: '블록(4단계)을 해제합니다' })
+    await expect(release).toContainText('고객사가 지금 확정하고 있을 수 있습니다')
+    const confirm = release.getByRole('button', { name: '사유 남기고 해제' })
+    await expect(confirm).toBeDisabled()
+    // Cancelled: nothing changes.
+    await release.getByRole('button', { name: '취소' }).click()
+    const steps = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].steps
+    expect(await steps()).toContain('optionHeld')
+    await dialog.getByRole('checkbox', { name: /호텔 조건 메일 → 고객사 확정 요청/ }).click()
+    await release.getByLabel(/해제 사유/).fill('El hotel canceló el bloqueo')
+    await confirm.click()
+    await expect(release).toBeHidden()
+    await expect.poll(steps).not.toContain('optionHeld')
+
+    // The agency is told, with the reason, and sees it in the chat.
+    const agencyContext = await browser.newContext()
+    await signIn(agencyContext, 'agency')
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    const popup = agency.getByRole('alertdialog').filter({ hasText: '운영팀이 호텔 블록을 해제했습니다' })
+    await expect(popup).toContainText('El hotel canceló el bloqueo')
+    await popup.getByRole('button', { name: '대화' }).click()
+    await expect(agency.getByRole('dialog').getByText('El hotel canceló el bloqueo')).toBeVisible()
+    await agencyContext.close()
+  })
+})

@@ -479,6 +479,21 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'release_block') {
+      // Same rules as public.release_block: operations, a reason, a held block; chat entry and the agency told.
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      const stay = (row?.data.stays ?? []).find((s) => s.id === args.p_stay)
+      const neg = row?.data.negotiation?.[args.p_stay]
+      const reason = String(args.p_reason ?? '').trim()
+      if (user.role === 'client' || !stay || !neg?.steps?.includes('optionHeld')) return send(res, 400, { message: 'not blocked', code: 'P0001' })
+      if (reason.length < 3) return send(res, 400, { message: 'a reason is required', code: 'P0001' })
+      const { optionHeld: _held, ...checks } = neg.checks ?? {}
+      row.data = { ...row.data, negotiation: { ...row.data.negotiation, [args.p_stay]: { ...neg, steps: neg.steps.filter((x) => x !== 'optionHeld'), checks } } }
+      talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'unblock', side: 'ops', text: reason, byId: user.id, byName: user.full_name })
+      notifyOps(row, 'hotel_unblocked', args.p_stay, reason, USERS.agency.id)
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
     if (rpc[1] === 'reopen_rejected_hotel') {
       const row = state.reservations.find((r) => r.id === args.p_reservation)
       const stay = (row?.data.stays ?? []).find((s) => s.id === args.p_stay)

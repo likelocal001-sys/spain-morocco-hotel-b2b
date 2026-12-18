@@ -88,6 +88,8 @@ interface AppContextValue {
   postHotelTalk: (reservationId: string, stayId: string | undefined, text: string) => Promise<boolean>
   /** Operations: release a rejected hotel's block so the agency sees "(negotiating)" while a new one is found. */
   reopenRejectedHotel: (reservationId: string, stayId: string, text?: string) => Promise<boolean>
+  /** Operations: release a block the agency was asked to confirm, with a reason (chat + agency notified). */
+  releaseBlock: (reservationId: string, stayId: string, reason: string) => Promise<boolean>
   answerRequest: (
     reservationId: string,
     stayId: string,
@@ -436,6 +438,15 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
       return
     }
+    if (message.includes('block_release_needs_reason')) {
+      toast.error(t.blockReleaseNeedsReason, { duration: 12000 })
+      return
+    }
+    if (message.includes('hotel not booked yet')) {
+      // The agency answered a hotel whose block operations had just released.
+      toast.error(t.unblockedMeanwhile, { duration: 12000 })
+      return
+    }
     if (message.includes('special_condition:')) {
       // The database refused to secure a hotel that leaves a 5★ / Parador condition impossible.
       toast.error(t.condServerRefused, { duration: 12000 })
@@ -615,6 +626,21 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   const reopenRejectedHotel = useCallback(
     async (reservationId: string, stayId: string, text?: string) => {
       const { data, error } = await supabase().rpc('reopen_rejected_hotel', { p_reservation: reservationId, p_stay: stayId, p_text: text ?? null })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      savedFromRpc(reservationId, data)
+      return true
+    },
+    [savedFromRpc, failed],
+  )
+
+  const releaseBlock = useCallback(
+    async (reservationId: string, stayId: string, reason: string) => {
+      // After this screen's own saves of the booking, so none of them lands on top of the release.
+      await saveReservationRow.enqueue(reservationId, undefined, async (base) => base).catch(() => null)
+      const { data, error } = await supabase().rpc('release_block', { p_reservation: reservationId, p_stay: stayId, p_reason: reason })
       if (error || !data) {
         failed(error)
         return false
@@ -1036,6 +1062,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       rejectHotel,
       postHotelTalk,
       reopenRejectedHotel,
+      releaseBlock,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1080,6 +1107,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       rejectHotel,
       postHotelTalk,
       reopenRejectedHotel,
+      releaseBlock,
       answerRequest,
       submitAgencyBilling,
       reviewAgencyBilling,
@@ -1145,6 +1173,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       rejectHotel: later(false),
       postHotelTalk: later(false),
       reopenRejectedHotel: later(false),
+      releaseBlock: later(false),
       answerRequest: later(false),
       submitAgencyBilling: later(false),
       reviewAgencyBilling: later(false),

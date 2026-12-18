@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckCheck, MessageCircle, RotateCcw, Send, XCircle } from 'lucide-react'
+import { CheckCheck, LockOpen, MessageCircle, RotateCcw, Send, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatShortDate, getStays } from '@/lib/format'
@@ -111,7 +111,7 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
                         className={cn(
                           'rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap text-black shadow-sm',
                           own ? 'rounded-tr-sm bg-[#FEE500]' : 'rounded-tl-sm bg-white',
-                          e.kind === 'reject' && 'ring-2 ring-destructive',
+                          (e.kind === 'reject' || e.kind === 'unblock') && 'ring-2 ring-destructive',
                           e.kind === 'approve' && 'ring-2 ring-success',
                         )}
                       >
@@ -119,17 +119,19 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
                           <span
                             className={cn(
                               'mb-0.5 flex items-center gap-1 text-xs font-bold',
-                              e.kind === 'reject' ? 'text-destructive' : e.kind === 'approve' ? 'text-success' : 'text-slate-700',
+                              e.kind === 'reject' || e.kind === 'unblock' ? 'text-destructive' : e.kind === 'approve' ? 'text-success' : 'text-slate-700',
                             )}
                           >
                             {e.kind === 'reject' ? (
                               <XCircle className="size-3.5" aria-hidden="true" />
                             ) : e.kind === 'approve' ? (
                               <CheckCheck className="size-3.5" aria-hidden="true" />
+                            ) : e.kind === 'unblock' ? (
+                              <LockOpen className="size-3.5" aria-hidden="true" />
                             ) : (
                               <RotateCcw className="size-3.5" aria-hidden="true" />
                             )}
-                            {e.kind === 'reject' ? t.talkRejected : e.kind === 'approve' ? t.talkApproved : t.talkReopened}
+                            {e.kind === 'reject' ? t.talkRejected : e.kind === 'approve' ? t.talkApproved : e.kind === 'unblock' ? t.talkUnblocked : t.talkReopened}
                           </span>
                         )}
                         {label && <span className="mb-0.5 block text-[11px] text-slate-600">{label}</span>}

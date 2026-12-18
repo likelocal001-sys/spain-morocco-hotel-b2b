@@ -36,6 +36,7 @@ export function CheckItem({
   disabled = false,
   disabledHint,
   multiple = true,
+  onUncheck,
   onChange,
 }: {
   label: string
@@ -48,6 +49,8 @@ export function CheckItem({
   disabledHint?: string
   /** The email may take several screenshots (not for a single document such as the hotel's invoice). */
   multiple?: boolean
+  /** Unticking goes through the caller instead (e.g. a reason is required). */
+  onUncheck?: () => void
   onChange: (on: boolean, record?: CheckRecord) => void
 }) {
   const { t, lang, profile } = useApp()
@@ -76,7 +79,8 @@ export function CheckItem({
   function handleToggle(on: boolean) {
     if (on && disabled) return
     if (!on) {
-      if (record?.evidence) setConfirmingUncheck(true)
+      if (onUncheck) onUncheck()
+      else if (record?.evidence) setConfirmingUncheck(true)
       else onChange(false)
       return
     }

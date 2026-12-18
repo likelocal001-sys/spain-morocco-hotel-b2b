@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 const OPS_KINDS = new Set(['hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
 /** Ledger news (finance members only receive ledger_charge). */
 export const LEDGER_KINDS = new Set(['ledger_charge', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
-export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened', 'ledger_charge'])
+export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened', 'hotel_unblocked', 'ledger_charge'])
 /** Opens the finance dialog (agency) or the ledger tab (operations). */
 export const OPEN_FINANCE_EVENT = 'open-finance'
 

@@ -255,7 +255,8 @@ async function handle(req, res) {
       res.writeHead(200, { 'Content-Type': 'application/octet-stream' })
       return res.end(stored)
     }
-    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Disposition': 'attachment; filename="proof.png"' })
+    // As Supabase Storage: saved as a file only when the link asks for a download, otherwise shown in the browser.
+    res.writeHead(200, { 'Content-Type': 'image/png', ...(url.searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="proof.png"' } : {}) })
     return res.end(PNG)
   }
 

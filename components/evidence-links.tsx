@@ -2,7 +2,7 @@
 
 import { Paperclip, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { downloadAttachment } from '@/lib/attachments'
+import { viewAttachment } from '@/lib/attachments'
 import { useApp } from '@/lib/store'
 import type { AttachedFile } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ export function splitFiles(files: AttachedFile[]): { evidence?: AttachedFile; ex
 }
 
 /**
- * Opens the captures of one email. One file: the label is the link. Several: the label, then one numbered
+ * Opens the captures of one email, each in a new tab. One file: the label is the link. Several: the label, then one numbered
  * link per screenshot.
  */
 export function EvidenceLinks({
@@ -33,7 +33,7 @@ export function EvidenceLinks({
   const { t } = useApp()
   if (files.length === 0) return null
   const open = async (file: AttachedFile) => {
-    if ((await downloadAttachment(file)) !== 'ok') toast.error(t.downloadFailed)
+    if ((await viewAttachment(file)) !== 'ok') toast.error(t.downloadFailed)
   }
   const link = 'font-medium text-primary underline-offset-2 hover:underline'
   if (files.length === 1) {
@@ -76,7 +76,7 @@ export function EvidenceFileList({ files, onRemove }: { files: AttachedFile[]; o
           <button
             type="button"
             onClick={async () => {
-              if ((await downloadAttachment(file)) !== 'ok') toast.error(t.downloadFailed)
+              if ((await viewAttachment(file)) !== 'ok') toast.error(t.downloadFailed)
             }}
             className="min-w-0 truncate font-medium text-success hover:underline"
           >

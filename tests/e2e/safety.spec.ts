@@ -265,7 +265,7 @@ test.describe('password reset', () => {
 })
 
 test.describe('negotiation checklist', () => {
-  test('nothing can be ticked before a hotel is chosen; with a hotel it can', async ({ page, context }) => {
+  test('only the quote request can be ticked before a hotel is chosen; with a hotel the rest can', async ({ page, context }) => {
     const admin = { id: ADMIN_ID, name: 'Ops Uno' }
     await mock('/__edit', {
       id: 'E2E-2',
@@ -283,7 +283,12 @@ test.describe('negotiation checklist', () => {
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: '모두 펼치기' }).click()
     await expect(dialog.getByText('먼저 호텔을 선택해야 체크할 수 있습니다').first()).toBeVisible()
-    await expect(dialog.getByRole('checkbox', { name: /견적 요청 발송/ })).toBeDisabled()
+    // Quote requests go to many hotels at once: step 1 is ticked before one is chosen; step 2 waits for it.
+    await expect(dialog.getByRole('checkbox', { name: /호텔 견적 수신/ })).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: /견적 요청 발송/ }).click()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].steps)
+      .toContain('quoteRequested')
     await expect(dialog.getByRole('checkbox', { name: /바우처 발송/ })).toBeDisabled()
     await expect(dialog.getByText('모든 일정에 호텔을 배정한 뒤 체크할 수 있습니다')).toBeVisible()
     // No rates or estimate before the hotel: numbers typed earlier are not shown as a price.
@@ -1201,7 +1206,10 @@ test.describe('agency approval of booked hotels', () => {
     await expect(popup).toContainText('T €105')
     await expect(popup).toContainText('디파짓 30%')
     await expect(popup).not.toContainText('Hotel Segundo')
-    await expect(popup.getByRole('button', { name: '호텔 메일 보기' })).toBeVisible()
+    // The hotel's email opens in a new tab to look at.
+    const [tab] = await Promise.all([page.waitForEvent('popup'), popup.getByRole('button', { name: '호텔 메일 보기' }).click()])
+    await expect.poll(() => tab.url()).toContain('p1.png')
+    await tab.close()
     const box = await popup.boundingBox()
     const view = page.viewportSize()!
     expect(box!.x + box!.width).toBeGreaterThan(view.width - 40)

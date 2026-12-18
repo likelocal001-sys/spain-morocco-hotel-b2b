@@ -722,11 +722,12 @@ function StayCard({
                   evidenceHint={EVIDENCE_STEP_HINTS[step]?.[lang]}
                   multiple={step !== 'invoiceReceived'}
                   disabled={
-                    !hotel ||
+                    // Quote requests go out to many hotels before one is chosen; every later step is that hotel's.
+                    (!hotel && step !== 'quoteRequested') ||
                     (step === 'invoiceReceived' && !checked && approval !== 'approved') ||
                     (step === 'optionHeld' && !checked && Boolean(breaksText))
                   }
-                  disabledHint={!hotel ? (i === 0 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
+                  disabledHint={!hotel ? (i === 1 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
                   onChange={(on, record) => {
                     const patch = {
                       steps: toggle<NegotiationStep>(negotiation.steps, step, on),

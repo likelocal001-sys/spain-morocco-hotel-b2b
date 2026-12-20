@@ -111,3 +111,40 @@ export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) =>
   }
   return { total: Math.round(total * 100) / 100, confirmed, stays: stays.length, unpriced }
 }
+
+export interface RoomLine {
+  type: 'single' | 'twin' | 'triple'
+  rooms: number
+  /** Price per room and night; undefined when the hotel gave none for this type. */
+  rate?: number
+  /** rooms × rate × nights. */
+  amount?: number
+}
+
+/**
+ * What the group books at one hotel: each stay there with rooms × rate × nights per room type, and the total.
+ * Rates as the stay shows them (this booking's quote, else the hotel's rates). `complete` is false when a booked
+ * room type has no rate. `bookedOnly` (the agency): only the stays where this hotel is booked, as the agency sees them.
+ */
+export function hotelBill(r: Reservation, hotel: Hotel, { bookedOnly = false }: { bookedOnly?: boolean } = {}) {
+  const types = ['single', 'twin', 'triple'] as const
+  const stays = getStays(r)
+    .filter((s) => s.hotelId === hotel.id && (!bookedOnly || hotelBooked(r, s)))
+    .map((stay) => {
+      const nights = nightsBetween(stay.checkIn, stay.checkOut)
+      const base = stayRates(r, stay, hotel)
+      const n = r.negotiation?.[stay.id]
+      const rates = { ...base, triple: n?.rates?.triple ?? n?.rate ?? hotel.rates?.triple }
+      const lines: RoomLine[] = types
+        .filter((type) => (r.rooms?.[type] ?? 0) > 0)
+        .map((type) => {
+          const rate = rates[type]
+          const rooms = r.rooms[type]
+          return { type, rooms, rate, amount: rate == null ? undefined : Math.round(rate * rooms * nights * 100) / 100 }
+        })
+      const total = lines.reduce((sum, l) => sum + (l.amount ?? 0), 0)
+      return { stay, nights, lines, total: Math.round(total * 100) / 100, complete: lines.every((l) => l.amount != null) }
+    })
+  const total = Math.round(stays.reduce((sum, s) => sum + s.total, 0) * 100) / 100
+  return { stays, total, complete: stays.every((s) => s.complete) }
+}

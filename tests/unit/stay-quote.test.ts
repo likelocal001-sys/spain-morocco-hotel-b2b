@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assignHotelPatch } from '@/lib/inquiries'
 import { checkQuote, depositOf, stayTotal } from '@/lib/stay-quote'
-import { approvalState, confirmedHotelsTotal } from '@/lib/hotel-approval'
+import { approvalState, confirmedHotelsTotal, hotelBill } from '@/lib/hotel-approval'
 import type { Hotel, Reservation } from '@/lib/types'
 
 const rooms = { single: 1, twin: 10, triple: 0 }
@@ -91,4 +91,33 @@ test('confirmed total: only the hotels the agency confirmed, rooms × confirmed 
   const withTriple = { ...r, rooms: { ...rooms, triple: 2 } } as Reservation
   assert.deepEqual(confirmedHotelsTotal(withTriple, () => undefined), { total: 0, confirmed: 2, stays: 3, unpriced: 2 })
   assert.equal(confirmedHotelsTotal(withTriple, () => ({ rates: { triple: 130 } }) as unknown as Hotel).total, (90 + 1100 + 260) * 2 + (80 + 1000 + 260))
+})
+
+test('hotel bill: each stay at the hotel, rooms × rate × nights per room type, and the total', () => {
+  const hotel = { id: 'a', nameEs: 'A', city: 'Madrid', stars: 4, rates: { single: 80, twin: 100 } } as Hotel
+  const r = {
+    id: 'r',
+    rooms: { single: 3, twin: 10, triple: 1 },
+    stays: [
+      { id: 's1', city: 'Madrid', checkIn: '2027-01-14', checkOut: '2027-01-15', stars: 4, hotelId: 'a', requestTags: [] },
+      { id: 's2', city: 'Madrid', checkIn: '2027-01-15', checkOut: '2027-01-17', stars: 4, hotelId: 'a', requestTags: [] },
+      { id: 's3', city: 'Toledo', checkIn: '2027-01-17', checkOut: '2027-01-18', stars: 4, hotelId: 'b', requestTags: [] },
+    ],
+    negotiation: { s1: { steps: [], rates: { single: 85, twin: 105, triple: 130 } } },
+  } as unknown as Reservation
+  const bill = hotelBill(r, hotel)
+  assert.deepEqual(bill.stays.map((s) => s.stay.id), ['s1', 's2'])
+  assert.deepEqual(bill.stays[0].lines, [
+    { type: 'single', rooms: 3, rate: 85, amount: 255 },
+    { type: 'twin', rooms: 10, rate: 105, amount: 1050 },
+    { type: 'triple', rooms: 1, rate: 130, amount: 130 },
+  ])
+  // The second stay has no quote of its own: the hotel's rates, no triple rate.
+  assert.deepEqual(bill.stays[1].lines[2], { type: 'triple', rooms: 1, rate: undefined, amount: undefined })
+  assert.equal(bill.stays[1].total, (240 + 1000) * 2)
+  assert.equal(bill.total, 1435 + 2480)
+  assert.equal(bill.complete, false)
+  // The agency: only where the hotel is booked (step optionHeld).
+  const held = { ...r, negotiation: { ...r.negotiation, s2: { steps: ['optionHeld'] } } } as unknown as Reservation
+  assert.deepEqual(hotelBill(held, hotel, { bookedOnly: true }).stays.map((s) => s.stay.id), ['s2'])
 })

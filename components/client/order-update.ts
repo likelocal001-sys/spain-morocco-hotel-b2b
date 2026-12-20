@@ -13,7 +13,8 @@ import type { OrderFlight, Reservation, ScheduleDay, SpecialCondition } from '@/
  * "TON 1002 57 TW" (name in the system) are all departure 10/02, number 57.
  */
 export function groupRef(name: string): { prefix: string; mmdd: string; seq?: string } | undefined {
-  const m = name.toUpperCase().match(/^([A-Z]+)[\s\-_]*(\d{4})(?:[\s\-_]*(\d{1,3}))?(?!\d)/)
+  // "KCT01087325": departure 01/08 followed by the agency's own booking code (4+ digits), not a number.
+  const m = name.toUpperCase().match(/^([A-Z]+)[\s\-_]*(\d{4})(?:\d{4,}|[\s\-_]*(\d{1,3}))?(?!\d)/)
   if (!m) return undefined
   return { prefix: m[1], mmdd: m[2], ...(m[3] ? { seq: String(Number(m[3])) } : {}) }
 }
@@ -73,7 +74,8 @@ const looksLikeUrl = (s: string) => /^https?:\/\//i.test(s.trim())
  * Stays are paired by city (same check-in first, else the closest one) so a stay keeps its id, hotel and
  * requests when its dates move; stays only in the sheet are added and stays no longer in it are dropped.
  */
-export function mergeOrderForm(existing: BookingFormState, order: BookingFormState): BookingFormState {
+export function mergeOrderForm(existing: BookingFormState, sheet: BookingFormState): BookingFormState {
+  const order = { ...sheet, stays: keepSplitStays(existing.stays, sheet.stays) }
   const used = new Set<string>()
   const pairs = new Map<string, BookingFormState['stays'][number]>()
   const sameCity = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -123,6 +125,26 @@ export function mergeOrderForm(existing: BookingFormState, order: BookingFormSta
     // The title of a TON sheet is the product name; a link written there replaces the saved one.
     productUrl: looksLikeUrl(order.productUrl) || !existing.productUrl.trim() ? order.productUrl : existing.productUrl,
   }
+}
+
+/**
+ * A stay of the sheet ("BCN 2 nights") that the booking already holds as several consecutive stays of that
+ * city covering exactly the same nights (split by operations, each with its own hotel) stays split.
+ */
+function keepSplitStays(existing: BookingFormState['stays'], sheet: BookingFormState['stays']) {
+  const sameCity = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  return sheet.flatMap((s) => {
+    const pieces: BookingFormState['stays'] = []
+    let at = s.checkIn
+    while (at < s.checkOut) {
+      const next = existing.find((e) => sameCity(e.city, s.city) && e.checkIn === at && e.checkOut > at && e.checkOut <= s.checkOut)
+      if (!next) return [s]
+      pieces.push(next)
+      at = next.checkOut
+    }
+    if (pieces.length < 2) return [s]
+    return pieces.map((p, i) => ({ ...s, id: `${s.id}-${i}`, checkIn: p.checkIn, checkOut: p.checkOut }))
+  })
 }
 
 export type OrderChange =

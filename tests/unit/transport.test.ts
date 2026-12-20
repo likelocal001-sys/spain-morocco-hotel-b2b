@@ -1,7 +1,7 @@
 // How the group moves between cities (icons next to each city) and the order's SCHEDULE table. Run: pnpm test:unit
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseOrderGrid, readFlights, readSchedule, type Grid } from '@/lib/excel-order'
+import { parseBookingSheet, parseOrderGrid, readFlights, readSchedule, type Grid } from '@/lib/excel-order'
 import { stayLegs } from '@/lib/transport'
 import type { Reservation, Stay } from '@/lib/types'
 
@@ -106,4 +106,66 @@ test('order sheet: no SCHEDULE table → empty schedule, booking still parsed', 
   assert.deepEqual(order.schedule, [])
   assert.deepEqual(order.flights, [])
   assert.equal(order.stays.length, 2)
+})
+
+// "NEW BOOKING SHEET" orders (노랑풍선 KCT): HOTEL RQST lines "08/09 | JAN(1NT) | FAT" and TOUR SKD lines.
+test('booking sheet: nights, grade, schedule and flights are read; January nights after a December date', () => {
+  const sheet: Grid = [
+    ['T O. ', 'TON', null, null, null, null, 'DATE : ', d('2026-12-03'), null, null, null],
+    ['FROM. ', '담당 드림', null, null, null, null, null, null, null, null, null],
+    ['NEW BOOKING SHEET', null, null, null, null, null, null, null, null, null, null],
+    ['REF', 'KCT01087325노랑-스포특급1박10일KE(LIS-MAD)', null, null, null, null, null, null, null, null, null],
+    ['1. PAX              ', null, ': 25PAX, 12TWN+1SGL', null, null, null, null, null, null, null, null],
+    ['2. SEL DEP DATE ', null, d('2027-01-08'), d('2027-01-08'), null, null, null, null, null, null, null],
+    ['3. CNDN.         ', null, ": DELUXE & FIRST CLASS WZ AM B'FAST", null, null, null, null, null, null, null, null],
+    ['4. INCL.', null, '1>E/FEE : 성가족, 세비야대성당', null, null, null, null, null, null, null, null],
+    ['6. REMARK', null, null, null, null, null, null, null, null, null, null],
+    ['1> 일정URL: http://ybt.gl/abc', null, null, null, null, null, null, null, null, null, null],
+    ['2> 전 일정 1급(4성)+특급호텔(5성급) 1박 포함입니다.', null, null, null, null, null, null, null, null, null, null],
+    ['7. HOTEL RQST : 08NTS 10DYS. 12TWN+1SGL', null, null, null, null, null, null, null, null, null, null],
+    ['08/09', 'JAN(1NT)', 'FAT', null, null, null, null, null, null, null, null],
+    ['09/11', 'JAN(2NT)', 'SVQ', null, null, null, null, null, null, null, null],
+    ['11/12', 'JAN(1NT)', 'BCN', null, null, null, null, null, null, null, null],
+    ['8. ROOMING LIST : 25PAX', null, null, null, null, null, null, null, null, null, null],
+    ['9. TOUR SKD (03NTS)', null, null, null, null, null, null, null, null, null, '1일차 메모'],
+    [d('2027-01-08'), 'Fri', 'ICN/LIS-FAT', null, null, null, 'KE921(ARR.1945)', null, null, null, '메모'],
+    [d('2027-01-09'), 'Sat', 'FAT(CS)-SVQ(CS)', null, null, null, null, null, '[L:L/D:L]', null, null],
+    [d('2027-01-11'), 'Mon', 'SVQ-RON(CS)-GRX(CS)/BCN', null, null, null, 'VY', null, '[L:K/D:L]', null, null],
+    [d('2027-01-12'), 'Tue', 'BCN(CS)/ICN', null, null, null, 'KE914(ARR.2125)', null, '[L:L]', null, '피크닉 2회'],
+    ['*감사합니다*', null, null, null, null, null, null, null, null, null, null],
+  ]
+  // The usual reader falls back to this format.
+  const o = parseOrderGrid(sheet, '수배서')
+  assert.deepEqual(o.stays, parseBookingSheet(sheet, '수배서')!.stays)
+  assert.equal(o.groupName, 'KCT01087325')
+  assert.equal(o.title, 'http://ybt.gl/abc')
+  assert.deepEqual(
+    o.stays.map((s) => [s.city, s.checkIn, s.checkOut, s.stars]),
+    [
+      ['Fatima', '2027-01-08', '2027-01-09', 4],
+      ['Sevilla', '2027-01-09', '2027-01-11', 4],
+      ['Barcelona', '2027-01-11', '2027-01-12', 4],
+    ],
+  )
+  assert.equal(o.nights.length, 4)
+  assert.deepEqual(o.conditions.map((c) => [c.kind, c.nights]), [['fiveStar', 1]])
+  assert.ok(!o.hotelText.includes('성가족'))
+  assert.deepEqual(o.warnings, [])
+  assert.deepEqual(o.area.rows.map((r) => r.rowNumber), [12, 13, 14, 15])
+  assert.deepEqual(o.schedule.map((s) => [s.day, s.date, s.route, s.time]), [
+    [1, '2027-01-08', 'ICN/LIS-FAT (KE921)', 'ARR 19:45'],
+    [2, '2027-01-09', 'FAT(CS)-SVQ(CS)', undefined],
+    [3, '2027-01-11', 'SVQ-RON(CS)-GRX(CS)/BCN (VY)', undefined],
+    [4, '2027-01-12', 'BCN(CS)/ICN (KE914)', 'ARR 21:25'],
+  ])
+  assert.deepEqual(o.flights, [
+    { date: '2027-01-08', route: 'ICN / LIS', flight: 'KE921', time: ' / 19:45' },
+    { date: '2027-01-11', route: 'GRX / BCN', flight: 'VY' },
+    { date: '2027-01-12', route: 'BCN / ICN', flight: 'KE914', time: ' / 21:25' },
+  ])
+  // Sevilla → Barcelona flies in from Granada at the end of the day; Fatima → Sevilla is by coach.
+  const stays = o.stays.map((s, i) => stay(`s${i}`, s.city, s.checkIn, s.checkOut))
+  const legs = stayLegs(booking(stays, { schedule: o.schedule }))
+  assert.equal(legs.s1.mode, 'bus')
+  assert.equal(legs.s2.mode, 'plane')
 })

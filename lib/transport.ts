@@ -27,10 +27,13 @@ export function modeFromScheduleText(route: string, from: City, to: City): Trans
   if (/\bAVE\b|RENFE|TRAIN|TREN|기차|열차|고속철|TGV|떼제베/.test(s)) return 'train'
   if (/국내선|항공|FLIGHT|VUELO/.test(s)) return 'plane'
   // Airport pair "BCN/GRX" (or "BCN / GRX") between the two cities of this move.
-  for (const m of s.matchAll(/\b([A-Z]{3})\s*\/\s*([A-Z]{3})\b/g)) {
+  // A stop may sit between the code and the slash: "GRX(CS)/BCN".
+  for (const m of s.matchAll(/\b([A-Z]{3})(?:\([A-Z]+\))?\s*\/\s*([A-Z]{3})\b/g)) {
     const a = cityFromCode(m[1])
     const b = cityFromCode(m[2])
     if ((a === from && b === to) || (a === to && b === from)) return 'plane'
+    // The day ends flying into the next stay from another city of the tour: "SVQ-RON-GRX(CS)/BCN".
+    if (a && b === to && m.index + m[0].length >= s.trimEnd().replace(/\s*\([A-Z0-9]+\)$/, '').length) return 'plane'
   }
   return undefined
 }

@@ -2,8 +2,9 @@ import type { OrderFlight, ScheduleDay, SpecialCondition } from './types'
 import { CITY_INFO } from './i18n'
 
 /**
- * Reads agency order sheets in the TON format ("ATTN / FROM / REF … HOTEL 날짜 | 지역 | 호텔").
- * One worksheet = one group. Only the FROM, REF and HOTEL table are used.
+ * Reads agency order sheets in the TON format ("ATTN / FROM / REF … HOTEL 날짜 | 지역 | 호텔"), and the
+ * "NEW BOOKING SHEET" format ("REF … 7. HOTEL RQST: 08/09 JAN(1NT) FAT", see parseBookingSheet).
+ * One worksheet = one group.
  */
 
 export type GridValue = string | number | Date | null
@@ -338,10 +339,18 @@ export function readHotelText(raw: string): {
   const paradorWord = s.match(/PARADOR|파라도르/)
   if (parador) add('parador', Number(parador[1]), parador[0])
   else if (paradorWord) add('parador', 1, paradorWord[0])
-  const five = s.match(/5\s*(?:\*|성급?|STAR)[^()+]*\(\s*(\d+)\s*N\s*\)?/)
+  const five =
+    s.match(/5\s*(?:\*|성급?|STAR)[^()+]*\(\s*(\d+)\s*N\s*\)?/) ??
+    // "특급호텔(5성급) 1박"
+    s.match(/(?:특급\s*호텔\s*)?\(?\s*5\s*(?:\*|성급?)\s*\)?\s*(\d+)\s*(?:박|N\b)/)
   if (five) add('fiveStar', Number(five[1]), five[0])
   // The base grade is the one that is not tied to a night count, e.g. "ALL 4*" / "4성급".
-  const all = s.match(/ALL\s*(\d)\s*\*/) ?? s.match(/전일정\s*(\d)\s*성급?/) ?? s.match(/(\d)\s*성급/)
+  const all =
+    s.match(/ALL\s*(\d)\s*\*/) ??
+    s.match(/전일정\s*(\d)\s*성급?/) ??
+    // "전 일정 1급(4성)"
+    s.match(/전\s*일정\s*(?:\d\s*급\s*)?\(?\s*(\d)\s*성/) ??
+    s.match(/(\d)\s*성급/)
   const stars = all ? Number(all[1]) : undefined
   const valid = stars && stars >= 2 && stars <= 5 ? stars : undefined
   const starsSnippet = valid && all ? raw.slice(s.indexOf(all[0]), s.indexOf(all[0]) + all[0].length) : undefined
@@ -466,7 +475,11 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [],
       hotelCol = h >= 0 ? h : c + 1
     }
   }
-  if (header < 0) throw new OrderParseError('noHotelTable', sheet)
+  if (header < 0) {
+    const booking = parseBookingSheet(grid, sheet, merges)
+    if (booking) return booking
+    throw new OrderParseError('noHotelTable', sheet)
+  }
 
   const nights: { date: string; city: string; hotel: string; row: number }[] = []
   let lastCity = ''
@@ -508,13 +521,29 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [],
   const excelNights = nights.map((n) => ({ date: n.date, region: n.city, city: cityFromCode(n.city) ?? n.city }))
 
   // HOTEL table region: header row to last night, from the leftmost filled column to the end of the hotel column's merge.
-  const ranges = merges.map(parseRange).filter((r): r is NonNullable<ReturnType<typeof parseRange>> => Boolean(r))
+  const ranges = mergeRanges(merges)
   const top = header + 1
   const bottom = nights[nights.length - 1].row + 1
   const hotelMerge = ranges.find((m) => m.top <= top + 1 && m.bottom >= top + 1 && m.left <= hotelCol + 1 && m.right >= hotelCol + 1)
   let left = dateCol + 1
   for (let c = dateCol; c >= 1; c--) if (text(grid[header][c - 1])) left = c
   const right = Math.max(hotelCol + 1, hotelMerge?.right ?? 0)
+  const area = areaOf(grid, ranges, top, bottom, left, right)
+  const evidence = evidenceOf(grid, ranges, top, bottom, conditions, snippets, starsSnippet)
+
+  const schedule = readSchedule(grid, year, marks)
+  const flights = readFlights(grid, year)
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights }
+}
+
+type MergeRange = NonNullable<ReturnType<typeof parseRange>>
+
+function mergeRanges(merges: string[]) {
+  return merges.map(parseRange).filter((r): r is MergeRange => Boolean(r))
+}
+
+/** The sheet region rows top..bottom, columns left..right (1-based), cell by cell with merges clipped to it. */
+function areaOf(grid: Grid, ranges: MergeRange[], top: number, bottom: number, left: number, right: number): ExcelArea {
   const covered = new Set<string>()
   const rows: ExcelArea['rows'] = []
   for (let r = top; r <= bottom; r++) {
@@ -538,9 +567,19 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [],
     rows.push({ rowNumber: r, cells })
   }
   const columns = Array.from({ length: right - left + 1 }, (_, i) => columnLetter(left + i))
-  const area: ExcelArea = { columns, rows }
+  return { columns, rows }
+}
 
-  // Cells anywhere on the sheet that contain each snippet (the HOTEL table and the summary HOTEL line).
+/** Cells anywhere on the sheet that contain each snippet (inside the hotel region and outside it). */
+function evidenceOf(
+  grid: Grid,
+  ranges: MergeRange[],
+  top: number,
+  bottom: number,
+  conditions: SpecialCondition[],
+  snippets: Record<string, string>,
+  starsSnippet?: string,
+): Evidence[] {
   const inArea = (addr: string) => {
     const n = Number(addr.replace(/^[A-Z]+/, ''))
     return n >= top && n <= bottom
@@ -567,18 +606,149 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [],
   }
   const evidenceFor = (target: string, snippet: string): Evidence => {
     const cells = cellsWith(snippet)
-    return {
-      target,
-      snippet,
-      cells,
-      outside: cells.filter((a) => !inArea(a)).map((addr) => ({ addr, text: textAt(addr) })),
+    return { target, snippet, cells, outside: cells.filter((a) => !inArea(a)).map((addr) => ({ addr, text: textAt(addr) })) }
+  }
+  const evidence = conditions.map((c) => evidenceFor(c.id, snippets[c.id]))
+  if (starsSnippet) evidence.push(evidenceFor('stars', starsSnippet))
+  return evidence
+}
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+
+/** Text of all non-empty cells of a row, merged repeats once. */
+function rowTexts(row: GridValue[]) {
+  const out: { col: number; value: GridValue; text: string }[] = []
+  row.forEach((v, col) => {
+    const t = text(v)
+    if (t && t !== out[out.length - 1]?.text) out.push({ col, value: v, text: t })
+  })
+  return out
+}
+
+/**
+ * "NEW BOOKING SHEET" orders (e.g. 노랑풍선 KCT): REF "KCT01087325노랑-…", "3. CNDN.", "6. REMARK",
+ * "7. HOTEL RQST" with lines "08/09 | JAN(1NT) | FAT" (check-in/check-out day, month, nights, city code)
+ * and "9. TOUR SKD" with lines "date | weekday | route | flight | meals".
+ */
+export function parseBookingSheet(grid: Grid, sheet: string, merges: string[] = []): ParsedOrder | undefined {
+  const find = (re: RegExp) => {
+    for (let r = 0; r < grid.length; r++) {
+      const c = grid[r].findIndex((v) => re.test(text(v)))
+      if (c >= 0) return { row: r, col: c }
+    }
+    return undefined
+  }
+  const rq = find(/HOTEL\s*R(?:E)?Q(?:UE)?ST/i)
+  if (!rq) return undefined
+  const warnings: OrderWarning[] = []
+
+  // Group: the code at the start of REF ("KCT01087325"); the rest is the product name.
+  const ref = valueAfterLabel(grid, /^REF\.?\s*:?$/i)?.value ?? ''
+  const code = ref.match(/^[A-Z]{2,4}\s*-?\s*\d{4,}/i)?.[0].replace(/[\s-]+/g, '').toUpperCase() ?? ''
+  if (!code) warnings.push({ code: 'noRef' })
+  const groupName = code || ref.split(/\s/)[0] || sheet
+  // The product page (일정URL) is the product link; otherwise the product name.
+  const url = grid.flat().map(text).join(' ').match(/https?:\/\/\S+/)?.[0] ?? ''
+  const title = url || ref.slice(code.length).replace(/^[-\s]+/, '')
+
+  // Year for "08/09 JAN": the departure date (SEL DEP DATE, else the first full date on the sheet).
+  let anchor: Date | undefined
+  const dep = find(/DEP\.?\s*DATE/i)
+  if (dep) anchor = rowTexts(grid[dep.row]).map((c) => c.value).find((v): v is Date => v instanceof Date)
+  if (!anchor) anchor = grid.flat().find((v): v is Date => v instanceof Date && v.getUTCFullYear() > 2000)
+  const anchorISO = anchor ? toISO(anchor) : `${new Date().getUTCFullYear()}-01-01`
+  const dated = (month: number, day: number) => {
+    const y = Number(anchorISO.slice(0, 4))
+    const iso = (year: number) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    // A night well before the departure is in the next year (orders written in December for January).
+    return iso(y) < addDaysISO(anchorISO, -60) ? iso(y + 1) : iso(y)
+  }
+
+  // Hotel lines right under "HOTEL RQST", up to the next numbered section.
+  const nights: { date: string; city: string; row: number; nights: number }[] = []
+  let lastRow = rq.row
+  for (let r = rq.row + 1; r < grid.length; r++) {
+    const cells = rowTexts(grid[r])
+    if (!cells.length) continue
+    const line = cells.map((c) => c.text).join(' ')
+    const m = line.match(/^(\d{1,2})\s*\/\s*(\d{1,2})\s+([A-Z]{3})(?:\s*[-/]\s*([A-Z]{3}))?\s*\(\s*(\d+)\s*N(?:IGH)?TS?\s*\)\s*([A-Z가-힣][\w가-힣 .'-]*)/i)
+    if (!m) {
+      if (nights.length || /^\d+\.\s/.test(line)) break
+      continue
+    }
+    const month = MONTHS.indexOf(m[3].toUpperCase()) + 1
+    if (!month) break
+    const n = Number(m[5])
+    const checkIn = dated(month, Number(m[1]))
+    nights.push({ date: checkIn, city: m[6].trim().split(/\s+/)[0], row: r, nights: n })
+    const outDay = Number(m[2])
+    const checkOut = addDaysISO(checkIn, n)
+    if (Number(checkOut.slice(8, 10)) !== outDay) warnings.push({ code: 'gap', value: `${cells[0].text} ${m[3]}(${n}NT)` })
+    lastRow = r
+  }
+  if (!nights.length) throw new OrderParseError('noNights', sheet)
+
+  // Hotel grade: the CNDN line and the remarks about hotels.
+  const lines = grid.map((row) => rowTexts(row).map((c) => c.text).join(' '))
+  const cndn = lines.find((l) => /CNDN|CONDITION/i.test(l))?.replace(/^.*?(?:CNDN|CONDITION)\.?\s*:?\s*/i, '').replace(/^:\s*/, '') ?? ''
+  const hotelLines = lines.filter((l) => /\d\s*성|성급|\d\s*\*|\bSTAR|PARADOR|파라도르/i.test(l) && !/HOTEL\s*R(?:E)?Q/i.test(l))
+  const hotelText = [cndn, ...hotelLines.map((l) => l.replace(/^\d+>\s*/, ''))].filter(Boolean).join(' · ')
+  const { stars = 4, starsSnippet, conditions, snippets } = readHotelText(hotelText)
+
+  const stays: ParsedStay[] = []
+  const unknown = new Set<string>()
+  const excelNights: ExcelNight[] = []
+  for (const n of nights) {
+    const city = cityFromCode(n.city) ?? n.city
+    if (!cityFromCode(n.city)) unknown.add(n.city)
+    const last = stays[stays.length - 1]
+    if (last && last.checkOut !== n.date) warnings.push({ code: 'gap', value: `${last.checkOut} → ${n.date}` })
+    const checkOut = addDaysISO(n.date, n.nights)
+    if (last && last.city === city && last.checkOut === n.date) last.checkOut = checkOut
+    else stays.push({ city, checkIn: n.date, checkOut, stars })
+    for (let i = 0; i < n.nights; i++) excelNights.push({ date: addDaysISO(n.date, i), region: n.city, city })
+  }
+  unknown.forEach((value) => warnings.push({ code: 'unknownCity', value }))
+
+  const ranges = mergeRanges(merges)
+  const top = rq.row + 1
+  const bottom = lastRow + 1
+  let right = 1
+  for (let r = top; r <= bottom; r++) grid[r - 1].forEach((v, c) => text(v) && (right = Math.max(right, c + 1)))
+  const area = areaOf(grid, ranges, top, bottom, rq.col + 1, Math.max(right, rq.col + 1))
+  const evidence = evidenceOf(grid, ranges, top, bottom, conditions, snippets, starsSnippet)
+
+  // TOUR SKD: date | weekday | route | flight "KE921(ARR.1945)" | meals "[L:L/D:L]". Side notes further right are left out.
+  const schedule: ScheduleDay[] = []
+  const flights: OrderFlight[] = []
+  const skd = find(/TOUR\s*SKD|SCHEDULE|ITINERARY/i)
+  if (skd) {
+    for (let r = skd.row + 1; r < grid.length; r++) {
+      const cells = rowTexts(grid[r])
+      const date = cells[0] ? readDate(cells[0].value, Number(anchorISO.slice(0, 4))) : undefined
+      if (!date || cells[0].col > 1) {
+        if (schedule.length) break
+        continue
+      }
+      const rest = cells.slice(1).filter((c) => !/^(MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*\.?$|^[월화수목금토일]$/i.test(c.text))
+      const route = rest[0]?.text.replace(/\s+/g, ' ') ?? ''
+      const flightCell = rest.slice(1).find((c) => /^[A-Z0-9]{2}\s*\d{0,4}\s*(?:\(|$)/i.test(c.text))
+      const flight = flightCell?.text.match(/^[A-Z0-9]{2}\s*\d{0,4}/i)?.[0].replace(/\s+/g, '')
+      const arr = flightCell?.text.match(/ARR\.?\s*(\d{1,2}):?(\d{2})/i)
+      const time = arr ? `ARR ${arr[1].padStart(2, '0')}:${arr[2]}` : undefined
+      schedule.push({ day: schedule.length + 1, date, route: flight ? `${route} (${flight})` : route, ...(time ? { time } : {}) })
+      if (flight) {
+        const pair = route.toUpperCase().match(/\b([A-Z]{3})(?:\([A-Z]+\))?\s*\/\s*([A-Z]{3})\b/)
+        flights.push({
+          date,
+          route: pair ? `${pair[1]} / ${pair[2]}` : route,
+          flight,
+          ...(arr ? { time: ` / ${arr[1].padStart(2, '0')}:${arr[2]}` } : {}),
+        })
+      }
     }
   }
-  const evidence: Evidence[] = conditions.map((c) => evidenceFor(c.id, snippets[c.id]))
-  if (starsSnippet) evidence.push(evidenceFor('stars', starsSnippet))
 
-  const schedule = readSchedule(grid, year, marks)
-  const flights = readFlights(grid, year)
   return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights }
 }
 

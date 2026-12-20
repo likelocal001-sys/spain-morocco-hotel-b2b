@@ -17,6 +17,8 @@ test('group reference: order REF, status sheet and system names agree', () => {
   assert.deepEqual(groupRef('TON 1002 57 TW'), { prefix: 'TON', mmdd: '1002', seq: '57' })
   assert.deepEqual(groupRef('TON 0306 05 KTW'), { prefix: 'TON', mmdd: '0306', seq: '5' })
   assert.deepEqual(groupRef('KCT 0108 LM'), { prefix: 'KCT', mmdd: '0108' })
+  // NEW BOOKING SHEET REF: departure day then the agency's booking code.
+  assert.deepEqual(groupRef('KCT01087325'), { prefix: 'KCT', mmdd: '0108' })
   assert.equal(groupRef('Grupo Pérez'), undefined)
 })
 
@@ -30,6 +32,7 @@ test('existing booking: by name, then REF, then the only unnumbered one of that 
   assert.deepEqual(findExistingBooking('TON-100399', '2026-10-03', list), { id: 'd', how: 'name' })
   assert.deepEqual(findExistingBooking('TON-100257', '2026-10-02', list), { id: 'a', how: 'ref' })
   assert.deepEqual(findExistingBooking('KCT-0108', '2027-01-08', list), { id: 'c', how: 'date' })
+  assert.deepEqual(findExistingBooking('KCT01087325', '2027-01-08', list), { id: 'c', how: 'date' })
   // A new departure number is a new group, not one of the same day.
   assert.equal(findExistingBooking('TON-100258', '2026-10-02', list), undefined)
   assert.equal(findExistingBooking('KCT-0108', '2027-01-20', list), undefined)
@@ -170,4 +173,22 @@ test('order sheet drawing: merges, hidden rows, colours, number formats and bord
   assert.equal(displayValue(new Date(Date.UTC(2026, 5, 17)), '[$-F800]dddd, mmmm dd, yyyy'), 'Wednesday, June 17, 2026')
   assert.equal(displayValue(new Date(Date.UTC(2026, 9, 2)), 'm/d(ddd)'), '10/2(Fri)')
   assert.equal(themeColors('<a:clrScheme name="x"><a:dk1><a:sysClr val="windowText" lastClr="111111"/></a:dk1></a:clrScheme>')[1], '111111')
+})
+
+test('re-upload: a 2-night stay of the sheet keeps the booking\'s split into nights, each with its hotel', () => {
+  const existing = form([
+    draft('s1', 'Sevilla', '2027-01-11', '2027-01-12', { hotelId: 'h1' }),
+    draft('m1', 'Madrid', '2027-01-14', '2027-01-15', { hotelId: 'h2' }),
+    draft('m2', 'Madrid', '2027-01-15', '2027-01-16', { hotelId: 'h3' }),
+  ])
+  const sheet = form([draft('n1', 'Sevilla', '2027-01-11', '2027-01-12'), draft('n2', 'Madrid', '2027-01-14', '2027-01-16')])
+  const merged = mergeOrderForm(existing, sheet)
+  assert.deepEqual(merged.stays.map((s) => [s.id, s.checkIn, s.checkOut, s.hotelId]), [
+    ['s1', '2027-01-11', '2027-01-12', 'h1'],
+    ['m1', '2027-01-14', '2027-01-15', 'h2'],
+    ['m2', '2027-01-15', '2027-01-16', 'h3'],
+  ])
+  // A sheet that moves the nights is still a change.
+  const moved = mergeOrderForm(existing, form([draft('n1', 'Sevilla', '2027-01-11', '2027-01-12'), draft('n2', 'Madrid', '2027-01-14', '2027-01-17')]))
+  assert.equal(moved.stays.length, 2)
 })

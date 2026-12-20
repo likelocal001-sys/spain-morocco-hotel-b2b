@@ -127,3 +127,85 @@ test('uploading the order again updates the booking already placed; the sheet op
   await expect(opsPage.getByRole('dialog').getByRole('table', { name: '1002' })).toContainText('HOTEL')
   await ops.close()
 })
+
+/** A "NEW BOOKING SHEET" order (노랑풍선 KCT layout): REF code, HOTEL RQST lines and TOUR SKD. */
+async function bookingSheetWorkbook() {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('수배서')
+  const d = (iso: string) => new Date(`${iso}T00:00:00Z`)
+  const rows: (string | Date | null)[][] = [
+    ['T O. ', 'TON', null, null, null, null, 'DATE : ', d('2026-12-03')],
+    ['FROM. ', '담당 드림'],
+    ['NEW BOOKING SHEET'],
+    ['REF', 'KCT01087325노랑-스포특급1박10일KE(LIS-MAD)'],
+    ['1. PAX              ', null, ': 25PAX, 12TWN+1SGL'],
+    ['2. SEL DEP DATE ', null, d('2027-01-08')],
+    ['3. CNDN.         ', null, ": DELUXE & FIRST CLASS WZ AM B'FAST"],
+    ['6. REMARK'],
+    ['1> 일정URL: http://ybt.gl/vru04a8l'],
+    ['2> 전 일정 1급(4성)+특급호텔(5성급) 1박 포함입니다.'],
+    ['7. HOTEL RQST : 03NTS. 12TWN+1SGL'],
+    ['08/09', 'JAN(1NT)', 'FAT'],
+    ['09/11', 'JAN(2NT)', 'MAD'],
+    ['8. ROOMING LIST : 25PAX'],
+    ['9. TOUR SKD (03NTS)'],
+    [d('2027-01-08'), 'Fri', 'ICN/LIS-FAT', null, null, null, 'KE921(ARR.1945)'],
+    [d('2027-01-09'), 'Sat', 'FAT-MAD', null, null, null, null, null, '[L:L/D:L]'],
+    [d('2027-01-11'), 'Mon', 'MAD/ICN', null, null, null, 'KE914(ARR.2125)'],
+  ]
+  rows.forEach((row, i) => (ws.getRow(i + 1).values = row as ExcelJS.CellValue[]))
+  return Buffer.from(await wb.xlsx.writeBuffer())
+}
+
+test('a NEW BOOKING SHEET order is read too, and finds the group placed earlier without undoing its split nights', async ({ browser }) => {
+  // The group as placed earlier: Madrid split night by night, a hotel on the first night.
+  await mock('/__edit', {
+    id: 'E2E-3',
+    patch: {
+      groupName: 'KCT 0108 LM',
+      status: 'pending',
+      checkIn: '2027-01-08',
+      checkOut: '2027-01-11',
+      city: 'Fatima',
+      productUrl: 'http://ybt.gl/vru04a8l',
+      stays: [
+        { id: 'E2E-3-s1', city: 'Fatima', checkIn: '2027-01-08', checkOut: '2027-01-09', stars: 4, requestTags: [] },
+        { id: 'E2E-3-s2', city: 'Madrid', checkIn: '2027-01-09', checkOut: '2027-01-10', stars: 4, hotelId: 'h-e2e', requestTags: [] },
+        { id: 'E2E-3-s3', city: 'Madrid', checkIn: '2027-01-10', checkOut: '2027-01-11', stars: 4, requestTags: [] },
+      ],
+    },
+  })
+  const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } })
+  await signIn(context, 'agency')
+  const page = await context.newPage()
+  await page.goto('/')
+  await page.getByRole('button', { name: /엑셀로 접수/ }).first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'KCT0108.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: await bookingSheetWorkbook() })
+
+  const item = dialog.getByRole('listitem').filter({ hasText: '시트 수배서' })
+  await expect(item).toContainText('업데이트')
+  await expect(item).toContainText('KCT 0108 LM')
+  await expect(item).not.toContainText('숙박 삭제')
+  await expect(item).not.toContainText('숙박 추가')
+  await dialog.getByRole('button', { name: '주문 확인 (1건)' }).click()
+  await dialog.getByRole('button', { name: '주문 넣기 (1건)' }).click()
+  await expect(dialog).toContainText('업데이트됨 · E2E-3')
+
+  await expect.poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.orderSheet).toBe('수배서')
+  const updated = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
+  expect(updated.groupName).toBe('KCT 0108 LM')
+  expect(updated.stays.map((s: { id: string; hotelId?: string }) => [s.id, s.hotelId ?? null])).toEqual([
+    ['E2E-3-s1', null],
+    ['E2E-3-s2', 'h-e2e'],
+    ['E2E-3-s3', null],
+  ])
+  expect(updated.flights.map((f: { route: string; flight: string }) => `${f.route} ${f.flight}`)).toEqual(['ICN / LIS KE921', 'MAD / ICN KE914'])
+  expect(updated.schedule).toHaveLength(3)
+  expect(updated.specialConditions.map((c: { kind: string; nights: number }) => [c.kind, c.nights])).toEqual([['fiveStar', 1]])
+  // Only the one group: no copy.
+  expect((await mock('/__state')).reservations.filter((r: { data: { groupName: string } }) => /^KCT/.test(r.data.groupName))).toHaveLength(1)
+  await context.close()
+})

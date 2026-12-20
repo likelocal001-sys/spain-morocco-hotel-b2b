@@ -181,7 +181,9 @@ export function HotelCell({
   const bookedCount = stays.filter((s) => booked(s.id, hotelById(s.hotelId))).length
   return (
     <ul className="flex min-w-0 flex-col gap-0.5">
-      {info && <HotelInfoDialog hotel={info.hotel} booked={info.booked} agencyId={reservation.agencyId} onClose={() => setInfo(null)} />}
+      {info && (
+        <HotelInfoDialog hotel={info.hotel} booked={info.booked} agencyId={reservation.agencyId} reservation={reservation} onClose={() => setInfo(null)} />
+      )}
       {rejecting && (
         <Dialog open onOpenChange={(o) => !o && setRejecting(null)}>
           <DialogContent className="sm:max-w-md">

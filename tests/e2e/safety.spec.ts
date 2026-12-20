@@ -1429,6 +1429,17 @@ test.describe('agency approval of booked hotels', () => {
     // Under the hotels, what the confirmed ones cost: 1 single + 10 twins, one night each.
     await expect(row.getByText(/확정 호텔 합계 €2,325/)).toBeVisible()
     await expect(row.getByText('호텔 2/5곳 확정')).toBeVisible()
+    // The hotel's name opens its card with this group's rooms and amounts there.
+    await stay(1).getByRole('button', { name: 'Hotel Prueba' }).click()
+    const bill = page.getByRole('dialog').getByRole('region', { name: '이 단체 객실 · 금액' })
+    await expect(bill.getByRole('row').filter({ hasText: '싱글' }).first()).toContainText('1실')
+    await expect(bill.getByRole('row').filter({ hasText: '싱글' }).first()).toContainText('€85')
+    await expect(bill.getByRole('row').filter({ hasText: '트윈' }).first()).toContainText('10실')
+    await expect(bill.getByRole('row').filter({ hasText: '트윈' }).first()).toContainText('€1,050')
+    await expect(bill).toContainText(/이 호텔 총액\s*€1,135/)
+    // Its two booked nights (one without rates yet: 미정), not the night still negotiated with the same hotel.
+    await expect(bill.getByRole('row').filter({ hasText: '싱글' })).toHaveCount(2)
+    await page.keyboard.press('Escape')
     const saved = (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
     expect(saved.hotelApprovals['E2E-3-s1']).toMatchObject({ hotelId: 'h-e2e', single: 85, twin: 105, deposit: 30, quotePath: 'evidence/q1.png' })
     expect(saved.hotelApprovals['E2E-3-s3']).toBeUndefined()

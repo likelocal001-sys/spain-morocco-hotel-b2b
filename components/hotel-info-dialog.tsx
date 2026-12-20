@@ -9,12 +9,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { HotelMapButton } from '@/components/hotel-map'
-import { formatEUR } from '@/lib/format'
+import { formatEUR, formatShortDate } from '@/lib/format'
+import { hotelBill } from '@/lib/hotel-approval'
 import { busAccessOf, hotelMealLines } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
-import type { BusAccess, Hotel, RoomType } from '@/lib/types'
+import type { BusAccess, Hotel, Reservation, RoomType } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 export interface HotelComment {
@@ -280,15 +281,88 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
  * agency sees the hotel's working details (contacts, bank, rates, terms) once its booking there is
  * confirmed; operations always see them.
  */
+/** The group's rooms at this hotel: per stay, rooms × rate × nights for each room type, and the total. */
+function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hotel: Hotel }) {
+  const { t, lang, role } = useApp()
+  // The agency sees a hotel only where it is booked; a stay still negotiated with it stays hidden.
+  const bill = hotelBill(reservation, hotel, { bookedOnly: role === 'client' })
+  if (!bill.stays.length) return null
+  return (
+    <section aria-label={t.hotelBillTitle} className="rounded-md border bg-card p-3">
+      <h3 className="mb-2 text-sm font-semibold">
+        {t.hotelBillTitle} <span className="font-normal text-muted-foreground">· {reservation.groupName}</span>
+      </h3>
+      <div className="flex flex-col gap-3">
+        {bill.stays.map(({ stay, nights, lines, total, complete }) => (
+          <div key={stay.id}>
+            <p className="mb-1 font-mono text-xs text-muted-foreground">
+              {formatShortDate(stay.checkIn, lang)} → {formatShortDate(stay.checkOut, lang)} · {nights}
+              {t.nightsUnit}
+            </p>
+            <table className="w-full text-xs tabular-nums">
+              <thead>
+                <tr className="text-muted-foreground">
+                  <th className="py-0.5 text-left font-medium">{t.hotelBillRoom}</th>
+                  <th className="py-0.5 text-right font-medium">{t.hotelBillRooms}</th>
+                  <th className="py-0.5 text-right font-medium">{t.hotelBillRate}</th>
+                  <th className="py-0.5 text-right font-medium">{t.hotelBillAmount}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l) => (
+                  <tr key={l.type} className="border-t">
+                    <td className="py-1">{t.rtRoom[l.type]}</td>
+                    <td className="py-1 text-right font-mono">
+                      {l.rooms}
+                      {t.hotelBillRoomUnit}
+                    </td>
+                    <td className="py-1 text-right font-mono">{l.rate == null ? t.hotelBillNoRate : formatEUR(l.rate, lang)}</td>
+                    <td className="py-1 text-right font-mono">
+                      {l.amount == null ? '—' : formatEUR(l.amount, lang)}
+                      <span className="block text-[10px] text-muted-foreground">
+                        {l.rate != null && `${l.rooms} × ${formatEUR(l.rate, lang)} × ${nights}${t.nightsUnit}`}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {bill.stays.length > 1 && (
+                  <tr className="border-t font-semibold">
+                    <td className="py-1" colSpan={3}>
+                      {t.hotelBillSubtotal}
+                    </td>
+                    <td className="py-1 text-right font-mono">
+                      {formatEUR(total, lang)}
+                      {!complete && '+'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 flex items-baseline justify-between border-t-2 border-foreground/20 pt-2 text-sm font-bold">
+        <span>{t.hotelBillTotal}</span>
+        <span className="font-mono tabular-nums">{formatEUR(bill.total, lang)}</span>
+      </p>
+      {!bill.complete && <p className="mt-1 text-[11px] font-semibold text-destructive">{t.hotelBillIncomplete}</p>}
+      <p className="mt-1 text-[11px] text-muted-foreground">{t.hotelBillNote}</p>
+    </section>
+  )
+}
+
 export function HotelInfoDialog({
   hotel,
   agencyId,
   booked = false,
+  reservation,
   onClose,
 }: {
   hotel: Hotel
   agencyId?: string
   booked?: boolean
+  /** The group the hotel was opened from: its rooms and amounts at this hotel are shown. */
+  reservation?: Reservation
   onClose: () => void
 }) {
   const { t, lang, role } = useApp()
@@ -336,6 +410,7 @@ export function HotelInfoDialog({
             </>
           )}
         </dl>
+        {reservation && showDetails && <GroupHotelBill reservation={reservation} hotel={hotel} />}
         {showDetails ? (
           <HotelDetails hotel={hotel} />
         ) : (

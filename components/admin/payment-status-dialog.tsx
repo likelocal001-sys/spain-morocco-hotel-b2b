@@ -5,7 +5,9 @@ import { toast } from 'sonner'
 import { DeadlineChip } from '@/components/reservation-cells'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { deadlineLevel, formatDate, formatEUR, paymentPatch, stayPayments } from '@/lib/format'
+import { deadlineLevel, formatDate, paymentPatch, stayPayments } from '@/lib/format'
+import { cityCurrency } from '@/lib/currency'
+import { Money } from '@/components/money'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -72,7 +74,7 @@ export function PaymentStatusDialog({
                   </span>
                   {ready ? (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span className="font-mono font-semibold text-foreground">{formatEUR(p.amount, lang)}</span>
+                      <Money amount={p.amount} currency={cityCurrency(p.stay.city)} lang={lang} className="font-mono font-semibold text-foreground" />
                       <span className="font-mono">{formatDate(p.limit, lang)}</span>
                       <DeadlineChip level={level} days={days} />
                     </span>

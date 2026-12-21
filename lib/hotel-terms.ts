@@ -1,19 +1,19 @@
 import { daysUntil, nightsBetween, totalRooms } from './format'
 import type { Dict } from './i18n'
-import { formatEUR } from './format'
+import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
 import type { BusAccess, Hotel, HotelBank, Lang, RoomCounts } from './types'
 
 const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
 
 /** "조식 07:00–10:00", "석식 19:30–22:00 · 뷔페 · 1인 €25": one line per meal with any information. */
-export function hotelMealLines(hotel: Hotel, t: Dict, lang: Lang) {
+export function hotelMealLines(hotel: Hotel, t: Dict, lang: Lang, fx: FxRate = FALLBACK_FX) {
   const lines: string[] = []
   const breakfast = span(hotel.breakfastFrom, hotel.breakfastTo)
   if (breakfast) lines.push(`${t.mealBreakfast} ${breakfast}`)
   const dinner = [
     span(hotel.dinnerFrom, hotel.dinnerTo),
     hotel.dinnerMenu ? t[`dinnerMenu_${hotel.dinnerMenu}`] : '',
-    hotel.dinnerPrice ? `${t.perPersonShort} ${formatEUR(hotel.dinnerPrice, lang)}` : '',
+    hotel.dinnerPrice ? `${t.perPersonShort} ${moneyText(hotel.dinnerPrice, hotelCurrency(hotel), lang, fx)}` : '',
   ].filter(Boolean)
   if (dinner.length) lines.push(`${t.mealDinner} ${dinner.join(' · ')}`)
   return lines

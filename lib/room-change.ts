@@ -1,4 +1,5 @@
 import { getStays, stayEstimateBreakdown } from './format'
+import { staysInEUR } from './currency'
 import type { Reservation, RoomChange, RoomCounts, RoomSource, RoomType, RoomVersion } from './types'
 
 export const ROOM_ORDER: RoomType[] = ['twin', 'single', 'triple']
@@ -70,10 +71,12 @@ export function repriceStays(next: Reservation): Pick<Reservation, 'negotiation'
     // Re-price only stays whose every booked room type has a rate.
     if (!b.missing.length && b.total > 0) negotiation[stay.id] = { ...n, amount: b.total }
   }
-  const amounts = getStays(next).map((s) => negotiation[s.id]?.amount)
+  const stays = getStays(next)
+  const amounts = stays.map((s) => negotiation[s.id]?.amount)
+  // Stay amounts are in each hotel's currency; the agency total is in euros.
   const finalAmount =
     next.finalAmount != null && amounts.every((a) => a != null)
-      ? amounts.reduce((sum, a) => sum + (a ?? 0), 0)
+      ? staysInEUR(stays.map((s, i) => ({ amount: amounts[i] ?? 0, city: s.city })))
       : next.finalAmount
   return { negotiation, finalAmount }
 }

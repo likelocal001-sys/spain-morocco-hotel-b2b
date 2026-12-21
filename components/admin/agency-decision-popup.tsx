@@ -5,7 +5,8 @@ import { CheckCheck, ChevronDown, ClipboardCheck, Landmark, MessageCircle, Rotat
 import { toast } from 'sonner'
 import { HotelTalkDialog } from '@/components/hotel-talk'
 import { Button } from '@/components/ui/button'
-import { formatEUR } from '@/lib/format'
+import { cityCurrency } from '@/lib/currency'
+import { useMoneyText } from '@/components/money'
 import { cityName } from '@/lib/i18n'
 import { notificationSubject, notificationTitle, type AppNotification } from '@/lib/notifications'
 import { useApp } from '@/lib/store'
@@ -47,6 +48,7 @@ function writeSeen(key: string, ids: number[]) {
  */
 export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }) {
   const { t, lang, role, notifications, reservations, markNotificationsRead, markNotificationsUnread, reopenRejectedHotel } = useApp()
+  const money = useMoneyText()
   const agency = role === 'client'
   const kinds = agency ? AGENCY_KINDS : OPS_KINDS
   const seenKey = agency ? 'talk-popup-seen' : 'agency-decision-popup-seen'
@@ -199,7 +201,7 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
                     </span>
                     <span className="text-xs break-words text-muted-foreground">
                       {subject(n)}
-                      {ledger && n.detail.amount !== undefined && ` · ${formatEUR(n.detail.amount, lang)}`}
+                      {ledger && n.detail.amount !== undefined && ` · ${money(n.detail.amount, cityCurrency(n.detail.city), lang)}`}
                     </span>
                     {n.detail.note && (
                       <span className="w-fit rounded-xl rounded-tl-sm bg-[#FEE500] px-2.5 py-1 text-xs whitespace-pre-wrap text-black">

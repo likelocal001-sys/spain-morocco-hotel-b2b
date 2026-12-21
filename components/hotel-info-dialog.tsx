@@ -9,7 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { HotelMapButton } from '@/components/hotel-map'
-import { formatEUR, formatShortDate } from '@/lib/format'
+import { formatShortDate } from '@/lib/format'
+import { formatMoney, hotelCurrency } from '@/lib/currency'
+import { Money, useFx, useMoneyText } from '@/components/money'
 import { hotelBill } from '@/lib/hotel-approval'
 import { busAccessOf, hotelMealLines } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
@@ -188,6 +190,8 @@ const ROOM_TYPES: { key: RoomType; label: string }[] = [
  */
 function HotelDetails({ hotel }: { hotel: Hotel }) {
   const { t, lang } = useApp()
+  const cur = hotelCurrency(hotel)
+  const money = useMoneyText()
   const contacts = (hotel.contacts ?? []).filter((c) => c.name || c.email || c.phone)
   const bank = hotel.bank
   const rates = ROOM_TYPES.filter((r) => hotel.rates?.[r.key] != null)
@@ -230,7 +234,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
         {rates.length > 0 && (
           <Item label={t.roomRates}>
             <span className="font-mono text-xs">
-              {rates.map((r) => `${r.label} ${formatEUR(hotel.rates![r.key]!, lang)}`).join(' · ')}
+              {rates.map((r) => `${r.label} ${money(hotel.rates![r.key]!, cur, lang)}`).join(' · ')}
               {t.perNight}
             </span>
           </Item>
@@ -245,7 +249,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
         {hotel.ratesIncludeBreakfast != null && (
           <Item label={t.ratesBasis}>
             {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
-            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${formatEUR(hotel.breakfastPrice, lang)}` : ''}
+            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${money(hotel.breakfastPrice, cur, lang)}` : ''}
           </Item>
         )}
         {hotel.releaseDays != null && <Item label={t.releaseDays}>D-{hotel.releaseDays}</Item>}
@@ -256,7 +260,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
         )}
         {tax && (
           <Item label={t.cityTaxInfo}>
-            {formatEUR(tax.amount, lang)}
+            {money(tax.amount, cur, lang)}
             {tax.maxNights ? ` · ${t.cityTaxMaxNights} ${tax.maxNights}${t.nightsUnit}` : ''} ·{' '}
             {tax.included ? t.cityTaxInRate : t.cityTaxGuestsPay}
           </Item>
@@ -286,6 +290,8 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
   const { t, lang, role } = useApp()
   // The agency sees a hotel only where it is booked; a stay still negotiated with it stays hidden.
   const bill = hotelBill(reservation, hotel, { bookedOnly: role === 'client' })
+  const cur = hotelCurrency(hotel)
+  const money = useMoneyText()
   if (!bill.stays.length) return null
   return (
     <section aria-label={t.hotelBillTitle} className="rounded-md border bg-card p-3">
@@ -316,11 +322,11 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
                       {l.rooms}
                       {t.hotelBillRoomUnit}
                     </td>
-                    <td className="py-1 text-right font-mono">{l.rate == null ? t.hotelBillNoRate : formatEUR(l.rate, lang)}</td>
+                    <td className="py-1 text-right font-mono">{l.rate == null ? t.hotelBillNoRate : <Money amount={l.rate} currency={cur} lang={lang} />}</td>
                     <td className="py-1 text-right font-mono">
-                      {l.amount == null ? '—' : formatEUR(l.amount, lang)}
+                      {l.amount == null ? '—' : <Money amount={l.amount} currency={cur} lang={lang} />}
                       <span className="block text-[10px] text-muted-foreground">
-                        {l.rate != null && `${l.rooms} × ${formatEUR(l.rate, lang)} × ${nights}${t.nightsUnit}`}
+                        {l.rate != null && `${l.rooms} × ${formatMoney(l.rate, cur, lang)} × ${nights}${t.nightsUnit}`}
                       </span>
                     </td>
                   </tr>
@@ -331,7 +337,7 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
                       {t.hotelBillSubtotal}
                     </td>
                     <td className="py-1 text-right font-mono">
-                      {formatEUR(total, lang)}
+                      <Money amount={total} currency={cur} lang={lang} />
                       {!complete && '+'}
                     </td>
                   </tr>
@@ -343,7 +349,7 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
       </div>
       <p className="mt-2 flex items-baseline justify-between border-t-2 border-foreground/20 pt-2 text-sm font-bold">
         <span>{t.hotelBillTotal}</span>
-        <span className="font-mono tabular-nums">{formatEUR(bill.total, lang)}</span>
+        <Money amount={bill.total} currency={cur} lang={lang} className="font-mono tabular-nums" />
       </p>
       {!bill.complete && <p className="mt-1 text-[11px] font-semibold text-destructive">{t.hotelBillIncomplete}</p>}
       <p className="mt-1 text-[11px] text-muted-foreground">{t.hotelBillNote}</p>
@@ -366,7 +372,8 @@ export function HotelInfoDialog({
   onClose: () => void
 }) {
   const { t, lang, role } = useApp()
-  const meals = hotelMealLines(hotel, t, lang)
+  const fx = useFx()
+  const meals = hotelMealLines(hotel, t, lang, fx)
   const showDetails = role !== 'client' || booked
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

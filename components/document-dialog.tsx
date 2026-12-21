@@ -7,7 +7,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cityLabel, stayRequestLabels } from '@/lib/i18n'
 import {
   formatDate,
-  formatEUR,
   getStays,
   nightsBetween,
   stayEstimateBreakdown,
@@ -21,6 +20,8 @@ import { conditionStatus, describeCondition, openConditions } from '@/lib/condit
 import { useAttachmentDownload } from '@/hooks/use-attachment-download'
 import { useApp } from '@/lib/store'
 import { hotelMealLines } from '@/lib/hotel-terms'
+import { cityCurrency, formatMoney, moneyText } from '@/lib/currency'
+import { Money, MoneyTotal } from '@/components/money'
 import { cn } from '@/lib/utils'
 import { BrandLogo } from '@/components/brand-logo'
 import type { Dict } from '@/lib/i18n'
@@ -74,7 +75,8 @@ export function PrintButton({ title, disabled }: { title?: string; disabled?: bo
 function HotelPaymentList({ reservation }: { reservation: Reservation }) {
   const { t, lang, hotelById } = useApp()
   const payments = stayPayments(reservation)
-  const total = payments.reduce((sum, p) => sum + (p.amount ?? 0), 0)
+  // Each payment in its hotel's currency (dirhams in Morocco).
+  const parts = payments.map((p) => ({ amount: p.amount ?? 0, currency: cityCurrency(p.stay.city) }))
 
   return (
     <section className="mt-4 flex flex-col gap-2.5" aria-label={t.stayPayments}>
@@ -97,7 +99,7 @@ function HotelPaymentList({ reservation }: { reservation: Reservation }) {
               <dl>
                 <DocRow
                   label={t.amountDue}
-                  value={<span className="font-mono text-base font-bold text-primary">{formatEUR(p.amount, lang)}</span>}
+                  value={<Money amount={p.amount} currency={cityCurrency(p.stay.city)} lang={lang} className="font-mono text-base font-bold text-primary" />}
                 />
                 <DocRow
                   label={t.payBefore}
@@ -133,7 +135,7 @@ function HotelPaymentList({ reservation }: { reservation: Reservation }) {
       {payments.length > 1 && (
         <div className="flex items-center justify-between rounded-lg bg-secondary px-3 py-2 text-sm">
           <span className="font-medium">{t.totalAmount}</span>
-          <span className="font-mono text-lg font-bold text-primary">{formatEUR(total, lang)}</span>
+          <MoneyTotal parts={parts} lang={lang} className="font-mono text-lg font-bold text-primary" />
         </div>
       )}
     </section>
@@ -146,7 +148,7 @@ const ROOM_LABEL: Record<RoomType, string> = { single: 'Single', twin: 'Twin', t
 function stayRoomSummary(reservation: Reservation, stay: Stay, t: Dict, lang: Lang) {
   const breakdown = stayEstimateBreakdown(reservation, stay)
   const lines = breakdown.lines.map(
-    (l) => `${ROOM_LABEL[l.type]} ${l.rooms} × ${l.rate != null ? `${formatEUR(l.rate, lang)}${t.perNight}` : t.rateTbd}`,
+    (l) => `${ROOM_LABEL[l.type]} ${l.rooms} × ${l.rate != null ? `${formatMoney(l.rate, cityCurrency(stay.city), lang)}${t.perNight}` : t.rateTbd}`,
   )
   const amount = stayPayments(reservation).find((p) => p.stay.id === stay.id)?.amount
   return { lines, nights: breakdown.nights, total: amount || undefined }
@@ -182,7 +184,7 @@ function itineraryText(reservation: Reservation, t: Dict, lang: Lang, hotelById:
     if (hotel && hasLocation(hotel)) lines.push(`   ${t.mapShort}: ${mapsLinkFor(hotel)}`)
     const rooms = stayRoomSummary(reservation, stay, t, lang)
     if (rooms.lines.length) lines.push(`   ${t.roomRates}: ${rooms.lines.join(', ')}`)
-    if (rooms.total) lines.push(`   ${t.hotelTotal}: ${formatEUR(rooms.total, lang)} (${rooms.nights}${t.nightsUnit})`)
+    if (rooms.total) lines.push(`   ${t.hotelTotal}: ${moneyText(rooms.total, cityCurrency(stay.city), lang)} (${rooms.nights}${t.nightsUnit})`)
     const requests = stayRequestLabels(stay, lang)
     if (requests.length) lines.push(`   ${t.requests}: ${requests.join(', ')}`)
     lines.push('')
@@ -320,7 +322,7 @@ export function DocumentDialog({
                                       {t.hotelTotal} ({rooms.nights}
                                       {t.nightsUnit})
                                     </span>
-                                    <span className="font-mono font-bold">{formatEUR(rooms.total, lang)}</span>
+                                    <Money amount={rooms.total} currency={cityCurrency(stay.city)} lang={lang} className="font-mono font-bold" />
                                   </span>
                                 )}
                               </span>
@@ -367,11 +369,11 @@ export function DocumentDialog({
             )}
             {kind === 'voucher' &&
               (() => {
-                const total = stayPayments(reservation).reduce((sum, p) => sum + (p.amount ?? 0), 0)
-                return total > 0 ? (
+                const parts = stayPayments(reservation).map((p) => ({ amount: p.amount ?? 0, currency: cityCurrency(p.stay.city) }))
+                return parts.some((p) => p.amount > 0) ? (
                   <DocRow
                     label={t.totalAmount}
-                    value={<span className="font-mono text-base font-bold text-primary">{formatEUR(total, lang)}</span>}
+                    value={<MoneyTotal parts={parts} lang={lang} className="font-mono text-base font-bold text-primary" />}
                   />
                 ) : null
               })()}

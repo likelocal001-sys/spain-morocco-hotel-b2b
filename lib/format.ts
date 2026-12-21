@@ -1,3 +1,4 @@
+import { cityCurrency, fromEUR } from './currency'
 import type { BookingSnapshot, Lang, NegotiationStep, Reservation, RoomCounts, RoomType, Stay, StayNegotiation } from './types'
 
 export function toISODate(date: Date) {
@@ -215,7 +216,9 @@ export function stayPayments(r: Reservation): StayPayment[] {
       r.finalAmount && totalNights
         ? Math.round(((r.finalAmount * nightsBetween(stay.checkIn, stay.checkOut)) / totalNights) * 100) / 100
         : undefined
-    const fallback = stays.length === 1 ? r.finalAmount : stayEstimate(r, stay) || share
+    // finalAmount is in euros; a Moroccan stay's own amount is in dirhams.
+    const inStay = (eur?: number) => (eur == null ? undefined : fromEUR(eur, cityCurrency(stay.city)))
+    const fallback = stays.length === 1 ? inStay(r.finalAmount) : stayEstimate(r, stay) || inStay(share)
     return {
       stay,
       amount: n?.amount ?? fallback,

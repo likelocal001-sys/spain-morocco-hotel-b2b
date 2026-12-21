@@ -34,6 +34,8 @@ export default defineConfig({
       env: {
         NEXT_PUBLIC_SUPABASE_URL: `http://localhost:${MOCK_PORT}`,
         NEXT_PUBLIC_SUPABASE_ANON_KEY: 'e2e-anon-key',
+        // A fixed EUR→MAD rate: no exchange-rate site is called in tests.
+        FX_MAD_PER_EUR: '10',
       },
       reuseExistingServer: !process.env.CI,
     },

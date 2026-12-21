@@ -14,7 +14,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   blockProgress,
   formatDate,
-  formatEUR,
   formatShortDate,
   getStays,
   isBlockSecured,
@@ -34,6 +33,8 @@ import {
   OPTIONAL_STEPS,
   cityLabel,
 } from '@/lib/i18n'
+import { cityCurrency, currencyLabel, formatMoney } from '@/lib/currency'
+import { Money } from '@/components/money'
 import { HotelMapButton, HotelMapEmbed, RouteLink } from '@/components/hotel-map'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
@@ -406,6 +407,7 @@ function StayCard({
   const approval = approvalState(reservation, stay, hotel)
   const confirmDays = daysToConfirm(reservation, stay.id)
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
+  const cur = cityCurrency(stay.city)
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
   const estimate = perNight > 0 ? perNight * nights : undefined
   /** A per-room price this low is almost always the room count typed into the price box. */
@@ -580,7 +582,7 @@ function StayCard({
           {hotel ? (
           <section aria-label={t.ratesByType} className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium">{t.ratesByType}</span>
+              <span className="text-xs font-medium">{currencyLabel(t.ratesByType, cur)}</span>
               {!locked && (
                 <Button type="button" variant={negotiation.quote ? 'outline' : 'default'} size="sm" className="h-7 px-2 text-xs" onClick={() => setQuoting(true)}>
                   <Receipt aria-hidden="true" />
@@ -622,15 +624,15 @@ function StayCard({
                         {t.roomsSuffix}
                       </span>
                     </span>
-                    <span className={cn('font-mono text-sm', suspiciousRate(key) && 'font-semibold text-destructive')}>{rate != null ? formatEUR(rate, lang) : '—'}</span>
+                    <span className={cn('font-mono text-sm', suspiciousRate(key) && 'font-semibold text-destructive')}>{rate != null ? <Money amount={rate} currency={cur} lang={lang} /> : '—'}</span>
                     {hotelRates[key] != null && rate != null && (
                       <span className={cn('text-[10px]', isDefault(key) ? 'text-muted-foreground' : 'font-medium text-primary')}>
-                        {isDefault(key) ? t.rateDefault : `${t.rateEdited} · ${formatEUR(hotelRates[key]!, lang)}`}
+                        {isDefault(key) ? t.rateDefault : `${t.rateEdited} · ${formatMoney(hotelRates[key]!, cur, lang)}`}
                       </span>
                     )}
                     {suspiciousRate(key) && (
                       <span role="alert" className="text-[10px] font-semibold text-destructive">
-                        {t.rateTooLow}
+                        {currencyLabel(t.rateTooLow, cur)}
                       </span>
                     )}
                   </div>
@@ -657,10 +659,10 @@ function StayCard({
                 ) : estimate ? (
                   <>
                     <span className="text-muted-foreground">
-                      {formatEUR(perNight, lang)} × {nights}
+                      {formatMoney(perNight, cur, lang)} × {nights}
                       {t.nightsUnit} ={' '}
                     </span>
-                    <span className="font-semibold">{formatEUR(estimate, lang)}</span>
+                    <Money amount={estimate} currency={cur} lang={lang} className="font-semibold" />
                   </>
                 ) : (
                   '—'

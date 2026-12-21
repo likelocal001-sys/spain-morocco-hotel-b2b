@@ -16,7 +16,9 @@ import { staffRef } from '@/lib/assignee'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { confirmSchedule } from '@/lib/confirm-mail'
 import { recordFiles } from '@/lib/hotel-approval'
-import { formatDate, formatEUR, nightsBetween } from '@/lib/format'
+import { formatDate, nightsBetween } from '@/lib/format'
+import { cityCurrency, currencyLabel, currencyMessage } from '@/lib/currency'
+import { Money, useMoneyText } from '@/components/money'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
@@ -57,6 +59,8 @@ export function StayQuoteDialog({
   onClose: () => void
 }) {
   const { t, lang, profile } = useApp()
+  const cur = cityCurrency(stay.city)
+  const money = useMoneyText()
   const current = reservation.negotiation?.[stay.id]
   const rooms = reservation.rooms
   const used = TYPES.filter((k) => rooms[k] > 0)
@@ -84,7 +88,7 @@ export function StayQuoteDialog({
   const confirmed = confirmedKey === key
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
-  const problems = checkQuote(draft, rooms, confirmed, stay.checkIn)
+  const problems = checkQuote(draft, rooms, confirmed, stay.checkIn, undefined, cur)
   const has = (code: QuoteProblem['code']) => tried && problems.some((p) => p.code === code)
   const rateBad = (k: RoomType) => tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
   const total = stayTotal(draft.rates, rooms, nights)
@@ -97,7 +101,7 @@ export function StayQuoteDialog({
       case 'rate':
         return P.rate(room(p.type))
       case 'rateRange':
-        return P.rateRange(room(p.type), formatEUR(p.value, lang))
+        return currencyMessage((v) => P.rateRange(room(p.type), v), money(p.value, cur, lang), cur)
       default:
         return P[p.code]
     }
@@ -176,7 +180,8 @@ export function StayQuoteDialog({
             </p>
           )}
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-xs font-semibold">{t.sq.rates}</legend>
+            <legend className="mb-1 text-xs font-semibold">{currencyLabel(t.sq.rates, cur)}</legend>
+            {cur === 'MAD' && <p className="mb-1 text-[11px] font-medium text-brand">{t.madNotice}</p>}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {used.map((k) => {
                 const v = draft.rates[k]
@@ -195,14 +200,14 @@ export function StayQuoteDialog({
                       type="number"
                       inputMode="decimal"
                       min={0}
-                      placeholder={t.ratePlaceholder}
+                      placeholder={currencyLabel(t.ratePlaceholder, cur)}
                       value={v ?? ''}
                       aria-invalid={rateBad(k) || undefined}
                       onChange={(e) => setDraft((d) => ({ ...d, rates: { ...d.rates, [k]: num(e.target.value) } }))}
                       className="h-8 font-mono"
                     />
                     <span className={cn('text-[10px]', db != null && v != null && v !== db ? 'font-semibold text-primary' : 'text-muted-foreground')}>
-                      {db == null ? t.sq.noDbRate : `${t.sq.dbRate(formatEUR(db, lang))}${v == null ? '' : ` · ${v === db ? t.sq.sameAsDb : t.sq.special}`}`}
+                      {db == null ? t.sq.noDbRate : `${t.sq.dbRate(money(db, cur, lang))}${v == null ? '' : ` · ${v === db ? t.sq.sameAsDb : t.sq.special}`}`}
                     </span>
                   </div>
                 )
@@ -325,12 +330,12 @@ export function StayQuoteDialog({
             <section aria-label={t.sq.summary} className="flex flex-col gap-1.5 rounded-md border-2 border-primary/30 bg-secondary/40 p-2.5">
               <h3 className="text-xs font-semibold">{t.sq.summary}</h3>
               <p className="font-mono text-xs">
-                {used.map((k) => `${room(k)} ${formatEUR(draft.rates[k], lang)} × ${rooms[k]}`).join(' · ')}{' '}
+                {used.map((k) => `${room(k)} ${money(draft.rates[k], cur, lang)} × ${rooms[k]}`).join(' · ')}{' '}
                 <span className="font-sans text-muted-foreground">({t.rtPerRoom})</span>
               </p>
               {total != null && (
                 <p className="text-xs">
-                  {t.sq.total(nights)}: <span className="font-mono font-semibold">{formatEUR(total, lang)}</span>
+                  {t.sq.total(nights)}: <Money amount={total} currency={cur} lang={lang} className="font-mono font-semibold" />
                 </p>
               )}
               {draft.confirmBy && (
@@ -339,7 +344,7 @@ export function StayQuoteDialog({
                 </p>
               )}
               <p className="text-xs font-medium">
-                {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? formatEUR(Math.round(total * deposit) / 100, lang) : '') : t.sq.noDeposit}
+                {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? money(Math.round(total * deposit) / 100, cur, lang) : '') : t.sq.noDeposit}
               </p>
               <label className="mt-1 flex items-start gap-2 text-xs font-medium">
                 <Checkbox

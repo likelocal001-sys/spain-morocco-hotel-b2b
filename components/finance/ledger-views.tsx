@@ -10,7 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { formatEUR, formatShortDate } from '@/lib/format'
+import { formatShortDate } from '@/lib/format'
+import { cityCurrency, currencyLabel } from '@/lib/currency'
+import { useMoneyText } from '@/components/money'
 import { recordFiles } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
 import { paymentPlan, type HotelBalance, type LedgerEntry } from '@/lib/ledger'
@@ -58,6 +60,8 @@ function stayLabel(group: string | null, city: string | null, checkIn: string | 
 /** One movement of the ledger, with what can be done to it. */
 function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger; mode: 'agency' | 'ops'; onVoid: (e: LedgerEntry) => void }) {
   const { t, lang, profile, role } = useApp()
+  const cur = cityCurrency(e.city)
+  const money = useMoneyText()
   const void_ = e.status === 'void'
   const sign = e.kind === 'charge' ? '−' : e.amount > 0 ? '+' : '−'
   const kind = e.kind === 'charge' ? t.fin.kindCharge : e.kind === 'payment' ? t.fin.kindPayment : t.fin.kindAdjust
@@ -81,9 +85,9 @@ function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger
         <span className={cn('font-semibold', void_ && 'line-through')}>{kind}</span>
         <span className={cn('font-mono font-bold tabular-nums', void_ && 'line-through', e.kind === 'charge' ? 'text-destructive' : 'text-success')}>
           {sign}
-          {formatEUR(Math.abs(e.amount), lang)}
+          {money(Math.abs(e.amount), cur, lang)}
         </span>
-        {e.creditUsed > 0 && <span className="text-muted-foreground">+ {t.fin.creditUsedShort(formatEUR(e.creditUsed, lang))}</span>}
+        {e.creditUsed > 0 && <span className="text-muted-foreground">+ {t.fin.creditUsedShort(money(e.creditUsed, cur, lang))}</span>}
         <Badge variant={e.status === 'disputed' ? 'destructive' : 'secondary'} className="text-[10px]">
           {statusLabel}
         </Badge>
@@ -153,8 +157,11 @@ export function HotelLedgerCard({
   onAdjust?: () => void
   onVoid: (e: LedgerEntry) => void
 }) {
-  const { t, lang, role } = useApp()
+  const { t, lang, role, hotelById } = useApp()
   const credit = balance?.credit ?? 0
+  // A hotel's ledger is in its own currency (dirhams for a Moroccan hotel).
+  const cur = cityCurrency(stays[0]?.stay.city ?? balance?.entries.find((x) => x.city)?.city ?? hotelById(hotelId)?.city)
+  const money = useMoneyText()
   return (
     <section aria-label={hotelName} data-hotel={hotelId} className="flex flex-col gap-2 rounded-md border bg-card p-3">
       <header className="flex flex-wrap items-start justify-between gap-2">
@@ -164,16 +171,16 @@ export function HotelLedgerCard({
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className={cn('rounded-sm px-2 py-1 font-bold', credit > 0 ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground')}>
-            {t.fin.credit} {formatEUR(credit, lang)}
+            {t.fin.credit} {money(credit, cur, lang)}
           </span>
           {(balance?.due ?? 0) > 0 && (
             <span className="rounded-sm bg-destructive/10 px-2 py-1 font-bold text-destructive">
-              {t.fin.due} {formatEUR(balance!.due, lang)}
+              {t.fin.due} {money(balance!.due, cur, lang)}
             </span>
           )}
           {(balance?.prepaid ?? 0) > 0 && (
             <span className="rounded-sm bg-muted px-2 py-1 text-muted-foreground">
-              {t.fin.prepaid} {formatEUR(balance!.prepaid, lang)}
+              {t.fin.prepaid} {money(balance!.prepaid, cur, lang)}
             </span>
           )}
           {mode === 'ops' && role === 'admin' && onAdjust && (
@@ -184,7 +191,7 @@ export function HotelLedgerCard({
           )}
         </div>
       </header>
-      {credit > 0 && mode === 'agency' && <p className="text-sm font-semibold text-success">{t.fin.creditLine(formatEUR(credit, lang))}</p>}
+      {credit > 0 && mode === 'agency' && <p className="text-sm font-semibold text-success">{t.fin.creditLine(money(credit, cur, lang))}</p>}
 
       {stays.length > 0 && (
         <ul className="flex flex-col divide-y rounded-sm border">
@@ -195,7 +202,7 @@ export function HotelLedgerCard({
                 ? t.fin.stPendingCharge
                 : t.fin.stWaiting
               : s.due > 0
-                ? t.fin.stDue(formatEUR(s.due, lang))
+                ? t.fin.stDue(money(s.due, cur, lang))
                 : t.fin.stSettled
             return (
               <li key={`${b.reservation.id}-${b.stay.id}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 text-xs">
@@ -207,7 +214,7 @@ export function HotelLedgerCard({
                 </span>
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-mono tabular-nums">
-                    {t.fin.charged} {s?.settled ? formatEUR(s.charged, lang) : '—'} · {t.fin.paid} {formatEUR((s?.paid ?? 0) + (s?.applied ?? 0), lang)}
+                    {t.fin.charged} {s?.settled ? money(s.charged, cur, lang) : '—'} · {t.fin.paid} {money((s?.paid ?? 0) + (s?.applied ?? 0), cur, lang)}
                   </span>
                   <Badge variant={s?.settled && s.due > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
                     {status}
@@ -250,6 +257,7 @@ export function HotelLedgerCard({
 /** Hotel amounts operations passed on, waiting for the agency's finance member. */
 export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; ledger: Ledger }) {
   const { t, lang } = useApp()
+  const money = useMoneyText()
   const [disputing, setDisputing] = useState<LedgerEntry | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -267,7 +275,7 @@ export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; le
           <li key={e.id} className="flex flex-col gap-1 py-2 text-sm">
             <span className="text-xs text-muted-foreground">{stayLabel(e.groupName, e.city, e.checkIn, lang)}</span>
             <span className="font-semibold">
-              {e.hotelName} · <span className="font-mono tabular-nums">{formatEUR(e.amount, lang)}</span>
+              {e.hotelName} · <span className="font-mono tabular-nums">{money(e.amount, cityCurrency(e.city), lang)}</span>
             </span>
             {e.note && <span className="text-xs whitespace-pre-wrap text-muted-foreground">“{e.note}”</span>}
             <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
@@ -297,7 +305,7 @@ export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; le
             <DialogHeader>
               <DialogTitle>{t.fin.dispute}</DialogTitle>
               <DialogDescription>
-                {disputing.hotelName} · {formatEUR(disputing.amount, lang)}
+                {disputing.hotelName} · {money(disputing.amount, cityCurrency(disputing.city), lang)}
               </DialogDescription>
             </DialogHeader>
             <Label htmlFor="fin-dispute" className="text-xs">
@@ -334,6 +342,8 @@ export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; le
 /** The agency's finance member records a transfer: the credit with the hotel is shown and can be taken off. */
 export function PaymentDialog({ target, balance, ledger, onClose }: { target: BookedStay; balance?: HotelBalance; ledger: Ledger; onClose: () => void }) {
   const { t, lang } = useApp()
+  const cur = cityCurrency(target.stay.city)
+  const money = useMoneyText()
   const plan = paymentPlan(balance, target.reservation.id, target.stay.id)
   const stay = balance?.stays.find((s) => s.reservationId === target.reservation.id && s.stayId === target.stay.id)
   const [amount, setAmount] = useState(plan.toPay !== undefined && plan.toPay > 0 ? String(plan.toPay) : '')
@@ -363,25 +373,25 @@ export function PaymentDialog({ target, balance, ledger, onClose }: { target: Bo
           </DialogDescription>
         </DialogHeader>
         <div role="status" className={cn('rounded-md p-3 text-sm font-semibold', plan.credit > 0 ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground')}>
-          {plan.credit > 0 ? t.fin.creditLine(formatEUR(plan.credit, lang)) : t.fin.noCredit}
+          {plan.credit > 0 ? t.fin.creditLine(money(plan.credit, cur, lang)) : t.fin.noCredit}
           {plan.due !== undefined && (
             <span className="mt-1 block text-xs font-medium text-foreground">
-              {t.fin.planBill(formatEUR(plan.due, lang), formatEUR(plan.maxCredit, lang), formatEUR(plan.toPay, lang))}
-              {stay && stay.paid + stay.applied > 0 && <span className="block text-muted-foreground">{t.fin.planPaid(formatEUR(stay.paid + stay.applied, lang))}</span>}
+              {t.fin.planBill(money(plan.due, cur, lang), money(plan.maxCredit, cur, lang), money(plan.toPay, cur, lang))}
+              {stay && stay.paid + stay.applied > 0 && <span className="block text-muted-foreground">{t.fin.planPaid(money(stay.paid + stay.applied, cur, lang))}</span>}
             </span>
           )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <Label htmlFor="fin-amount" className={cn('text-xs', tried && problems.amount && 'text-destructive')}>
-              {t.fin.amount}
+              {currencyLabel(t.fin.amount, cur)}
             </Label>
             <Input id="fin-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono" />
           </div>
           {plan.maxCredit > 0 && (
             <div className="flex flex-col gap-1">
               <Label htmlFor="fin-credit" className={cn('text-xs', tried && problems.used && 'text-destructive')}>
-                {t.fin.creditUsed} <span className="text-muted-foreground">({t.fin.creditMax(formatEUR(plan.maxCredit, lang))})</span>
+                {currencyLabel(t.fin.creditUsed, cur)} <span className="text-muted-foreground">({t.fin.creditMax(money(plan.maxCredit, cur, lang))})</span>
               </Label>
               <Input id="fin-credit" inputMode="decimal" value={creditUsed} onChange={(e) => setCreditUsed(e.target.value)} className="font-mono" />
             </div>
@@ -426,6 +436,7 @@ export function ChargeDialog({ targets, initial, ledger, onClose }: { targets: B
   const key = (b: BookedStay) => `${b.reservation.id}|${b.stay.id}`
   const [picked, setPicked] = useState(initial ? key(initial) : '')
   const target = targets.find((b) => key(b) === picked)
+  const cur = cityCurrency(target?.stay.city)
   const [amount, setAmount] = useState('')
   const [files, setFiles] = useState<AttachedFile[]>(initial ? stayInvoice(initial) : [])
   const [note, setNote] = useState('')
@@ -464,7 +475,7 @@ export function ChargeDialog({ targets, initial, ledger, onClose }: { targets: B
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="fin-charge-amount" className={cn('text-xs', tried && !(amountN > 0) && 'text-destructive')}>
-            {t.fin.chargeAmount}
+            {currencyLabel(t.fin.chargeAmount, cur)}
           </Label>
           <Input id="fin-charge-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44 font-mono" />
         </div>
@@ -507,6 +518,7 @@ export function ChargeDialog({ targets, initial, ledger, onClose }: { targets: B
 /** A mistaken entry is voided with a reason (it stays in the list). */
 export function VoidDialog({ entry, ledger, onClose }: { entry: LedgerEntry; ledger: Ledger; onClose: () => void }) {
   const { t, lang } = useApp()
+  const money = useMoneyText()
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   return (
@@ -515,7 +527,7 @@ export function VoidDialog({ entry, ledger, onClose }: { entry: LedgerEntry; led
         <DialogHeader>
           <DialogTitle>{t.fin.voidTitle}</DialogTitle>
           <DialogDescription>
-            {entry.hotelName} · {formatEUR(Math.abs(entry.amount), lang)} — {t.fin.voidDesc}
+            {entry.hotelName} · {money(Math.abs(entry.amount), cityCurrency(entry.city), lang)} — {t.fin.voidDesc}
           </DialogDescription>
         </DialogHeader>
         <Label htmlFor="fin-void" className="text-xs">
@@ -546,7 +558,8 @@ export function VoidDialog({ entry, ledger, onClose }: { entry: LedgerEntry; led
 
 /** An admin's correction or opening balance for one agency and hotel. */
 export function AdjustDialog({ agencyId, hotelId, hotelName, ledger, onClose }: { agencyId: string; hotelId: string; hotelName: string; ledger: Ledger; onClose: () => void }) {
-  const { t, agencyName } = useApp()
+  const { t, agencyName, hotelById } = useApp()
+  const cur = cityCurrency(hotelById(hotelId)?.city)
   const [amount, setAmount] = useState('')
   const [files, setFiles] = useState<AttachedFile[]>([])
   const [note, setNote] = useState('')
@@ -565,7 +578,7 @@ export function AdjustDialog({ agencyId, hotelId, hotelName, ledger, onClose }: 
         </DialogHeader>
         <div className="flex flex-col gap-1">
           <Label htmlFor="fin-adjust" className={cn('text-xs', tried && (!amountN || Number.isNaN(amountN)) && 'text-destructive')}>
-            {t.fin.adjustAmount}
+            {currencyLabel(t.fin.adjustAmount, cur)}
           </Label>
           <Input id="fin-adjust" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44 font-mono" />
         </div>

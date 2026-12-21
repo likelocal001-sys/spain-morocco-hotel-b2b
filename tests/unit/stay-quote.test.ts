@@ -86,10 +86,10 @@ test('confirmed total: only the hotels the agency confirmed, rooms × confirmed 
     },
   } as unknown as Reservation
   const sum = confirmedHotelsTotal(r, () => undefined)
-  assert.deepEqual(sum, { total: (90 + 1100) * 2 + (80 + 1000), confirmed: 2, stays: 3, unpriced: 0 })
+  assert.deepEqual(sum, { total: (90 + 1100) * 2 + (80 + 1000), mad: 0, confirmed: 2, stays: 3, unpriced: 0 })
   // Triple rooms without a triple rate: confirmed, but the amount is not known.
   const withTriple = { ...r, rooms: { ...rooms, triple: 2 } } as Reservation
-  assert.deepEqual(confirmedHotelsTotal(withTriple, () => undefined), { total: 0, confirmed: 2, stays: 3, unpriced: 2 })
+  assert.deepEqual(confirmedHotelsTotal(withTriple, () => undefined), { total: 0, mad: 0, confirmed: 2, stays: 3, unpriced: 2 })
   assert.equal(confirmedHotelsTotal(withTriple, () => ({ rates: { triple: 130 } }) as unknown as Hotel).total, (90 + 1100 + 260) * 2 + (80 + 1000 + 260))
 })
 

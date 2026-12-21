@@ -1,7 +1,9 @@
 'use client'
 
 import { AlertTriangle, Bus, Clock, Coffee, Gift, Landmark, ScrollText } from 'lucide-react'
-import { formatEUR, nightsBetween } from '@/lib/format'
+import { nightsBetween } from '@/lib/format'
+import { formatMoney, hotelCurrency } from '@/lib/currency'
+import { useFx, useMoneyText } from '@/components/money'
 import {
   breakfastMismatch,
   busAccessOf,
@@ -49,6 +51,9 @@ export function HotelTermsPanel({
   breakfast: boolean
 }) {
   const { t, lang } = useApp()
+  const cur = hotelCurrency(hotel)
+  const fx = useFx()
+  const money = useMoneyText()
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   const season = outsideRateSeason(hotel, stay.checkIn, stay.checkOut)
   const meal = breakfastMismatch(hotel, breakfast, rooms, nights)
@@ -73,7 +78,7 @@ export function HotelTermsPanel({
       {meal?.kind === 'add' && (
         <Warn>
           {t.warnBreakfastAdd}
-          {meal.extra != null && ` ${t.warnBreakfastAddCost}: ${formatEUR(meal.extra, lang)}`}
+          {meal.extra != null && ` ${t.warnBreakfastAddCost}: ${money(meal.extra, cur, lang)}`}
         </Warn>
       )}
       {meal?.kind === 'included' && <Warn>{t.warnBreakfastIncluded}</Warn>}
@@ -90,15 +95,15 @@ export function HotelTermsPanel({
           </span>
           {hotel.busNote && ` · ${hotel.busNote}`}
         </Row>
-        {hotelMealLines(hotel, t, lang).length > 0 && (
+        {hotelMealLines(hotel, t, lang, fx).length > 0 && (
           <Row icon={Clock} label={t.hotelMeals}>
-            {hotelMealLines(hotel, t, lang).join(' · ')}
+            {hotelMealLines(hotel, t, lang, fx).join(' · ')}
           </Row>
         )}
         {hotel.ratesIncludeBreakfast != null && (
           <Row icon={Coffee} label={t.ratesBasis}>
             {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
-            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${formatEUR(hotel.breakfastPrice, lang)}` : ''}
+            {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${money(hotel.breakfastPrice, cur, lang)}` : ''}
           </Row>
         )}
         {release != null && (
@@ -117,9 +122,9 @@ export function HotelTermsPanel({
         {tax && (
           <Row icon={Landmark} label={t.cityTaxInfo}>
             <span className="font-mono">
-              {formatEUR(hotel.cityTax!.amount, lang)} × {tax.persons}
+              {formatMoney(hotel.cityTax!.amount, cur, lang)} × {tax.persons}
               {t.personsUnit} × {tax.nights}
-              {t.nightsUnit} = {formatEUR(tax.total, lang)}
+              {t.nightsUnit} = {money(tax.total, cur, lang)}
             </span>{' '}
             · <span className={cn(!tax.included && 'font-medium text-warning-foreground')}>{tax.included ? t.cityTaxInRate : t.cityTaxGuestsPay}</span>
           </Row>

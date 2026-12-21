@@ -21,6 +21,7 @@ import { LedgerTab } from '@/components/finance/ledger-tab'
 import { PipelineTab } from './pipeline-tab'
 import { SpecialDatesTab, useSpecialDatesAutoCollect } from './special-dates'
 import { InquiriesTab } from './inquiries-tab'
+import { PerformanceTab } from './performance-tab'
 
 const NONE = 'none'
 
@@ -195,6 +196,11 @@ function Backoffice() {
           <TabsTrigger value="attendance" className="flex-none px-0.5">
             {t.tabAttendance}
           </TabsTrigger>
+          {isManager && (
+            <TabsTrigger value="performance" className="flex-none px-0.5">
+              {t.tabPerformance}
+            </TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="pipeline">
           <PipelineTab focus={focus} />
@@ -224,6 +230,11 @@ function Backoffice() {
         <TabsContent value="attendance">
           <AttendanceTab />
         </TabsContent>
+        {isManager && (
+          <TabsContent value="performance">
+            <PerformanceTab />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   )

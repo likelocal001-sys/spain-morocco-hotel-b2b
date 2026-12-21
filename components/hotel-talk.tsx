@@ -51,7 +51,7 @@ const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-
 
 /** The chat, laid out like a messenger: our side on the right in yellow, the other side on the left. */
 export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Reservation; onClose: () => void }) {
-  const { t, lang, role, hotelById, reservations, postHotelTalk } = useApp()
+  const { t, lang, role, profile, hotelById, reservations, postHotelTalk, agencyName } = useApp()
   // Always the latest copy, so a message sent here shows at once.
   const live = reservations.find((x) => x.id === r.id) ?? r
   const mine: HotelTalkEntry['side'] = role === 'client' ? 'agency' : 'ops'
@@ -82,6 +82,13 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
   }, [talk.length])
+
+  /** Who wrote it: operations, or the agency (by name for operations, who talk to many agencies). */
+  function sideLabel(e: HotelTalkEntry) {
+    if (e.side === 'ops') return t.talkOps
+    const agency = mine === 'ops' ? agencyName(live.agencyId) : ''
+    return agency ? `${t.talkAgency} ${agency}` : t.talkAgency
+  }
 
   function about(e: HotelTalkEntry) {
     const stay = stays.find((s) => s.id === e.stay)
@@ -140,11 +147,10 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
                     </span>
                   )}
                   <div className={cn('flex flex-col gap-0.5', own ? 'items-end' : 'items-start')}>
-                    {!own && (
-                      <span className="text-[11px] text-slate-700 dark:text-slate-300">
-                        {e.byName} · {e.side === 'agency' ? t.talkAgency : t.talkOps}
-                      </span>
-                    )}
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300" data-testid="talk-author">
+                      <span className="font-semibold">{e.byName || '—'}</span>
+                      {e.byId && e.byId === profile.id && ` (${t.talkMe})`} · {sideLabel(e)}
+                    </span>
                     <div className={cn('flex max-w-[85%] items-end gap-1', own && 'flex-row-reverse')}>
                       <div
                         className={cn(

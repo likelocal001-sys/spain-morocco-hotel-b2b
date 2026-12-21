@@ -20,6 +20,7 @@ import { OutlookButton } from '@/components/outlook-button'
 import { buildCancellationEmail, buildTransferEmail, groupStaysByHotel, useAgencyRef, type HotelGroup } from './spanish-email-dialog'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
+import { hotelMailRecipients } from '@/lib/hotel-managed'
 
 export function hasOpenCancelRequest(r: Reservation) {
   return r.status !== 'cancelled' && r.cancelRequest?.status === 'open'
@@ -96,7 +97,7 @@ function TransferCandidates({
 
   const row = (c: TransferCandidate) => {
     const email = buildTransferEmail(source, group, c.reservation, c.stay, c.unusedNights, agencyRef(c.reservation.agencyId).billing)
-    const recipients = (hotel.contacts ?? []).map((x) => x.email).filter(Boolean)
+    const recipients = hotelMailRecipients(hotel)
     const done = transferredTo === c.reservation.id
     return (
       <li key={`${c.reservation.id}-${c.stay.id}`} className={cn('flex flex-col gap-1.5 rounded-md border bg-card p-2.5', done && 'border-success/50 bg-success/5')}>
@@ -168,7 +169,7 @@ function TransferCandidates({
               {t.transferDo}
             </Button>
           )}
-          <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
+          <OutlookButton size="xs" variant="outline" hotel={hotel} draft={{ to: recipients, ...email }}>
             <Mail aria-hidden="true" />
             {t.transferEmail}
           </OutlookButton>
@@ -309,7 +310,7 @@ export function CancelRequestDialog({
             <ul className="flex flex-col gap-2">
               {groups.map((g) => {
                 const email = buildCancellationEmail(r, g, agencyRef(r.agencyId).billing)
-                const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
+                const recipients = hotelMailRecipients(g.hotel)
                             const done = Boolean(notified[g.key])
                 return (
                   <li
@@ -325,7 +326,7 @@ export function CancelRequestDialog({
                         </span>
                       </p>
                       <div className="flex gap-1">
-                        <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
+                        <OutlookButton size="xs" variant="outline" hotel={g.hotel} draft={{ to: recipients, ...email }}>
                           <Mail aria-hidden="true" />
                           {t.cancelOpenEmail}
                         </OutlookButton>

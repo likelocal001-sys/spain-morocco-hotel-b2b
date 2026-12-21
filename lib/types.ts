@@ -502,6 +502,8 @@ export interface Hotel {
   /** Dinner supplement, € per person. */
   dinnerPrice?: number
   dinnerMenu?: DinnerMenu
+  /** Wholesaler that handles the hotel's groups (see lib/hotel-managed.ts): no direct emails to the hotel. */
+  managedBy?: 'HOTUSA' | 'LUSANOVA'
   /** Imported values nobody has checked yet (the city or the stars were guessed); cleared when saved in the form. */
   unverified?: ('city' | 'stars')[]
 }

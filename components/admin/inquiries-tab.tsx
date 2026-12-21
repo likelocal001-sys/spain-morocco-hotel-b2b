@@ -43,6 +43,8 @@ import { SpecialDateChip } from './special-dates'
 import { StayQuoteDialog, type QuotePatch } from './stay-quote-dialog'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { gradeNeed, gradeShortfalls, hotelFits, securingBreaks } from '@/lib/conditions'
+import { hotelManager, hotelMailRecipients } from '@/lib/hotel-managed'
+import { ManagedBadge } from '@/components/managed-hotel'
 
 const KEY = 'hotel-inquiries'
 
@@ -653,7 +655,7 @@ function EmailEditor({
 }) {
   const { t } = useApp()
   const [email, setEmail] = useState(initial)
-  const recipients = hotel.contacts.map((c) => c.email).filter(Boolean)
+  const recipients = hotelMailRecipients(hotel)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
@@ -663,7 +665,7 @@ function EmailEditor({
         </DialogHeader>
         <p className="font-mono text-sm">
           <span className="mr-2 text-xs text-muted-foreground">Para</span>
-          {recipients.length ? recipients.join(', ') : '—'}
+          {recipients.length ? recipients.join(', ') : hotelManager(hotel) ? <ManagedBadge hotel={hotel} /> : '—'}
         </p>
         <input
           aria-label="Asunto"
@@ -690,7 +692,7 @@ function EmailEditor({
             <Copy aria-hidden="true" />
             {t.copy}
           </Button>
-          <OutlookButton variant="outline" draft={{ to: recipients, subject: email.subject, body: email.body }}>
+          <OutlookButton variant="outline" hotel={hotel} draft={{ to: recipients, subject: email.subject, body: email.body }}>
             <Send aria-hidden="true" />
             {t.openMail}
           </OutlookButton>

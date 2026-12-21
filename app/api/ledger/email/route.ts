@@ -1,9 +1,10 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { hotelBalances, ledgerFromRow } from '@/lib/ledger'
+import { hotelManager, managedMailMark } from '@/lib/hotel-managed'
 import { buildLedgerEmail } from '@/lib/ledger-email'
 import { createClient } from '@/lib/supabase/server'
-import type { HotelContact } from '@/lib/types'
+import type { Hotel, HotelContact } from '@/lib/types'
 
 /**
  * Emails the bank receipts an agency's finance member registered to the hotel's contacts
@@ -41,6 +42,13 @@ export async function POST() {
         admin.from('agencies').select('name_es, name_ko').eq('id', e.agencyId).maybeSingle(),
         admin.from('hotel_ledger').select('*').eq('agency_id', e.agencyId).eq('hotel_id', e.hotelId),
       ])
+      const manager = hotelManager(hotel?.data as Pick<Hotel, 'managedBy'> | null)
+      if (manager) {
+        // A wholesaler handles this hotel (HOTUSA, LUSANOVA): never write to it directly. Operations forward it.
+        await admin.rpc('finish_ledger_email', { p_id: e.id, p_ok: false, p_to: managedMailMark(manager) })
+        failed++
+        continue
+      }
       const contacts = ((hotel?.data as { contacts?: HotelContact[] } | null)?.contacts ?? []) as HotelContact[]
       to = [...new Set(contacts.map((c) => c.email?.trim()).filter((m): m is string => Boolean(m && m.includes('@'))))]
       if (to.length) {

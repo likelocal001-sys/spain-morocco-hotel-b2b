@@ -26,6 +26,8 @@ import { canHandleStay } from '@/lib/assignee'
 import { HandleGuard } from './assignee'
 import { DepositNotice } from '@/components/departure-badge'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
+import { hotelManager, hotelMailRecipients } from '@/lib/hotel-managed'
+import { ManagedBadge } from '@/components/managed-hotel'
 
 export {
   buildCancellationEmail,
@@ -77,7 +79,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
     setEmail(buildSpanishEmail(reservation, groups[index], agency.billing))
   }
 
-  const recipients = (hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
+  const recipients = hotelMailRecipients(hotel)
 
   const state = groupEmailState(reservation, group)
   const sentAt = group.stays.map((s) => reservation.negotiation?.[s.id]?.emailSentAt).filter(Boolean).sort().at(-1)
@@ -165,7 +167,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
             Para
           </Label>
           <p id="email-to" className="font-mono text-sm">
-            {recipients.length ? recipients.join(', ') : '—'}
+            {recipients.length ? recipients.join(', ') : hotelManager(hotel) ? <ManagedBadge hotel={hotel} /> : '—'}
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -197,7 +199,7 @@ export function SpanishEmailDialog({ reservation: initial, onClose }: { reservat
             <Copy aria-hidden="true" />
             {t.copy}
           </Button>
-          <OutlookButton draft={{ to: recipients, subject: email.subject, body: email.body }}>
+          <OutlookButton hotel={hotel} draft={{ to: recipients, subject: email.subject, body: email.body }}>
             <Send aria-hidden="true" />
             {t.openMail}
           </OutlookButton>

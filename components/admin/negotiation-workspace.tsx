@@ -67,6 +67,7 @@ import { EvidenceLinks } from '@/components/evidence-links'
 import { DraftTextarea } from '@/components/draft-field'
 import { approvalState, confirmDeadline, daysToConfirm, recordFiles } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
+import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
@@ -456,6 +457,7 @@ function StayCard({
             {t.nightsUnit} · {stay.stars}★
           </span>
           <span className="truncate text-xs font-medium">{hotel ? hotel.nameEs : t.hotelNone}</span>
+          <ManagedBadge hotel={hotel} />
           {stay.owner && (
             <span
               className={cn(
@@ -557,10 +559,7 @@ function StayCard({
                     <span className="font-medium">{c.name}</span>
                     <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground">
                       {c.email && (
-                        <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1 hover:text-primary">
-                          <Mail className="size-3" aria-hidden="true" />
-                          {c.email}
-                        </a>
+                        <ContactEmail hotel={hotel} email={c.email} className="inline-flex items-center gap-1 hover:text-primary" />
                       )}
                       {c.phone && (
                         <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1 hover:text-primary">

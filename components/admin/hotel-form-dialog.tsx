@@ -24,6 +24,7 @@ import { HotelComments } from '@/components/hotel-info-dialog'
 import { CustomCityInput, useCitiesInUse } from '@/components/city-input'
 import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
 import { ChoiceButtons } from '@/components/choice-buttons'
+import { HOTEL_MANAGERS } from '@/lib/hotel-managed'
 import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { BAN_BRANDS, banChanges, parseCodes } from '@/lib/hotel-bans'
 import { checkRates, cityTaxMode, hasRates, rateTermsChanged, termsKey, type RateProblem } from '@/lib/hotel-rates'
@@ -590,6 +591,17 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               <Checkbox checked={Boolean(form.parador)} onCheckedChange={(checked) => set('parador', Boolean(checked))} />
               {t.paradorCheck}
             </Label>
+            <div className="flex flex-col gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 sm:col-span-2">
+              <span className="text-xs font-medium">{t.managedBy}</span>
+              <ChoiceButtons
+                size="xs"
+                label={t.managedBy}
+                value={form.managedBy ?? 'none'}
+                onChange={(v) => setForm((f) => ({ ...f, managedBy: v === 'none' ? undefined : v }))}
+                options={[{ value: 'none' as const, label: t.managedNone }, ...HOTEL_MANAGERS.map((m) => ({ value: m, label: m }))]}
+              />
+              <p className="text-[11px] text-muted-foreground">{t.managedByHint}</p>
+            </div>
           </div>
 
           <fieldset className={cn('flex flex-col gap-2 rounded-lg border p-3', form.bans?.length && 'border-destructive/60 bg-destructive/5')}>

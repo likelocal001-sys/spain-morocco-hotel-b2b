@@ -1,6 +1,7 @@
 import { HOTEL_CLIENT } from './hotel-emails'
 import { CITY_INFO, isKnownCity } from './i18n'
 import type { Hotel, Reservation } from './types'
+import { directMailBlocked } from '@/lib/hotel-managed'
 
 /** The company that signed the authorisation letter and is invoiced by the hotels. */
 export const CLIENT_LEGAL_NAME = 'TON EURASIA S.L.'
@@ -69,7 +70,7 @@ export interface NoticeGroup {
  * gets one email per hotel.
  */
 export function noticeGroups(hotels: Hotel[]): NoticeGroup[] {
-  const eligible = hotels.filter((h) => noticeApplies(h) && hotelEmails(h).length > 0)
+  const eligible = hotels.filter((h) => noticeApplies(h) && !directMailBlocked(h) && hotelEmails(h).length > 0)
   const users = new Map<string, number>()
   for (const h of eligible) for (const e of hotelEmails(h)) users.set(e, (users.get(e) ?? 0) + 1)
   return eligible

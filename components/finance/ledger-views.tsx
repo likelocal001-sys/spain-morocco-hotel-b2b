@@ -20,6 +20,7 @@ import { useApp } from '@/lib/store'
 import type { useLedger } from '@/lib/use-ledger'
 import { cn } from '@/lib/utils'
 import type { AttachedFile, City, Reservation, Stay } from '@/lib/types'
+import { managedFromMark } from '@/lib/hotel-managed'
 
 type Ledger = ReturnType<typeof useLedger>
 
@@ -73,7 +74,9 @@ function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger
         : e.emailStatus === 'manual'
           ? t.fin.mailManual
           : e.emailStatus === 'failed'
-            ? t.fin.mailFailed
+            ? managedFromMark(e.emailTo)
+              ? t.fin.mailManaged(managedFromMark(e.emailTo)!)
+              : t.fin.mailFailed
             : e.emailStatus === 'sending'
               ? t.fin.mailSending
               : t.fin.mailPending

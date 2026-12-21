@@ -277,9 +277,10 @@ function parseRange(range: string) {
 }
 
 const displayText = (v: GridValue) =>
-  v instanceof Date ? `${v.getUTCMonth() + 1}월 ${String(v.getUTCDate()).padStart(2, '0')}일` : text(v)
+  v instanceof Date && !Number.isNaN(v.getTime()) ? `${v.getUTCMonth() + 1}월 ${String(v.getUTCDate()).padStart(2, '0')}일` : text(v)
 
-const text = (v: GridValue) => (v == null ? '' : v instanceof Date ? v.toISOString() : String(v)).trim()
+const text = (v: GridValue) =>
+  (v == null ? '' : v instanceof Date ? (Number.isNaN(v.getTime()) ? '' : v.toISOString()) : String(v)).trim()
 
 function toISO(d: Date) {
   return d.toISOString().slice(0, 10)
@@ -364,7 +365,7 @@ export function readSchedule(grid: Grid, year: number, marks: GridMarks = {}): S
   const days: ScheduleDay[] = []
   for (let r = 0; r < grid.length; r++) {
     const row = grid[r]
-    const c = row.findIndex((v) => /^DAY\s*\d+$/i.test(text(v)))
+    const c = row.findIndex((v) => /^(?:DAY\s*\d+|\d+\s*일\s*차)$/i.test(text(v)))
     if (c < 0) continue
     const day = Number(text(row[c]).replace(/\D/g, ''))
     let date: string | undefined
@@ -764,7 +765,7 @@ export function worksheetGrid(ws: any): { grid: Grid; merges: string[]; marks: G
       const master = cell.isMerged ? cell.master : cell
       let v = master.value
       if (v && typeof v === 'object' && !(v instanceof Date)) {
-        if ('result' in v) v = v.result
+        if ('result' in v || 'formula' in v || 'sharedFormula' in v) v = formulaValue(ws, master)
         else if ('richText' in v) {
           const runs = v.richText as { text: string; font?: { color?: { argb?: string } } }[]
           const red = runs.filter((p) => isRed(p.font?.color?.argb)).map((p) => p.text)
@@ -780,6 +781,36 @@ export function worksheetGrid(ws: any): { grid: Grid; merges: string[]; marks: G
   }
   const merges: string[] = Array.isArray(ws.model?.merges) ? ws.model.merges : []
   return { grid, merges, marks }
+}
+
+const invalidDate = (v: unknown) => v instanceof Date && Number.isNaN(v.getTime())
+
+/**
+ * Cached result of a formula cell. exceljs turns a cached *string* in a date-formatted cell ("02월 07일")
+ * into an Invalid Date, so simple formulas such as =B10, =B10+7 or a shared =C22+1 are worked out
+ * from the referenced cell instead. Anything else that cannot be read becomes empty.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function formulaValue(ws: any, cell: any, depth = 0): GridValue {
+  const v = cell.value
+  const plain = (x: unknown): GridValue =>
+    x == null || invalidDate(x) ? null : x instanceof Date || typeof x === 'string' || typeof x === 'number' ? x : null
+  if (!v || typeof v !== 'object' || v instanceof Date) return plain(v)
+  if ('result' in v && v.result != null && !invalidDate(v.result)) {
+    const r = v.result
+    return typeof r === 'object' && !(r instanceof Date) ? null : plain(r)
+  }
+  const formula: unknown = cell.formula ?? v.formula
+  if (depth > 20 || typeof formula !== 'string') return null
+  const m = formula.match(/^=?\s*\$?([A-Z]{1,3})\$?(\d+)\s*(?:([+-])\s*(\d+(?:\.\d+)?))?\s*$/i)
+  if (!m) return null
+  const ref = ws.getCell(`${m[1].toUpperCase()}${m[2]}`)
+  const base = formulaValue(ws, ref.isMerged ? ref.master : ref, depth + 1)
+  if (!m[3]) return base
+  const n = Number(m[4]) * (m[3] === '-' ? -1 : 1)
+  if (base instanceof Date) return new Date(base.getTime() + n * 86400000)
+  if (typeof base === 'number') return base + n
+  return null
 }
 
 /** ARGB colour that reads as red (e.g. FFFF0000, FFC00000). */

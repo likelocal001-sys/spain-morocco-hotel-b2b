@@ -35,6 +35,8 @@ test('the agency sends a picture and a PDF in the hotel chat; operations see and
   const log = chat.getByRole('log')
   await expect(log.getByRole('img', { name: 'rooming.png' })).toBeVisible()
   await expect(log.getByRole('button', { name: /호텔 계약서\.pdf/ })).toBeVisible()
+  // Every message says who wrote it, ours too (a colleague may have written it).
+  await expect(log.getByTestId('talk-author').last()).toHaveText('Agency Kim (나) · 고객사')
   await expect(attached).toHaveCount(0)
 
   const saved = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.hotelTalk.at(-1)
@@ -65,6 +67,7 @@ test('the agency sends a picture and a PDF in the hotel chat; operations see and
   await opsPage.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: /^대화/ }).click()
   const opsLog = opsPage.getByRole('dialog', { name: '호텔 대화' }).getByRole('log')
   await expect(opsLog.getByRole('img', { name: 'rooming.png' })).toBeVisible()
+  await expect(opsLog.getByTestId('talk-author').last()).toHaveText('Agency Kim · 고객사 테스트여행사')
   const popup = opsPage.waitForEvent('popup')
   await opsLog.getByRole('button', { name: /호텔 계약서\.pdf/ }).click()
   await (await popup).close()

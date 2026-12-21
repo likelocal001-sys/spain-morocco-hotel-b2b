@@ -53,7 +53,7 @@ export function StayQuotesPanel({
   stay: Stay
   rooms: RoomCounts
   nights: number
-  /** The block is secured: the hotel can no longer be switched from here. */
+  /** The block is secured: choosing another hotel starts step 4 again with its proof. */
   secured: boolean
   onChoose: (quote: StayQuote) => void
 }) {
@@ -175,8 +175,8 @@ export function StayQuotesPanel({
                             type="button"
                             size="sm"
                             className="h-6 px-2 text-[11px] whitespace-nowrap"
-                            disabled={secured || Boolean(ban)}
-                            title={secured ? t.cq.chooseLocked : undefined}
+                            disabled={Boolean(ban)}
+                            title={secured ? t.cq.chooseSecured : undefined}
                             onClick={() => onChoose(q)}
                           >
                             {t.cq.choose}
@@ -199,7 +199,7 @@ export function StayQuotesPanel({
           </table>
         </div>
       )}
-      {secured && quotes.length > 0 && <p className="text-[11px] text-muted-foreground">{t.cq.chooseLocked}</p>}
+      {secured && quotes.length > 0 && <p className="text-[11px] text-muted-foreground">{t.cq.chooseSecured}</p>}
       {editing && (
         <QuoteDialog
           reservation={reservation}

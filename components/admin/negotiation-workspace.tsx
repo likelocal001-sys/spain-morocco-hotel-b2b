@@ -103,8 +103,12 @@ function withRecord<K extends string>(
 }
 
 export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmail }: Props) {
-  const { t, lang, profile, reservations, agencyName, updateReservation, hotelById } = useApp()
+  const { t, lang, profile, reservations, agencyName, updateReservation, hotelById, releaseBlock } = useApp()
   const r = reservations.find((x) => x.id === reservationId)
+  // Moving a stay whose block the agency was asked to confirm: the block is released with a reason first.
+  const [switching, setSwitching] = useState<{ stayId: string; hotelId?: string; quote?: StayQuote } | null>(null)
+  const [switchReason, setSwitchReason] = useState('')
+  const [switchBusy, setSwitchBusy] = useState(false)
   const [openIds, setOpenIds] = useState<Set<string>>(() =>
     r ? new Set(getStays(r).filter((s) => !isBlockSecured(r, s.id)).map((s) => s.id)) : new Set(),
   )
@@ -144,25 +148,58 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
     save({ negotiation: { ...r.negotiation, [stayId]: { ...current, ...changes } } }, startsWork)
   }
 
+  /** The agency was asked to confirm this stay's hotel (block secured with its quote). */
+  const askedAgency = (stayId: string) => {
+    const n = r?.negotiation?.[stayId]
+    return Boolean(n?.steps.includes('optionHeld') && n.quote)
+  }
+
+  /** Moves the stay to a hotel (from the list or a chosen quote); step 4 and after start again for it. */
+  function applyHotel(base: Reservation, stayId: string, hotelId: string | undefined, quote?: StayQuote) {
+    const secured = base.negotiation?.[stayId]?.steps.includes('optionHeld')
+    if (quote) {
+      updateReservation(base.id, chooseQuotePatch(base, stayId, quote, hotelById, staffRef(profile)))
+      toast.success(t.cq.chooseDone(hotelById(quote.hotelId)?.nameEs ?? ''))
+    } else save(assignHotelPatch(base, stayId, hotelId, hotelById), Boolean(hotelId))
+    if (secured) toast.info(t.switchRedoBlock, { duration: 10000 })
+  }
+
   function assignHotel(stayId: string, hotelId: string | undefined) {
     if (!r) return
     const target = hotelById(hotelId)
     const ban = banFor(target, r.groupName)
     // The agency does not allow this hotel: lifted only in the hotel record.
     if (target && ban) return void toast.error(t.banBlocked(r.groupName, target.nameEs, banLabel(ban, t.banExceptWord)))
-    save(assignHotelPatch(r, stayId, hotelId, hotelById), Boolean(hotelId))
+    const current = getStays(r).find((s) => s.id === stayId)?.hotelId
+    if (hotelId !== current && askedAgency(stayId)) return void setSwitching({ stayId, hotelId })
+    applyHotel(r, stayId, hotelId)
   }
 
-  /** A candidate's answer chosen: that hotel, the prices it gave for this group, steps 1 and 2. */
+  /** A quote chosen from the comparison: that hotel, the prices it gave for this group, steps 1 and 2. */
   function chooseQuote(stayId: string, quote: StayQuote) {
     if (!r) return
     const target = hotelById(quote.hotelId)
     if (!target) return
     const ban = banFor(target, r.groupName)
     if (ban) return void toast.error(t.banBlocked(r.groupName, target.nameEs, banLabel(ban, t.banExceptWord)))
-    if (r.negotiation?.[stayId]?.steps.includes('optionHeld')) return void toast.error(t.cq.chooseLocked)
-    updateReservation(r.id, chooseQuotePatch(r, stayId, quote, hotelById, staffRef(profile)))
-    toast.success(t.cq.chooseDone(target.nameEs))
+    if (askedAgency(stayId)) return void setSwitching({ stayId, hotelId: quote.hotelId, quote })
+    applyHotel(r, stayId, quote.hotelId, quote)
+  }
+
+  async function confirmSwitch() {
+    if (!r || !switching) return
+    setSwitchBusy(true)
+    const ok = await releaseBlock(r.id, switching.stayId, switchReason.trim())
+    setSwitchBusy(false)
+    if (!ok) return
+    // The release took step 4 off on the server; the move is computed from the booking as it is now.
+    const n = r.negotiation?.[switching.stayId] ?? { steps: [] }
+    const checks = { ...n.checks }
+    delete checks.optionHeld
+    const released = { ...r, negotiation: { ...r.negotiation, [switching.stayId]: { ...n, steps: n.steps.filter((x) => x !== 'optionHeld'), checks } } }
+    applyHotel(released, switching.stayId, switching.hotelId, switching.quote)
+    setSwitching(null)
+    setSwitchReason('')
   }
 
   return (
@@ -370,6 +407,42 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             ))}
         </div>
       </HandleGuard>
+      {switching && (
+        <Dialog open onOpenChange={(o) => !o && !switchBusy && setSwitching(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <LockOpen className="size-5" aria-hidden="true" />
+                {t.switchTitle}
+              </DialogTitle>
+              <DialogDescription>
+                {hotelById(getStays(r).find((s) => s.id === switching.stayId)?.hotelId)?.nameEs ?? '—'} → {hotelById(switching.hotelId)?.nameEs ?? t.hotelNone}
+              </DialogDescription>
+            </DialogHeader>
+            <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive text-pretty">
+              {t.switchWarn}
+            </p>
+            <Label htmlFor="switch-reason" className="text-xs">
+              {t.releaseReason}
+            </Label>
+            <Textarea
+              id="switch-reason"
+              value={switchReason}
+              placeholder={t.switchReasonPlaceholder}
+              onChange={(e) => setSwitchReason(e.target.value)}
+              className="min-h-20 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setSwitching(null)} disabled={switchBusy}>
+                {t.cancel}
+              </Button>
+              <Button variant="destructive" disabled={switchReason.trim().length < 3 || switchBusy} onClick={() => void confirmSwitch()}>
+                {t.switchConfirm}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       </DialogContent>
     </Dialog>
   )

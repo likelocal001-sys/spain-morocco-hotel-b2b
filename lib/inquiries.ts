@@ -189,6 +189,9 @@ const RATE_TYPES: RoomType[] = ['single', 'twin', 'triple']
  * The booking with a hotel on one stay. Prices someone actually negotiated are kept; the previous hotel's own
  * prices and prices that look like room counts are replaced by the new hotel's prices (or cleared).
  */
+/** Steps that belong to the hotel chosen: done again when the stay moves to another hotel. */
+const HOTEL_STEPS: NegotiationStep[] = ['counterOffer', 'termsAgreed', 'optionHeld', 'invoiceReceived']
+
 export function assignHotelPatch(
   r: Reservation,
   stayId: string,
@@ -225,10 +228,13 @@ export function assignHotelPatch(
     delete checks.invoiceReceived
     negotiation = { ...negotiation, [stayId]: { ...before, steps: before.steps.filter((x) => x !== 'invoiceReceived'), checks } }
   }
-  // Rates chosen from a candidate's answer belong to that hotel too.
-  if (changed && negotiation?.[stayId]?.ratesSource) {
-    const { ratesSource: _gone, ...rest } = negotiation[stayId]
-    negotiation = { ...negotiation, [stayId]: rest }
+  // Everything after the quote is that hotel's: its counter-offer, its block and the proof of it (step 4 is done
+  // again with the new hotel's email), what the agency was shown, the confirmation date and chosen prices.
+  if (changed && negotiation?.[stayId]) {
+    const { ratesSource: _source, clientProof: _proof, confirmBy: _by, ...rest } = negotiation[stayId]
+    const checks = { ...rest.checks }
+    for (const step of HOTEL_STEPS) delete checks[step]
+    negotiation = { ...negotiation, [stayId]: { ...rest, steps: rest.steps.filter((x) => !HOTEL_STEPS.includes(x)), checks } }
   }
   return { stays: next, hotelId: next[0].hotelId, negotiation }
 }

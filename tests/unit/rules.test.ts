@@ -621,6 +621,32 @@ test("a hotel's invoice goes when the stay moves to another hotel", async () => 
   assert.deepEqual(assignHotelPatch(r, 's1', 'h1', () => undefined).negotiation?.s1.steps, ['invoiceReceived'])
 })
 
+test("another hotel starts again from step 4: the old block, its proof and what the agency saw go", async () => {
+  const { assignHotelPatch } = await import('../../lib/inquiries')
+  const rec = (path: string) => ({ at: 'x', byId: 'u', byName: 'U', evidence: { name: 'c', size: 1, path } })
+  const r = {
+    id: 'R',
+    stays: [{ id: 's1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h1' }],
+    negotiation: {
+      s1: {
+        steps: ['quoteRequested', 'quoteReceived', 'counterOffer', 'optionHeld'],
+        checks: { quoteRequested: rec('a'), quoteReceived: rec('b'), counterOffer: rec('c'), optionHeld: rec('evidence/block.png') },
+        clientProof: { file: { name: 'p', size: 1, path: 'p' } },
+        confirmBy: '2027-02-01',
+        ratesSource: 'candidate',
+      },
+    },
+  } as unknown as Reservation
+  const n = assignHotelPatch(r, 's1', 'h2', () => undefined).negotiation!.s1
+  assert.deepEqual(n.steps, ['quoteRequested', 'quoteReceived'])
+  assert.deepEqual(Object.keys(n.checks ?? {}), ['quoteRequested', 'quoteReceived'])
+  assert.equal(n.clientProof, undefined)
+  assert.equal(n.confirmBy, undefined)
+  assert.equal(n.ratesSource, undefined)
+  // Same hotel: nothing goes.
+  assert.ok(assignHotelPatch(r, 's1', 'h1', () => undefined).negotiation!.s1.steps.includes('optionHeld'))
+})
+
 test('hotel notice: Spain and Portugal only, one email per address, sent once every hotel of it is marked', async () => {
   const { noticeGroups } = await import('@/lib/hotel-notice')
   const h = (id: string, city: string, emails: string[], notice?: { sentAt: string; sentBy: string }) =>

@@ -415,6 +415,44 @@ test.describe('negotiation checklist', () => {
     expect(n.negotiation['E2E-3-s1']).toMatchObject({ rates: { single: 80, twin: 100 }, ratesSource: 'candidate', steps: ['quoteRequested', 'quoteReceived'] })
     await expect(dialog.getByText('견적 비교에서 선택한 가격').first()).toBeVisible()
 
+    // The block is secured and the agency asked to confirm; then a better answer comes: the hotel can still change,
+    // with a reason the agency reads, and step 4 starts again for the new hotel's proof.
+    const proof = { at: '2026-12-20T10:00:00Z', byId: ADMIN_ID, byName: 'Ops Uno', evidence: { name: 'bloqueo.png', size: 3, path: 'evidence/bloqueo.png' } }
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        negotiation: {
+          'E2E-3-s1': {
+            ...n.negotiation['E2E-3-s1'],
+            steps: ['quoteRequested', 'quoteReceived', 'optionHeld'],
+            checks: { ...n.negotiation['E2E-3-s1'].checks, optionHeld: proof },
+            quote: proof,
+            deposit: 0,
+          },
+        },
+      },
+    })
+    await page.reload()
+    await page.getByRole('button', { name: 'Conflict Group' }).click()
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    await expect(panel.getByText('블록이 확보된 상태입니다', { exact: false })).toBeVisible()
+    await rows.nth(1).getByRole('button', { name: '이 호텔로 선택' }).click()
+    const sw = page.getByRole('dialog', { name: '블록 확보된 호텔을 바꿉니다' })
+    await expect(sw).toContainText('Hotel Prueba → Hotel Segundo')
+    await expect(sw.getByRole('button', { name: '사유 남기고 호텔 변경' })).toBeDisabled()
+    await sw.getByLabel('해제 사유').fill('조건이 더 좋은 호텔로 바꿉니다')
+    await sw.getByRole('button', { name: '사유 남기고 호텔 변경' }).click()
+    await expect(sw).toBeHidden()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.stays[0].hotelId)
+      .toBe('h-e2e-2')
+    const moved = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
+    expect(moved.negotiation['E2E-3-s1'].steps).toEqual(['quoteRequested', 'quoteReceived'])
+    expect(moved.negotiation['E2E-3-s1'].checks.optionHeld).toBeUndefined()
+    expect(moved.negotiation['E2E-3-s1'].quote).toBeUndefined()
+    expect(moved.negotiation['E2E-3-s1'].rates).toEqual({ single: 92, twin: 115 })
+    expect(moved.hotelTalk.at(-1)).toMatchObject({ kind: 'unblock', text: '조건이 더 좋은 호텔로 바꿉니다' })
+
     // The agency never reads the quotes.
     const res = await fetch(`${MOCK}/rest/v1/stay_quotes?reservation_id=eq.E2E-3`, { headers: { Authorization: `Bearer ${tokenFor(USERS.agency)}` } })
     expect(await res.json()).toEqual([])

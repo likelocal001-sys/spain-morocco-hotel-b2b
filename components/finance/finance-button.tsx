@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { OPEN_FINANCE_EVENT } from '@/components/admin/agency-decision-popup'
 import { ChevronRight, Landmark } from 'lucide-react'
 import { formatEUR } from '@/lib/format'
+import { cityCurrency, staysInEUR } from '@/lib/currency'
+import { useMoneyText } from '@/components/money'
 import { cn } from '@/lib/utils'
 import {
   bookedStays,
@@ -110,7 +112,10 @@ export function FinancePanel() {
   if (!profile.finance) return null
   const pending = ledger.entries.filter((e) => e.kind === 'charge' && e.status === 'pending').length
   const credits = ledger.balances.filter((b) => b.credit > 0)
-  const total = credits.reduce((sum, b) => sum + b.credit, 0)
+  const money = useMoneyText()
+  // Credit with Moroccan hotels is in dirhams: the whole in euros at today's rate.
+  const total = staysInEUR(credits.map((b) => ({ amount: b.credit, city: b.entries.find((x) => x.city)?.city })))
+  const mixed = credits.some((b) => cityCurrency(b.entries.find((x) => x.city)?.city) === 'MAD')
   return (
     <button
       type="button"
@@ -125,13 +130,13 @@ export function FinancePanel() {
         <span className="text-xl font-bold">{t.fin.panelTitle}</span>
         <span className="text-sm font-semibold">
           {pending ? t.fin.panelPending(pending) : t.fin.panelNone}
-          {total > 0 && ` · ${t.fin.panelCredit(formatEUR(total, lang))}`}
+          {total > 0 && ` · ${t.fin.panelCredit(`${mixed ? '≈ ' : ''}${formatEUR(total, lang)}`)}`}
         </span>
         {credits.length > 0 && (
           <span className="flex flex-wrap gap-1.5 text-xs">
             {credits.map((b) => (
               <span key={`${b.agencyId}|${b.hotelId}`} className="rounded-sm bg-white/20 px-2 py-0.5">
-                {b.hotelName} {formatEUR(b.credit, lang)}
+                {b.hotelName} {money(b.credit, cityCurrency(b.entries.find((x) => x.city)?.city), lang)}
               </span>
             ))}
           </span>

@@ -10,7 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { REQUEST_DAYS, departureOf } from '@/lib/confirm-mail'
-import { formatEUR, formatShortDate, nightsBetween } from '@/lib/format'
+import { formatShortDate, nightsBetween } from '@/lib/format'
+import { cityCurrency } from '@/lib/currency'
+import { Money } from '@/components/money'
 import { confirmDeadline, daysToConfirm, quoteKey, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
 import { stayQuote } from '@/lib/stay-quote'
@@ -230,8 +232,16 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
                   {hotel.nameEs} <span className="font-mono text-xs text-warning-foreground">{hotel.stars}★</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs tabular-nums">
-                  {rates.single != null && <span>S {formatEUR(rates.single, lang)}</span>}
-                  {rates.twin != null && <span>T {formatEUR(rates.twin, lang)}</span>}
+                  {rates.single != null && (
+                    <span className="inline-flex items-start gap-1">
+                      S <Money amount={rates.single} currency={cityCurrency(stay.city)} lang={lang} />
+                    </span>
+                  )}
+                  {rates.twin != null && (
+                    <span className="inline-flex items-start gap-1">
+                      T <Money amount={rates.twin} currency={cityCurrency(stay.city)} lang={lang} />
+                    </span>
+                  )}
                   {quote && <span className="font-sans font-semibold">{t.sq.depositShort(quote.deposit)}</span>}
                 </span>
                 {quote?.evidence && <EvidenceLinks files={recordFiles(quote.quote)} label={t.sq.viewMail} icon={Mail} className="text-xs" />}

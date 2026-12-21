@@ -16,11 +16,12 @@ import { confirmSchedule } from '@/lib/confirm-mail'
 import { approvalState, confirmDeadline, confirmedHotelsTotal, daysToConfirm, hotelBooked, recordFiles, stayRates, staysToApprove } from '@/lib/hotel-approval'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { cityLabel } from '@/lib/i18n'
+import { cityCurrency, eurGuide, formatMoney, moneyText, toEUR } from '@/lib/currency'
+import { useFx, useMoneyText } from '@/components/money'
 import { stayQuote } from '@/lib/stay-quote'
 import {
   type DeadlineLevel,
   formatDate,
-  formatEUR,
   formatShortDate,
   getDeadline,
   getStays,
@@ -149,6 +150,7 @@ export function HotelCell({
   editTransport?: boolean
 }) {
   const { t, lang, hotelById, role, approveHotels, rejectHotel } = useApp()
+  const money = useMoneyText()
   const agency = role === 'client'
   const modeLabel = useModeLabel()
   const [approving, setApproving] = useState(false)
@@ -286,7 +288,7 @@ export function HotelCell({
               {hotel && <span className="shrink-0 font-mono text-[10px] text-warning-foreground">{hotel.stars}★</span>}
               {agency && rates && (rates.single != null || rates.twin != null) && (
                 <span className="shrink-0 font-mono text-[10px] text-foreground tabular-nums">
-                  {[rates.single != null && `S ${formatEUR(rates.single, lang)}`, rates.twin != null && `T ${formatEUR(rates.twin, lang)}`]
+                  {[rates.single != null && `S ${money(rates.single, cityCurrency(stay.city), lang)}`, rates.twin != null && `T ${money(rates.twin, cityCurrency(stay.city), lang)}`]
                     .filter(Boolean)
                     .join(' · ')}
                 </span>
@@ -416,10 +418,24 @@ function ScheduleLine({ reservation: r, agency }: { reservation: Reservation; ag
 function ConfirmedTotalLine({ reservation }: { reservation: Reservation }) {
   const { t, lang, hotelById } = useApp()
   const sum = confirmedHotelsTotal(reservation, hotelById)
+  const fx = useFx()
   if (!sum.confirmed) return null
+  // Moroccan hotels in dirhams with their euro guide; with Spanish ones too, the whole in euros at today's rate.
+  const parts = [sum.total > 0 && formatMoney(sum.total, 'EUR', lang), sum.mad > 0 && moneyText(sum.mad, 'MAD', lang, fx)].filter(Boolean)
+  const main =
+    sum.mad > 0 && sum.total > 0
+      ? `≈ ${formatMoney(sum.total + toEUR(sum.mad, 'MAD', fx), 'EUR', lang)}`
+      : sum.mad > 0
+        ? formatMoney(sum.mad, 'MAD', lang)
+        : formatMoney(sum.total, 'EUR', lang)
   return (
     <li title={t.confirmedTotalHint} className="mt-1 flex flex-col gap-0.5 rounded-sm border border-success/40 bg-success/10 px-2 py-1">
-      <span className="font-mono text-sm font-bold text-success tabular-nums">{t.confirmedTotal(formatEUR(sum.total, lang))}</span>
+      <span className="font-mono text-sm font-bold text-success tabular-nums">{t.confirmedTotal(main)}</span>
+      {sum.mad > 0 && (
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums" data-testid="confirmed-total-mad">
+          {sum.total > 0 ? parts.join(' + ') : eurGuide(sum.mad, fx, lang)}
+        </span>
+      )}
       <span className="text-[11px] text-muted-foreground">
         {t.confirmedTotalCount(sum.confirmed, sum.stays)}
         {sum.unpriced > 0 && <span className="font-semibold text-destructive"> · {t.confirmedTotalUnpriced(sum.unpriced)}</span>}

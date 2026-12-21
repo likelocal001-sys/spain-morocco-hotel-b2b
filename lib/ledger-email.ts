@@ -1,6 +1,6 @@
+import { cityCurrency } from '@/lib/currency'
 import type { HotelBalance, LedgerEntry } from '@/lib/ledger'
 
-const eur = (n: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(n)
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const date = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : '')
 
@@ -9,6 +9,10 @@ const date = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') :
  * the amount transferred, any credit applied and the credit left with the hotel; nothing else.
  */
 export function buildLedgerEmail(e: LedgerEntry, balance: HotelBalance | undefined, sender: string) {
+  // In the hotel's own currency: a Moroccan hotel is paid in dirhams.
+  const cur = cityCurrency(e.city)
+  const eur = (n: number) =>
+    new Intl.NumberFormat('es-ES', { style: 'currency', currency: cur, minimumFractionDigits: 2 }).format(n)
   const subject = `Justificante de pago · ${e.groupName ?? ''} · ${date(e.checkIn)} · ${e.hotelName}`
   const lines = [
     'Estimados señores:',

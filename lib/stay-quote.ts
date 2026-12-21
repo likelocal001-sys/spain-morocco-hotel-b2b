@@ -2,7 +2,8 @@
 // usual rates), the deposit it asks for, and its email, which the agency opens to read the other terms
 // (payment dates, cancellation) and decide. Checked like the hotel rates: every room type, a plausible range,
 // nothing preselected, the email, and a confirmation.
-import { RATE_RANGE } from './hotel-rates'
+import { RATE_RANGE, rangeIn } from './hotel-rates'
+import type { Currency } from './currency'
 import type { AttachedFile, Reservation, RoomCounts, RoomType } from './types'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
@@ -38,13 +39,16 @@ export function checkQuote(
   confirmed: boolean,
   checkIn = '9999-12-31',
   today = new Date().toISOString().slice(0, 10),
+  /** The stay's currency: a Moroccan hotel quotes in dirhams. */
+  currency: Currency = 'EUR',
 ): QuoteProblem[] {
+  const RATE = rangeIn(RATE_RANGE, currency)
   const problems: QuoteProblem[] = []
   for (const type of TYPES) {
     if (!(rooms[type] > 0)) continue
     const v = q.rates[type]
     if (v == null || !Number.isFinite(v)) problems.push({ code: 'rate', type })
-    else if (v < RATE_RANGE.min || v > RATE_RANGE.max) problems.push({ code: 'rateRange', type, value: v })
+    else if (v < RATE.min || v > RATE.max) problems.push({ code: 'rateRange', type, value: v })
   }
   if (!q.depositChoice) problems.push({ code: 'deposit' })
   else if (q.depositChoice === 'yes') {

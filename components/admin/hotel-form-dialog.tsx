@@ -12,6 +12,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_PAYMENT_DAYS, formatEUR } from '@/lib/format'
+import { cityCurrency, currencyLabel, currencyMessage, eurGuide } from '@/lib/currency'
+import { useFx, useMoneyText } from '@/components/money'
 import { CUSTOM_CITY, cityOptions, isKnownCity } from '@/lib/i18n'
 import { bankChanged, busAccessOf, formatIban, hotelInfoGaps, ibanValid, normalizeIban } from '@/lib/hotel-terms'
 import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
@@ -157,7 +159,11 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
   const ratesConfirmed = confirmedKey === termsKey(form)
   const [taxChoice, setTaxChoice] = useState(() => cityTaxMode(hotel?.cityTax))
-  const rateCheck = ratesInPlay ? checkRates(form, ratesConfirmed, undefined, taxChoice) : { problems: [] as RateProblem[], warnings: [] }
+  // A Moroccan hotel's prices are dirhams: entered, stored and checked as such.
+  const cur = cityCurrency(form.city)
+  const money = useMoneyText()
+  const fx = useFx()
+  const rateCheck = ratesInPlay ? checkRates(form, ratesConfirmed, undefined, taxChoice, cur) : { problems: [] as RateProblem[], warnings: [] }
   const [tried, setTried] = useState(false)
   const showRate = (...codes: RateProblem['code'][]) => tried && rateCheck.problems.some((p) => codes.includes(p.code))
   const rateProblemText = (p: RateProblem) => {
@@ -166,11 +172,11 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       case 'rate':
         return P.rate(t.rtRoom[p.type])
       case 'rateLow':
-        return P.rateLow(t.rtRoom[p.type], formatEUR(p.value, lang))
+        return currencyMessage((v) => P.rateLow(t.rtRoom[p.type], v), money(p.value, cur, lang), cur)
       case 'rateHigh':
-        return P.rateHigh(t.rtRoom[p.type], formatEUR(p.value, lang))
+        return currencyMessage((v) => P.rateHigh(t.rtRoom[p.type], v), money(p.value, cur, lang), cur)
       default:
-        return P[p.code]
+        return currencyLabel(P[p.code], cur)
     }
   }
   const evidenceRef = useRef<HTMLInputElement>(null)
@@ -540,7 +546,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="h-dinner-price" className="text-xs">
-                    {t.dinnerPrice}
+                    {currencyLabel(t.dinnerPrice, cur)}
                   </Label>
                   <Input
                     id="h-dinner-price"
@@ -549,7 +555,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                     min={0}
                     step="0.5"
                     value={form.dinnerPrice ?? ''}
-                    placeholder="€"
+                    placeholder={cur === 'MAD' ? 'MAD' : '€'}
                     onChange={(e) => set('dinnerPrice', e.target.value === '' ? undefined : Number(e.target.value))}
                     className="font-mono"
                   />
@@ -650,7 +656,12 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
           </fieldset>
 
           <fieldset className="flex flex-col gap-2 rounded-lg border p-3" aria-describedby="h-rates-hint">
-            <legend className="px-1 text-sm font-medium">{t.hotelDefaultRates}</legend>
+            <legend className="px-1 text-sm font-medium">{currencyLabel(t.hotelDefaultRates, cur)}</legend>
+            {cur === 'MAD' && (
+              <p data-testid="mad-notice" className="rounded-md bg-brand/10 px-2.5 py-1.5 text-xs font-medium text-brand">
+                {t.madNotice}
+              </p>
+            )}
             <div className="grid grid-cols-3 gap-2">
               {ROOM_TYPES.map(({ key, label }) => {
                 const bad = rateCheck.problems.some((p) => 'type' in p && p.type === key && (p.code !== 'rate' || tried))
@@ -665,7 +676,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                       inputMode="decimal"
                       min={0}
                       step="0.01"
-                      placeholder="€"
+                      placeholder={cur === 'MAD' ? 'MAD' : '€'}
                       value={form.rates?.[key] ?? ''}
                       onChange={(e) => {
                         const value = Number(e.target.value)
@@ -674,6 +685,9 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                       aria-invalid={bad || undefined}
                       className="font-mono"
                     />
+                    {cur === 'MAD' && form.rates?.[key] != null && (
+                      <span className="text-[10px] text-muted-foreground">{eurGuide(form.rates[key]!, fx, lang)}</span>
+                    )}
                   </div>
                 )
               })}
@@ -728,7 +742,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                       inputMode="decimal"
                       min={0}
                       step="0.5"
-                      placeholder="€"
+                      placeholder={cur === 'MAD' ? 'MAD' : '€'}
                       value={form.breakfastPrice ?? ''}
                       onChange={(e) => set('breakfastPrice', numOrUndef(e.target.value))}
                       aria-invalid={showRate('breakfastPrice') || undefined}
@@ -773,13 +787,13 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 {form.cityTax && taxChoice && taxChoice !== 'none' && (
                   <div className="flex flex-wrap items-center gap-3">
                     <Label className="flex items-center gap-2 text-[11px] font-normal">
-                      {t.rtCityTaxAmount}
+                      {currencyLabel(t.rtCityTaxAmount, cur)}
                       <Input
                         type="number"
                         inputMode="decimal"
                         min={0}
                         step="0.05"
-                        placeholder="€"
+                        placeholder={cur === 'MAD' ? 'MAD' : '€'}
                         value={form.cityTax.amount || ''}
                         onChange={(e) => set('cityTax', { ...form.cityTax!, amount: numOrUndef(e.target.value) ?? 0 })}
                         aria-invalid={showRate('cityTaxAmount') || undefined}
@@ -875,7 +889,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 <h3 className="text-xs font-semibold">{t.rtSummary}</h3>
                 <p className="font-mono text-xs">
                   {ROOM_TYPES.filter(({ key }) => form.rates?.[key])
-                    .map(({ key }) => `${t.rtRoom[key]} ${formatEUR(form.rates![key]!, lang)}`)
+                    .map(({ key }) => `${t.rtRoom[key]} ${money(form.rates![key]!, cur, lang)}`)
                     .join(' · ')}{' '}
                   <span className="font-sans text-muted-foreground">({t.rtPerRoom})</span>
                 </p>
@@ -886,13 +900,13 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                       ? `${t.ratesBasis}: —`
                       : form.ratesIncludeBreakfast
                         ? t.ratesBB
-                        : `${t.ratesRO}${form.breakfastPrice ? ` · ${t.breakfastPrice} ${formatEUR(form.breakfastPrice, lang)}` : ''}`,
+                        : `${t.ratesRO}${form.breakfastPrice ? ` · ${t.breakfastPrice} ${money(form.breakfastPrice, cur, lang)}` : ''}`,
                     `${t.rtVat}: ${form.ratesIncludeVat == null ? '—' : form.ratesIncludeVat ? t.rtIncluded : t.rtExtra}`,
                     `${t.cityTax}: ${(() => {
                       const mode = taxChoice
                       if (!mode) return '—'
                       if (mode === 'none') return t.rtNone
-                      const amount = form.cityTax?.amount ? ` ${formatEUR(form.cityTax.amount, lang)}` : ''
+                      const amount = form.cityTax?.amount ? ` ${money(form.cityTax.amount, cur, lang)}` : ''
                       return `${mode === 'included' ? t.rtIncluded : t.rtExtra}${amount}`
                     })()}`,
                   ].join(' · ')}

@@ -3,6 +3,7 @@
 // block expires); the agency is notified and confirms the hotel, or turns it down with a reason. While a hotel
 // is only being negotiated the agency sees "(negotiating)", never the name. Nothing that costs money (the
 // hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
+import { cityCurrency } from './currency'
 import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured, nightsBetween } from './format'
 import { stayTotal } from './stay-quote'
@@ -91,11 +92,12 @@ export function daysToConfirm(r: Reservation, stayId: string, today = new Date()
 /**
  * What the hotels the agency confirmed cost in all: for each confirmed stay, rooms × the rates it confirmed ×
  * nights. Stays still negotiated, waiting or turned down are left out; `unpriced` counts confirmed stays
- * whose rate for a booked room type is missing.
+ * whose rate for a booked room type is missing. `total` is in euros, `mad` the Moroccan stays in dirhams.
  */
 export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) => Hotel | undefined) {
   const stays = getStays(r)
   let total = 0
+  let mad = 0
   let confirmed = 0
   let unpriced = 0
   for (const stay of stays) {
@@ -107,9 +109,11 @@ export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) =>
     const rates = { single: a?.single, twin: a?.twin, triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple }
     const sum = stayTotal(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut))
     if (sum === undefined) unpriced++
+    else if (cityCurrency(stay.city) === 'MAD') mad += sum
     else total += sum
   }
-  return { total: Math.round(total * 100) / 100, confirmed, stays: stays.length, unpriced }
+  // Moroccan hotels are priced in dirhams: their sum is kept apart from the euros.
+  return { total: Math.round(total * 100) / 100, mad: Math.round(mad * 100) / 100, confirmed, stays: stays.length, unpriced }
 }
 
 export interface RoomLine {

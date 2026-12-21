@@ -14,7 +14,6 @@ import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { cityLabel } from '@/lib/i18n'
 import {
   defaultStayLimit,
-  formatEUR,
   formatFileSize,
   formatShortDate,
   nightsBetween,
@@ -27,6 +26,8 @@ import { openConditions } from '@/lib/conditions'
 import { hasOpenCancelRequest } from './cancel-request-dialog'
 import { hasOpenRoomChange } from '@/lib/room-change'
 import { openRequestCount } from '@/lib/request-replies'
+import { cityCurrency, currencyLabel, eurGuide, formatMoney, staysInEUR, type Currency } from '@/lib/currency'
+import { Money, MoneyTotal, useFx, useMoneyText } from '@/components/money'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, Stay } from '@/lib/types'
 import { HandleGuard } from './assignee'
@@ -92,7 +93,9 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
   const [reviewing, setReviewing] = useState(false)
   const [uploading, setUploading] = useState(false)
 
-  const total = drafts.reduce((sum, d) => sum + (Number(d.amount) || 0), 0)
+  // Each stay's amount is in its hotel's currency (dirhams in Morocco); the agency total is in euros.
+  const parts = drafts.map((d) => ({ amount: Number(d.amount) || 0, currency: cityCurrency(d.stay.city) }))
+  const total = staysInEUR(drafts.map((d) => ({ amount: Number(d.amount) || 0, city: d.stay.city })))
 
   function patchDraft(stayId: string, patch: Partial<StayDraft>) {
     setDrafts((prev) => prev.map((d) => (d.stay.id === stayId ? { ...d, ...patch } : d)))
@@ -181,7 +184,7 @@ export function ConfirmDialog({ reservation: initial, onClose }: { reservation: 
             {drafts.length > 1 && (
               <div className="flex items-center justify-between rounded-lg bg-secondary px-3 py-2 text-sm">
                 <span className="font-medium">{t.totalAmount}</span>
-                <span className="font-mono text-base font-bold text-primary">{formatEUR(total, lang)}</span>
+                <MoneyTotal parts={parts} lang={lang} className="font-mono text-base font-bold text-primary" />
               </div>
             )}
           </fieldset>
@@ -271,6 +274,7 @@ function ReviewStep({
   const hotelChanged = drafts.map((d) => negotiatedHotelChanged(reservation, d.stay))
   const needsAck = checks.some((c) => c.kind !== 'match') || hotelChanged.some(Boolean)
   const estimatedTotal = round2(checks.reduce((sum, c) => sum + (c.kind === 'none' ? 0 : c.estimate), 0))
+  const estimateParts = checks.map((c, i) => ({ amount: c.kind === 'none' ? 0 : c.estimate, currency: cityCurrency(drafts[i].stay.city) }))
   const proofs = proofSummary(reservation)
   const openRequests = openRequestCount(reservation)
   const incomplete = [
@@ -298,14 +302,14 @@ function ReviewStep({
                   <span className="mr-1.5 font-mono text-primary">{index + 1}</span>
                   {hotelById(d.stay.hotelId)?.nameEs}
                 </span>
-                <span className="font-mono font-semibold">{formatEUR(amount, lang)}</span>
+                <Money amount={amount} currency={cityCurrency(d.stay.city)} lang={lang} className="font-mono font-semibold" />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span className="font-mono">
                   {formatShortDate(d.stay.checkIn, lang)} → {formatShortDate(d.stay.checkOut, lang)} · {t.paymentLimit}{' '}
                   {formatShortDate(d.limit, lang)}
                 </span>
-                <AmountCheckBadge check={checks[index]} />
+                <AmountCheckBadge check={checks[index]} currency={cityCurrency(d.stay.city)} />
               </div>
               {hotelChanged[index] && (
                 <p className="flex items-center gap-1 text-xs font-medium text-destructive">
@@ -320,11 +324,13 @@ function ReviewStep({
       <dl className="flex flex-col gap-1 rounded-lg bg-secondary px-3 py-2 text-sm">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <dt>{t.estimatedTotal}</dt>
-          <dd className="font-mono">{estimatedTotal > 0 ? formatEUR(estimatedTotal, lang) : '—'}</dd>
+          <dd className="font-mono">{estimatedTotal > 0 ? <MoneyTotal parts={estimateParts} lang={lang} /> : '—'}</dd>
         </div>
         <div className="flex items-center justify-between">
           <dt className="font-medium">{t.totalAmount}</dt>
-          <dd className="font-mono text-base font-bold text-primary">{formatEUR(total, lang)}</dd>
+          <dd className="font-mono text-base font-bold text-primary">
+            <MoneyTotal parts={drafts.map((d) => ({ amount: round2(Number(d.amount)) || 0, currency: cityCurrency(d.stay.city) }))} lang={lang} />
+          </dd>
         </div>
       </dl>
       {needsAck ? (
@@ -401,6 +407,7 @@ function StayPaymentRow({
   onLimit: (v: string) => void
 }) {
   const { t, lang } = useApp()
+  const fx = useFx()
   const { stay } = draft
   const hotelItems = hotels
     .filter((h) => h.city === stay.city)
@@ -461,7 +468,7 @@ function StayPaymentRow({
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${base}-amount`} className="text-xs text-muted-foreground">
-            {t.stayAmount}
+            {currencyLabel(t.stayAmount, cityCurrency(stay.city))}
           </Label>
           <Input
             id={`${base}-amount`}
@@ -474,6 +481,9 @@ function StayPaymentRow({
             className="bg-background font-mono"
             placeholder="0.00"
           />
+          {cityCurrency(stay.city) === 'MAD' && Number(draft.amount) > 0 && (
+            <span className="text-[10px] text-muted-foreground">{eurGuide(Number(draft.amount), fx, lang)}</span>
+          )}
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${base}-limit`} className="text-xs text-muted-foreground">
@@ -499,8 +509,9 @@ function StayPaymentRow({
   )
 }
 
-function AmountCheckBadge({ check }: { check: AmountCheck }) {
+function AmountCheckBadge({ check, currency }: { check: AmountCheck; currency: Currency }) {
   const { t, lang } = useApp()
+  const money = useMoneyText()
   if (check.kind === 'match')
     return (
       <span className="flex items-center gap-1 font-medium text-success">
@@ -512,8 +523,8 @@ function AmountCheckBadge({ check }: { check: AmountCheck }) {
     return (
       <span className="flex items-center gap-1 font-medium text-destructive">
         <AlertTriangle className="size-3.5" aria-hidden="true" />
-        {t.amountMismatch} · {formatEUR(check.estimate, lang)} ({check.diff > 0 ? '+' : ''}
-        {formatEUR(check.diff, lang)})
+        {t.amountMismatch} · {money(check.estimate, currency, lang)} ({check.diff > 0 ? '+' : ''}
+        {formatMoney(check.diff, currency, lang)})
       </span>
     )
   if (check.kind === 'incomplete')
@@ -540,12 +551,13 @@ function EstimateCheck({
   const { t, lang } = useApp()
   const b = stayEstimateBreakdown(reservation, stay)
   const check = checkAmount(reservation, stay, round2(Number(amount)))
+  const cur = cityCurrency(stay.city)
 
   return (
     <div className="flex flex-col gap-1 rounded-md bg-background px-2.5 py-2 text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="font-medium">{t.estimate}</span>
-        <AmountCheckBadge check={check} />
+        <AmountCheckBadge check={check} currency={cur} />
       </div>
       {b.total > 0 && (
         <p className="font-mono tabular-nums text-muted-foreground">
@@ -554,12 +566,12 @@ function EstimateCheck({
             <span key={l.type}>
               {i > 0 && ' + '}
               <span className={l.rate == null ? 'text-warning-foreground' : undefined}>
-                {l.rate == null ? '?' : formatEUR(l.rate, lang)} × {l.rooms} {l.type}
+                {l.rate == null ? '?' : formatMoney(l.rate, cur, lang)} × {l.rooms} {l.type}
               </span>
             </span>
           ))}
           ) × {b.nights}
-          {t.nightsUnit} = <span className="font-semibold text-foreground">{formatEUR(b.total, lang)}</span>
+          {t.nightsUnit} = <Money amount={b.total} currency={cur} lang={lang} inline className="font-semibold text-foreground" />
         </p>
       )}
       {negotiatedHotelChanged(reservation, stay) && (

@@ -1,4 +1,5 @@
 import { cityName } from './i18n'
+import { cityCurrency, currentFx, moneyText, type FxRate } from './currency'
 import { nightsBetween } from './format'
 import type { Hotel, Reservation, Stay } from './types'
 
@@ -85,10 +86,9 @@ const koDate = (iso: string) => {
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${DAYS[d.getUTCDay()]})`
 }
 const shortDate = (iso: string) => `${iso.slice(5, 7)}.${iso.slice(8, 10)}`
-const euro = (n?: number) => (typeof n === 'number' && n > 0 ? `€${n}` : '-')
 
 /** The confirmation request the agency receives at D-32 (Korean). Shows only what the agency may see. */
-export function buildConfirmMail(r: Reservation, hotels: Hotel[], sender: StaffMailbox, appUrl: string) {
+export function buildConfirmMail(r: Reservation, hotels: Hotel[], sender: StaffMailbox, appUrl: string, fx: FxRate = currentFx()) {
   const { departure, autoOn } = confirmSchedule(r)
   const rows = [...(r.stays ?? [])]
     .sort((a, b) => a.checkIn.localeCompare(b.checkIn))
@@ -96,6 +96,9 @@ export function buildConfirmMail(r: Reservation, hotels: Hotel[], sender: StaffM
       const h = hotels.find((x) => x.id === s.hotelId)
       const n = r.negotiation?.[s.id]
       const rate = (type: 'single' | 'twin') => n?.rates?.[type] ?? n?.rate ?? h?.rates?.[type]
+      // A Moroccan hotel's rates are dirhams, with their euro guide.
+      const euro = (v?: number) =>
+        typeof v === 'number' && v > 0 ? (cityCurrency(s.city) === 'MAD' ? moneyText(v, 'MAD', 'ko', fx) : `€${v}`) : '-'
       return {
         dates: `${shortDate(s.checkIn)}~${shortDate(s.checkOut)} (${nightsBetween(s.checkIn, s.checkOut)}박)`,
         city: cityName(s.city, 'ko'),

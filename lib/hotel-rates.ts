@@ -1,12 +1,19 @@
 // A hotel's room rates are entered once, in the hotel record, and then used for every group placed there.
 // A wrong rate is copied into every negotiation, so a change of rates must state every term that changes
 // the amount (nothing preselected), stay in a plausible range, cite the hotel's email, and be confirmed.
+import { FALLBACK_MAD_PER_EUR, type Currency } from './currency'
 import type { CityTax, Hotel, RoomType } from './types'
 
 /** Plausible € per room and night: outside, almost always a typo (a per-person price, a room count, a total). */
 export const RATE_RANGE = { min: 25, max: 1500 }
 export const BREAKFAST_RANGE = { min: 3, max: 60 }
 export const CITY_TAX_RANGE = { min: 0.5, max: 15 }
+
+/** A € range in the hotel's currency (dirhams at a round rate: only typos are caught, not prices judged). */
+export function rangeIn(range: { min: number; max: number }, currency: Currency) {
+  const k = currency === 'MAD' ? FALLBACK_MAD_PER_EUR : 1
+  return { min: range.min * k, max: range.max * k }
+}
 
 export type CityTaxMode = 'included' | 'extra' | 'none'
 
@@ -73,7 +80,12 @@ export function checkRates(
   today = new Date().toISOString().slice(0, 10),
   /** The choice on screen: "extra" is picked before its amount is typed, when the stored tax still reads as none. */
   taxChoice: CityTaxMode | undefined = cityTaxMode(form.cityTax),
+  /** The hotel's currency: a Moroccan hotel's amounts are dirhams. */
+  currency: Currency = 'EUR',
 ): { problems: RateProblem[]; warnings: RateWarning[] } {
+  const RATE = rangeIn(RATE_RANGE, currency)
+  const BREAKFAST = rangeIn(BREAKFAST_RANGE, currency)
+  const CITY_TAX = rangeIn(CITY_TAX_RANGE, currency)
   const problems: RateProblem[] = []
   const warnings: RateWarning[] = []
   const rates = form.rates ?? {}
@@ -83,8 +95,8 @@ export function checkRates(
       if (REQUIRED.includes(type)) problems.push({ code: 'rate', type })
       continue
     }
-    if (v < RATE_RANGE.min) problems.push({ code: 'rateLow', type, value: v })
-    else if (v > RATE_RANGE.max) problems.push({ code: 'rateHigh', type, value: v })
+    if (v < RATE.min) problems.push({ code: 'rateLow', type, value: v })
+    else if (v > RATE.max) problems.push({ code: 'rateHigh', type, value: v })
   }
   if (rates.triple != null && rates.twin != null && rates.triple < rates.twin) warnings.push({ code: 'tripleBelowTwin' })
   if (rates.single != null && rates.twin != null && rates.single > rates.twin) warnings.push({ code: 'singleAboveTwin' })
@@ -96,14 +108,14 @@ export function checkRates(
   if (form.ratesIncludeBreakfast == null) problems.push({ code: 'breakfast' })
   else if (form.ratesIncludeBreakfast === false) {
     const p = form.breakfastPrice
-    if (p == null || p < BREAKFAST_RANGE.min || p > BREAKFAST_RANGE.max) problems.push({ code: 'breakfastPrice' })
+    if (p == null || p < BREAKFAST.min || p > BREAKFAST.max) problems.push({ code: 'breakfastPrice' })
   }
   if (form.ratesIncludeVat == null) problems.push({ code: 'vat' })
   const tax = taxChoice
   if (!tax) problems.push({ code: 'cityTax' })
   else if (tax === 'extra') {
     const a = form.cityTax?.amount ?? 0
-    if (a < CITY_TAX_RANGE.min || a > CITY_TAX_RANGE.max) problems.push({ code: 'cityTaxAmount' })
+    if (a < CITY_TAX.min || a > CITY_TAX.max) problems.push({ code: 'cityTaxAmount' })
   }
   if (!form.ratesEvidence?.path) problems.push({ code: 'evidence' })
   const url = form.ratesMailUrl?.trim()

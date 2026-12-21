@@ -8,7 +8,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { formatEUR, formatShortDate, getStays } from '@/lib/format'
+import { formatShortDate, getStays } from '@/lib/format'
+import { hotelCurrency } from '@/lib/currency'
+import { useMoneyText } from '@/components/money'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -80,13 +82,16 @@ function TransferCandidates({
   const agencyRef = useAgencyRef()
   const [open, setOpen] = useState(true)
   const hotel = group.hotel!
+  // The same city on both sides of a transfer, so one currency.
+  const cur = hotelCurrency(hotel)
+  const money = useMoneyText()
   const candidates = findTransferCandidates(source, hotel, group.stays, reservations, hotelById)
   const active = candidates.filter((c) => c.kind !== 'confirmed')
   const confirmed = candidates.filter((c) => c.kind === 'confirmed')
   const blockRates = stayRates(source, group.stays[0].id)
   const rateText = (['single', 'twin', 'triple'] as const)
     .filter((k) => blockRates[k] != null)
-    .map((k) => `${k === 'single' ? 'S' : k === 'twin' ? 'T' : 'Tr'} ${formatEUR(blockRates[k], lang)}`)
+    .map((k) => `${k === 'single' ? 'S' : k === 'twin' ? 'T' : 'Tr'} ${money(blockRates[k], cur, lang)}`)
     .join(' · ')
 
   const row = (c: TransferCandidate) => {
@@ -128,15 +133,15 @@ function TransferCandidates({
         </div>
         <p className="text-[11px] text-muted-foreground">
           {c.currentHotel ? `${t.transferCurrentHotel}: ${c.currentHotel.nameEs}` : t.transferNoHotel}
-          {c.costAtBlock != null && ` · ${t.transferAtBlock} ${formatEUR(c.costAtBlock, lang)}${t.perNight}`}
-          {c.costCurrent != null && ` · ${t.transferAtCurrent} ${formatEUR(c.costCurrent, lang)}${t.perNight}`}
+          {c.costAtBlock != null && ` · ${t.transferAtBlock} ${money(c.costAtBlock, cur, lang)}${t.perNight}`}
+          {c.costCurrent != null && ` · ${t.transferAtCurrent} ${money(c.costCurrent, cur, lang)}${t.perNight}`}
         </p>
         {c.savingPerNight != null && c.savingPerNight !== 0 && (
           <p className={cn('flex items-center gap-1 text-xs font-semibold', c.savingPerNight > 0 ? 'text-success' : 'text-destructive')}>
             {c.savingPerNight > 0 ? <TrendingDown className="size-3.5" aria-hidden="true" /> : <TrendingUp className="size-3.5" aria-hidden="true" />}
             {(c.savingPerNight > 0 ? t.transferCheaper : t.transferPricier)
-              .replace('{n}', formatEUR(Math.abs(c.savingPerNight), lang))
-              .replace('{total}', formatEUR(Math.abs(c.savingPerNight) * c.overlapNights.length, lang))}
+              .replace('{n}', money(Math.abs(c.savingPerNight), cur, lang))
+              .replace('{total}', money(Math.abs(c.savingPerNight) * c.overlapNights.length, cur, lang))}
           </p>
         )}
         {c.unusedNights.length > 0 && (

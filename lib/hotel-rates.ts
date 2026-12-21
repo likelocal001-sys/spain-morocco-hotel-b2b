@@ -27,7 +27,7 @@ export function cityTaxMode(tax?: CityTax): CityTaxMode | undefined {
 /** Everything in the hotel record that changes what a room costs. */
 export type RateTerms = Pick<
   Hotel,
-  'rates' | 'ratesValidFrom' | 'ratesValidTo' | 'ratesIncludeBreakfast' | 'breakfastPrice' | 'ratesIncludeVat' | 'cityTax' | 'ratesEvidence' | 'ratesMailUrl'
+  'rates' | 'ratesValidFrom' | 'ratesValidTo' | 'ratesIncludeBreakfast' | 'ratesIncludeDinner' | 'breakfastPrice' | 'ratesIncludeVat' | 'cityTax' | 'ratesEvidence' | 'ratesMailUrl'
 >
 
 export const termsKey = (h: Partial<RateTerms>) =>
@@ -38,6 +38,7 @@ export const termsKey = (h: Partial<RateTerms>) =>
     h.ratesValidFrom ?? null,
     h.ratesValidTo ?? null,
     h.ratesIncludeBreakfast ?? null,
+    h.ratesIncludeBreakfast ? Boolean(h.ratesIncludeDinner) : null,
     h.ratesIncludeBreakfast === false ? (h.breakfastPrice ?? null) : null,
     h.ratesIncludeVat ?? null,
     cityTaxMode(h.cityTax) ?? null,

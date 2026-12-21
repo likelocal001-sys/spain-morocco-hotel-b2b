@@ -475,11 +475,25 @@ async function handle(req, res) {
     if (rpc[1] === 'post_hotel_talk') {
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
       const text = String(args.p_text ?? '').trim()
-      if (!row || !text) return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      // Same rules as public.post_hotel_talk: files the sender uploaded to talk/ (here: uploaded in this run), at most 10.
+      const files = Array.isArray(args.p_files) ? args.p_files : []
+      if (files.length > 10 || files.some((f) => !/^talk\/[0-9a-f-]{36}\.[a-z0-9]{1,5}$/.test(f.path ?? '') || !state.files?.[f.path] || !f.name))
+        return send(res, 400, { message: 'talk_files_invalid', code: 'P0001' })
+      if (!row || (!text && !files.length)) return send(res, 400, { message: 'not allowed', code: 'P0001' })
       const ops = user.role !== 'client'
       const stay = (row.data.stays ?? []).find((s) => s.id === args.p_stay)
-      talk(row, { stay: args.p_stay ?? undefined, hotelId: stay?.hotelId, kind: 'message', side: ops ? 'ops' : 'agency', text, byId: user.id, byName: user.full_name })
-      notifyOps(row, 'hotel_talk', args.p_stay ?? undefined, text, ops ? USERS.agency.id : USERS.admin.id)
+      const kept = files.map((f) => ({ name: f.name, path: f.path, size: f.size ?? 0 }))
+      talk(row, {
+        stay: args.p_stay ?? undefined,
+        hotelId: stay?.hotelId,
+        kind: 'message',
+        side: ops ? 'ops' : 'agency',
+        ...(text ? { text } : {}),
+        ...(kept.length ? { files: kept } : {}),
+        byId: user.id,
+        byName: user.full_name,
+      })
+      notifyOps(row, 'hotel_talk', args.p_stay ?? undefined, text || `📎 ${kept.map((f) => f.name).join(', ')}`, ops ? USERS.agency.id : USERS.admin.id)
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }

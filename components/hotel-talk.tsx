@@ -1,14 +1,25 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckCheck, LockOpen, MessageCircle, RotateCcw, Send, XCircle } from 'lucide-react'
+import useSWR from 'swr'
+import { toast } from 'sonner'
+import { CheckCheck, FileText, Loader2, LockOpen, MessageCircle, Paperclip, RotateCcw, Send, X, XCircle } from 'lucide-react'
+import {
+  IMAGE_EXTENSIONS,
+  downloadAttachment,
+  fileExtension,
+  uploadAttachment,
+  validateAttachment,
+  viewAttachment,
+  viewLink,
+} from '@/lib/attachments'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatShortDate, getStays } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { HotelTalkEntry, Reservation } from '@/lib/types'
+import type { AttachedFile, HotelTalkEntry, Reservation } from '@/lib/types'
 
 /** "💬 대화 (3)" on a booking: opens the chat between the agency and operations about its hotels. */
 export function HotelTalkButton({ reservation, className }: { reservation: Reservation; className?: string }) {
@@ -49,7 +60,24 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
   const [stayId, setStayId] = useState('')
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [pending, setPending] = useState<File[]>([])
+  const [dragging, setDragging] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
+
+  function addFiles(list: Iterable<File>) {
+    const next = [...pending]
+    for (const file of list) {
+      const problem = validateAttachment(file, 'talk')
+      if (problem === 'type') toast.error(t.talkFileType(file.name))
+      else if (problem === 'size') toast.error(t.talkFileSize(file.name))
+      else if (next.length >= 10) {
+        toast.error(t.talkFileMax)
+        break
+      } else next.push(file)
+    }
+    setPending(next)
+  }
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
@@ -66,11 +94,22 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
 
   async function send() {
     const body = text.trim()
-    if (!body) return
+    if ((!body && !pending.length) || sending) return
     setSending(true)
-    const ok = await postHotelTalk(live.id, stayId || undefined, body)
+    let files: AttachedFile[] = []
+    try {
+      files = await Promise.all(pending.map((f) => uploadAttachment(f, 'talk')))
+    } catch {
+      toast.error(t.talkUploadFailed)
+      setSending(false)
+      return
+    }
+    const ok = await postHotelTalk(live.id, stayId || undefined, body, files)
     setSending(false)
-    if (ok) setText('')
+    if (ok) {
+      setText('')
+      setPending([])
+    }
   }
 
   return (
@@ -135,6 +174,7 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
                           </span>
                         )}
                         {label && <span className="mb-0.5 block text-[11px] text-slate-600">{label}</span>}
+                        {e.files?.length ? <TalkFiles files={e.files} /> : null}
                         {e.text}
                       </div>
                       <span className="shrink-0 text-[10px] text-slate-700 dark:text-slate-300">{timeOf(e.at)}</span>
@@ -147,12 +187,29 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
           <div ref={end} />
         </div>
         <form
-          className="flex flex-col gap-2 border-t bg-card px-3 py-3"
+          className={cn('relative flex flex-col gap-2 border-t bg-card px-3 py-3', dragging && 'ring-2 ring-primary ring-inset')}
           onSubmit={(e) => {
             e.preventDefault()
             void send()
           }}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('Files')) return
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return
+            e.preventDefault()
+            setDragging(false)
+            addFiles(e.dataTransfer.files)
+          }}
         >
+          {dragging && (
+            <span className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-primary/10 text-sm font-semibold text-primary">
+              {t.talkDropHere}
+            </span>
+          )}
           <select
             aria-label={t.talkAbout}
             value={stayId}
@@ -166,7 +223,50 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
               </option>
             ))}
           </select>
+          {pending.length > 0 && (
+            <ul aria-label={t.talkAttach} className="flex flex-wrap gap-1.5">
+              {pending.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex max-w-[14rem] items-center gap-1 rounded-md border bg-muted px-2 py-1 text-xs">
+                  <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{f.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{sizeLabel(f.size)}</span>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    aria-label={t.talkRemoveFile(f.name)}
+                    onClick={() => setPending(pending.filter((_, k) => k !== i))}
+                    className="shrink-0 rounded-sm p-0.5 hover:bg-background"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex items-end gap-2">
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              aria-label={t.talkAttach}
+              data-testid="talk-file-input"
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              disabled={sending}
+              title={`${t.talkAttach} — ${t.talkAttachHint}`}
+              aria-label={t.talkAttach}
+              onClick={() => picker.current?.click()}
+            >
+              <Paperclip aria-hidden="true" />
+            </Button>
             <textarea
               aria-label={t.talkMessage}
               value={text}
@@ -178,17 +278,82 @@ export function HotelTalkDialog({ reservation: r, onClose }: { reservation: Rese
                   void send()
                 }
               }}
+              onPaste={(e) => {
+                const files = [...e.clipboardData.files]
+                if (!files.length) return
+                e.preventDefault()
+                // A pasted screenshot has no useful name.
+                addFiles(files.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `screenshot-${Date.now()}-${i}.${fileExtension(f.name) || 'png'}`, { type: f.type }))))
+              }}
               placeholder={t.talkPlaceholder}
               className="min-h-10 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm"
               rows={2}
             />
-            <Button type="submit" disabled={!text.trim() || sending} className="bg-[#FEE500] text-black hover:bg-[#FEE500]/80">
-              <Send aria-hidden="true" />
-              {t.talkSend}
+            <Button
+              type="submit"
+              disabled={(!text.trim() && !pending.length) || sending}
+              className="bg-[#FEE500] text-black hover:bg-[#FEE500]/80"
+            >
+              {sending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+              {sending && pending.length ? t.talkUploading : t.talkSend}
             </Button>
           </div>
+          <p className="text-[10px] text-muted-foreground">{t.talkAttachHint}</p>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const sizeLabel = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`
+
+const isImage = (f: AttachedFile) => IMAGE_EXTENSIONS.includes(fileExtension(f.path ?? f.name))
+
+/** Files of a message: pictures shown small (click to open full size), other files as a chip to download. */
+function TalkFiles({ files }: { files: AttachedFile[] }) {
+  const { t } = useApp()
+  const open = async (f: AttachedFile, view: boolean) => {
+    const result = view ? await viewAttachment(f) : await downloadAttachment(f)
+    if (result !== 'ok') toast.error(t.talkFileOpenFailed)
+  }
+  return (
+    <span className="mb-1 flex flex-col gap-1">
+      {files.map((f) =>
+        isImage(f) ? (
+          <TalkImage key={f.path} file={f} onOpen={() => void open(f, true)} />
+        ) : (
+          <button
+            key={f.path}
+            type="button"
+            onClick={() => void open(f, fileExtension(f.name) === 'pdf')}
+            className="flex max-w-full items-center gap-2 rounded-lg border border-black/10 bg-white/70 px-2 py-1.5 text-left text-xs hover:bg-white"
+          >
+            <FileText className="size-5 shrink-0 text-slate-600" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{f.name}</span>
+              <span className="text-[10px] text-slate-600">{sizeLabel(f.size)}</span>
+            </span>
+          </button>
+        ),
+      )}
+    </span>
+  )
+}
+
+function TalkImage({ file, onOpen }: { file: AttachedFile; onOpen: () => void }) {
+  // Signed for 10 minutes; fetched again after that.
+  const { data: src } = useSWR(file.path ? ['talk-image', file.path] : null, () => viewLink(file, 600), { dedupingInterval: 9 * 60_000 })
+  return (
+    <button type="button" onClick={onOpen} title={file.name} aria-label={file.name} className="block overflow-hidden rounded-lg">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt={file.name} className="max-h-56 max-w-full object-contain" />
+      ) : (
+        <span className="flex h-24 w-32 items-center justify-center bg-black/5">
+          <Loader2 className="size-4 animate-spin text-slate-500" aria-hidden="true" />
+        </span>
+      )}
+    </button>
   )
 }

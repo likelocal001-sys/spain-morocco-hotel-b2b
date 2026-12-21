@@ -15,7 +15,7 @@ import { DEFAULT_PAYMENT_DAYS, formatEUR } from '@/lib/format'
 import { cityCurrency, currencyLabel, currencyMessage, eurGuide } from '@/lib/currency'
 import { useFx, useMoneyText } from '@/components/money'
 import { CUSTOM_CITY, cityOptions, isKnownCity } from '@/lib/i18n'
-import { bankChanged, busAccessOf, formatIban, hotelInfoGaps, ibanValid, normalizeIban } from '@/lib/hotel-terms'
+import { bankChanged, boardLabel, busAccessOf, formatIban, hotelInfoGaps, ibanValid, normalizeIban, rateBoard, vatLabel } from '@/lib/hotel-terms'
 import { isShortMapsLink, parseMapsUrl } from '@/lib/maps'
 import { DEFAULT_FEE_RATE, FEE_RATES, useApp } from '@/lib/store'
 import type { BankChange, BusAccess, City, Hotel, HotelBank, HotelContact, HotelLocation, RoomType } from '@/lib/types'
@@ -175,6 +175,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
         return currencyMessage((v) => P.rateLow(t.rtRoom[p.type], v), money(p.value, cur, lang), cur)
       case 'rateHigh':
         return currencyMessage((v) => P.rateHigh(t.rtRoom[p.type], v), money(p.value, cur, lang), cur)
+      case 'vat':
+        return cur === 'MAD' ? P.vatMA : P.vat
       default:
         return currencyLabel(P[p.code], cur)
     }
@@ -726,11 +728,12 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 <ChoiceButtons
                   size="xs"
                   label={t.ratesBasis}
-                  value={form.ratesIncludeBreakfast == null ? undefined : form.ratesIncludeBreakfast ? 'bb' : 'ro'}
+                  value={rateBoard(form)}
                   invalid={showRate('breakfast')}
-                  onChange={(v) => set('ratesIncludeBreakfast', v === 'bb')}
+                  onChange={(v) => setForm((f) => ({ ...f, ratesIncludeBreakfast: v !== 'ro', ratesIncludeDinner: v === 'hb' || undefined }))}
                   options={[
                     { value: 'bb', label: t.ratesBB },
+                    { value: 'hb', label: t.ratesHB },
                     { value: 'ro', label: t.ratesRO },
                   ]}
                 />
@@ -752,10 +755,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 )}
               </div>
               <div className="flex flex-col gap-1">
-                <span className={cn('text-xs font-medium', showRate('vat') && 'text-destructive')}>{t.rtVat}</span>
+                <span className={cn('text-xs font-medium', showRate('vat') && 'text-destructive')}>{vatLabel(form, t)}</span>
                 <ChoiceButtons
                   size="xs"
-                  label={t.rtVat}
+                  label={vatLabel(form, t)}
                   value={form.ratesIncludeVat == null ? undefined : form.ratesIncludeVat ? 'included' : 'extra'}
                   invalid={showRate('vat')}
                   onChange={(v) => set('ratesIncludeVat', v === 'included')}
@@ -899,9 +902,9 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                     form.ratesIncludeBreakfast == null
                       ? `${t.ratesBasis}: —`
                       : form.ratesIncludeBreakfast
-                        ? t.ratesBB
+                        ? boardLabel(rateBoard(form)!, t)
                         : `${t.ratesRO}${form.breakfastPrice ? ` · ${t.breakfastPrice} ${money(form.breakfastPrice, cur, lang)}` : ''}`,
-                    `${t.rtVat}: ${form.ratesIncludeVat == null ? '—' : form.ratesIncludeVat ? t.rtIncluded : t.rtExtra}`,
+                    `${vatLabel(form, t)}: ${form.ratesIncludeVat == null ? '—' : form.ratesIncludeVat ? t.rtIncluded : t.rtExtra}`,
                     `${t.cityTax}: ${(() => {
                       const mode = taxChoice
                       if (!mode) return '—'

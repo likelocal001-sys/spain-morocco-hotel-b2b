@@ -13,7 +13,7 @@ import { formatShortDate } from '@/lib/format'
 import { formatMoney, hotelCurrency } from '@/lib/currency'
 import { Money, useFx, useMoneyText } from '@/components/money'
 import { hotelBill } from '@/lib/hotel-approval'
-import { busAccessOf, hotelMealLines } from '@/lib/hotel-terms'
+import { boardLabel, busAccessOf, hotelMealLines, rateBoard } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
@@ -248,7 +248,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
         )}
         {hotel.ratesIncludeBreakfast != null && (
           <Item label={t.ratesBasis}>
-            {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
+            {boardLabel(rateBoard(hotel)!, t)}
             {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${money(hotel.breakfastPrice, cur, lang)}` : ''}
           </Item>
         )}

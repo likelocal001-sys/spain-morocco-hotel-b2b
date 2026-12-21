@@ -939,7 +939,7 @@ test.describe('hotel rates in the hotel record', () => {
 
     await form.getByLabel('요금 적용 기간 · 시작').fill('2027-01-01')
     await form.getByLabel('요금 적용 기간 · 종료').fill('2027-03-31')
-    await form.getByRole('radiogroup', { name: '요금의 조식 기준' }).getByRole('radio', { name: '룸 온리 (RO)' }).check({ force: true })
+    await form.getByRole('radiogroup', { name: '요금의 식사 기준' }).getByRole('radio', { name: '룸 온리 (RO)' }).check({ force: true })
     await form.getByLabel('조식 별도 요금 (1인 1박)').fill('14')
     await form.getByRole('radiogroup', { name: '부가세 IVA 10%' }).getByRole('radio', { name: '포함' }).check({ force: true })
     await form.getByRole('radiogroup', { name: '도시세 (Tasa turística)' }).getByRole('radio', { name: '별도' }).check({ force: true })

@@ -108,3 +108,21 @@ test('currency: exchange-rate answers', () => {
   assert.equal(readFxAnswer({ rates: { MAD: 0.09 } }), undefined)
   assert.equal(readFxAnswer(null), undefined)
 })
+
+test('hotel terms: half board and the tax by country', async () => {
+  const { rateBoard, vatLabel } = await import('@/lib/hotel-terms')
+  const { dictionaries } = await import('@/lib/i18n')
+  const t = dictionaries.ko
+  assert.equal(rateBoard({ ratesIncludeBreakfast: true, ratesIncludeDinner: true }), 'hb')
+  assert.equal(rateBoard({ ratesIncludeBreakfast: true }), 'bb')
+  assert.equal(rateBoard({ ratesIncludeBreakfast: false }), 'ro')
+  assert.equal(rateBoard({}), undefined)
+  assert.equal(vatLabel({ city: 'Fes' }, t), '부가세 TVA 20%')
+  assert.equal(vatLabel({ city: 'Madrid' }, t), '부가세 IVA 10%')
+})
+
+test('fx: the day is taken in Morocco', async () => {
+  const { fxToday } = await import('@/lib/fx-server')
+  assert.equal(fxToday(new Date('2026-12-21T11:00:00Z')), '2026-12-21')
+  assert.equal(fxToday(new Date('2026-12-22T00:30:00Z')), '2026-12-22')
+})

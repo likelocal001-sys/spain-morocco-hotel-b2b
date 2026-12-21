@@ -84,6 +84,19 @@ export function breakfastMismatch(hotel: Hotel, wantsBreakfast: boolean, rooms: 
   return null
 }
 
+export type RateBoard = 'bb' | 'hb' | 'ro'
+
+/** What the rates include: breakfast (BB), breakfast and dinner (HB) or the room only (RO). */
+export function rateBoard(h: Pick<Hotel, 'ratesIncludeBreakfast' | 'ratesIncludeDinner'>): RateBoard | undefined {
+  if (h.ratesIncludeBreakfast == null) return undefined
+  return h.ratesIncludeBreakfast ? (h.ratesIncludeDinner ? 'hb' : 'bb') : 'ro'
+}
+
+export const boardLabel = (board: RateBoard, t: Dict) => (board === 'hb' ? t.ratesHB : board === 'bb' ? t.ratesBB : t.ratesRO)
+
+/** The tax rates include or add: IVA 10 % in Spain, TVA 20 % in Morocco. */
+export const vatLabel = (h: Pick<Hotel, 'city'>, t: Dict) => (hotelCurrency(h) === 'MAD' ? t.rtVatMA : t.rtVat)
+
 /** City tax the guests owe for the stay (€), when the hotel has one set. */
 export function cityTaxTotal(hotel: Hotel, rooms: RoomCounts, checkIn: string, checkOut: string) {
   const tax = hotel.cityTax

@@ -85,5 +85,11 @@ test('operations enter a Moroccan hotel\'s rates in dirhams', async ({ browser }
   await expect(form).toContainText('룸 타입별 기본 요금 (MAD/객실·박)')
   await expect(form.locator('#h-rate-twin')).toHaveAttribute('placeholder', 'MAD')
   await expect(form.getByText('≈ €110')).toBeVisible()
+  // A Moroccan hotel's tax is TVA 20 %; the rates can be half board (breakfast and dinner).
+  await expect(form.getByText('부가세 TVA 20%')).toBeVisible()
+  await expect(form.getByText('부가세 IVA 10%')).toHaveCount(0)
+  await form.getByText('석식 포함 (HB)').click()
+  await expect(form.getByRole('radio', { name: '석식 포함 (HB)' })).toBeChecked()
+  await expect(form.getByText('조식 별도 요금')).toHaveCount(0)
   await context.close()
 })

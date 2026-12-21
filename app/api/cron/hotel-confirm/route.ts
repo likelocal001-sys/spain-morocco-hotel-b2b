@@ -1,6 +1,6 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-import { fetchFx } from '@/lib/fx-server'
+import { dailyFx } from '@/lib/fx-server'
 import { buildConfirmMail, mailboxAllowed, pickSender, type StaffMailbox } from '@/lib/confirm-mail'
 import { createClient } from '@/lib/supabase/server'
 import type { Hotel, Reservation } from '@/lib/types'
@@ -88,7 +88,7 @@ async function run() {
       const hotelIds = [...new Set((r.stays ?? []).map((s) => s.hotelId).filter(Boolean))] as string[]
       const { data: hotelRows } = await admin.from('hotels').select('id, data').in('id', hotelIds)
       const hotels = (hotelRows ?? []).map((h) => ({ ...(h.data as Hotel), id: h.id }))
-      const mail = buildConfirmMail(r, hotels, sender, APP_URL, await fetchFx())
+      const mail = buildConfirmMail(r, hotels, sender, APP_URL, await dailyFx())
 
       const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender.email)}/sendMail`, {
         method: 'POST',

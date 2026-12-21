@@ -14,6 +14,8 @@ import {
   ibanValid,
   outsideRateSeason,
   pastRelease,
+  boardLabel,
+  rateBoard,
 } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import type { BusAccess, Hotel, RoomCounts, Stay } from '@/lib/types'
@@ -102,7 +104,7 @@ export function HotelTermsPanel({
         )}
         {hotel.ratesIncludeBreakfast != null && (
           <Row icon={Coffee} label={t.ratesBasis}>
-            {hotel.ratesIncludeBreakfast ? t.ratesBB : t.ratesRO}
+            {boardLabel(rateBoard(hotel)!, t)}
             {!hotel.ratesIncludeBreakfast && hotel.breakfastPrice ? ` · ${money(hotel.breakfastPrice, cur, lang)}` : ''}
           </Row>
         )}

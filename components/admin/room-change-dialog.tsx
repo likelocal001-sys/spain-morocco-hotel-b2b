@@ -17,6 +17,7 @@ import { buildRoomChangeEmail, groupStaysByHotel, useAgencyRef } from './spanish
 import { UrgentChangeChip } from './urgent-alerts'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
+import { hotelMailRecipients } from '@/lib/hotel-managed'
 
 export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
   const { t } = useApp()
@@ -123,7 +124,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           <ul className="flex flex-col gap-2">
             {groups.map((g) => {
               const email = buildRoomChangeEmail(r, g, change.from, change.to, agencyRef(r.agencyId).billing)
-              const recipients = (g.hotel?.contacts ?? []).map((c) => c.email).filter(Boolean)
+              const recipients = hotelMailRecipients(g.hotel)
               const done = Boolean(updated[g.key])
               const proven = done && Boolean(evidence[g.key]?.evidence)
               return (
@@ -138,7 +139,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                       </span>
                     </p>
                     <div className="flex gap-1">
-                      <OutlookButton size="xs" variant="outline" draft={{ to: recipients, ...email }}>
+                      <OutlookButton size="xs" variant="outline" hotel={g.hotel} draft={{ to: recipients, ...email }}>
                         <Mail aria-hidden="true" />
                         {t.roomChangeEmail}
                       </OutlookButton>

@@ -1,10 +1,13 @@
 'use client'
 
 import { useState, type ComponentProps, type ReactNode } from 'react'
+import { MailX } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { hotelManager } from '@/lib/hotel-managed'
 import { useApp } from '@/lib/store'
+import type { Hotel } from '@/lib/types'
 import {
   OUTLOOK_METHODS,
   outlookCompose,
@@ -39,10 +42,26 @@ export async function copyText(text: string) {
  */
 export function OutlookButton({
   draft,
+  hotel,
   children,
   ...props
-}: { draft: OutlookDraft; children: ReactNode } & Omit<ComponentProps<typeof Button>, 'onClick' | 'children'>) {
+}: {
+  draft: OutlookDraft
+  /** The hotel the email goes to: hotels a wholesaler handles (HOTUSA, LUSANOVA) may not be written to. */
+  hotel?: Pick<Hotel, 'managedBy'> | null
+  children: ReactNode
+} & Omit<ComponentProps<typeof Button>, 'onClick' | 'children'>) {
   const { t, profile } = useApp()
+  const manager = hotelManager(hotel)
+  if (manager)
+    return (
+      <span title={t.managedMailBlockedHint(manager)} className="inline-flex" data-testid="mail-blocked">
+        <Button type="button" {...props} variant="outline" disabled className="border-destructive/40 text-destructive">
+          <MailX aria-hidden="true" />
+          {t.managedMailBlocked(manager)}
+        </Button>
+      </span>
+    )
   return (
     <Button
       type="button"

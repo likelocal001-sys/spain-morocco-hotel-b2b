@@ -19,6 +19,7 @@ import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
 import type { BusAccess, Hotel, Reservation, RoomType } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 
 export interface HotelComment {
   id: number
@@ -208,9 +209,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
                 <li key={c.id}>
                   {c.name && <span className="font-medium">{c.name}</span>}
                   {c.email && (
-                    <a href={`mailto:${c.email}`} className="block font-mono text-xs underline underline-offset-2">
-                      {c.email}
-                    </a>
+                    <ContactEmail hotel={hotel} email={c.email} icon={false} className="block font-mono text-xs underline underline-offset-2" />
                   )}
                   {c.phone && <span className="block font-mono text-xs">{c.phone}</span>}
                 </li>

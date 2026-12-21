@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Ban, Bus, Mail, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
+import { Ban, Bus, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
 import { HotelMapButton } from '@/components/hotel-map'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -20,6 +20,7 @@ import type { Hotel } from '@/lib/types'
 import { HotelFormDialog } from './hotel-form-dialog'
 import { HotelNoticeButton } from './hotel-notice'
 import { TrashButton, TrashDialog, TypedDeleteDialog } from './delete-dialogs'
+import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 
 export function HotelsTab() {
   const { t, lang, hotels, role, reservations, deleteHotel } = useApp()
@@ -175,6 +176,7 @@ export function HotelsTab() {
               <TableCell className="min-w-[220px] max-w-[360px] pl-4 whitespace-normal">
                 <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                   {h.nameEs}
+                  <ManagedBadge hotel={h} />
                   {h.parador && (
                     <span className="rounded-sm bg-brand/15 px-1.5 py-px text-[10px] font-semibold text-brand">
                       {t.paradorLabel}
@@ -216,13 +218,7 @@ export function HotelsTab() {
                     <li key={c.id}>
                       {c.name && <p className="text-xs font-medium">{c.name}</p>}
                       {c.email && (
-                        <a
-                          href={`mailto:${c.email}`}
-                          className="flex items-center gap-1 text-xs text-brand hover:underline"
-                        >
-                          <Mail className="size-3" aria-hidden="true" />
-                          {c.email}
-                        </a>
+                        <ContactEmail hotel={h} email={c.email} className="flex items-center gap-1 text-xs text-brand hover:underline" />
                       )}
                       {c.phone && (
                         <a

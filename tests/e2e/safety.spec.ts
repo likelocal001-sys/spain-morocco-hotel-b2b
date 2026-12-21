@@ -1037,6 +1037,47 @@ test.describe('hotels an agency does not allow', () => {
   })
 })
 
+test.describe('hotels a wholesaler handles', () => {
+  test('set in the hotel form; the contact is not a mail link and no email can be opened to the hotel', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        groupName: 'TON 0310 05 TW',
+        status: 'pending',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    const segundo = page.getByRole('row').filter({ hasText: 'Hotel Segundo' })
+    await expect(segundo.getByRole('link', { name: 'reservas@hotel.test' })).toBeVisible()
+
+    await page.getByRole('button', { name: '수정: Hotel Segundo' }).click()
+    const form = page.getByRole('dialog')
+    await form.getByRole('radiogroup', { name: '관리 회사' }).getByText('LUSANOVA').click()
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form).toBeHidden()
+    const saved = (await (await fetch(`${MOCK}/__state`)).json()).hotels.find((h: { id: string }) => h.id === 'h-e2e-2').data
+    expect(saved.managedBy).toBe('LUSANOVA')
+    await expect(segundo.getByTestId('managed-badge')).toHaveText('LUSANOVA 관리')
+    await expect(segundo.getByRole('link', { name: 'reservas@hotel.test' })).toHaveCount(0)
+    await expect(segundo.getByTestId('blocked-email')).toHaveText('reservas@hotel.test')
+
+    // The inquiry email can be written and copied, but not opened to the hotel.
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await page.getByRole('button', { name: '메일 만들기 (1팀)' }).click()
+    const mail = page.getByRole('dialog')
+    await expect(mail.getByRole('button', { name: 'LUSANOVA 관리 호텔 · 직접 메일 금지' })).toBeDisabled()
+    await expect(mail.getByText('reservas@hotel.test')).toHaveCount(0)
+  })
+})
+
 test.describe('hotel meals, agency comments and the month filter', () => {
   test('meal fields are saved; comments stay between operations and that agency; lists filter by month', async ({ browser }) => {
     const opsContext = await browser.newContext({ deviceScaleFactor: 1 })

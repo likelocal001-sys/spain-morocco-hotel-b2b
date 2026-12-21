@@ -5,7 +5,7 @@ import type { AttachedFile } from '@/lib/types'
 export const ATTACHMENT_BUCKET = 'attachments'
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
-export type AttachmentFolder = 'rooming' | 'voucher' | 'evidence' | 'order' | 'finance'
+export type AttachmentFolder = 'rooming' | 'voucher' | 'evidence' | 'order' | 'finance' | 'talk'
 
 const MIME_BY_EXT: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -15,7 +15,19 @@ const MIME_BY_EXT: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+  gif: 'image/gif',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  hwp: 'application/x-hwp',
+  hwpx: 'application/vnd.hancom.hwpx',
+  txt: 'text/plain',
+  csv: 'text/csv',
 }
+
+/** Images shown as a picture in the chat. */
+export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif']
 
 export const ATTACHMENT_EXTENSIONS: Record<AttachmentFolder, string[]> = {
   rooming: ['xlsx', 'xls', 'pdf'],
@@ -26,6 +38,8 @@ export const ATTACHMENT_EXTENSIONS: Record<AttachmentFolder, string[]> = {
   order: ['xlsx'],
   // Bank receipts and hotel emails uploaded by an agency's finance members.
   finance: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+  // Images and documents sent in the chat between the agency and operations.
+  talk: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'xlsx', 'xls', 'doc', 'docx', 'ppt', 'pptx', 'hwp', 'hwpx', 'txt', 'csv'],
 }
 
 export const fileExtension = (name: string) => (name.includes('.') ? name.split('.').pop()!.toLowerCase() : '')

@@ -11,7 +11,7 @@ import { buildRoomUpdate } from './room-change'
 import type { AppNotification } from './notifications'
 import { createClient } from './supabase/client'
 import { guardedFetch } from './preview-guard'
-import type { Agency, AgencyBillingFields, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
+import type { Agency, AgencyBillingFields, AttachedFile, CommissionSettlement, Hotel, Lang, Reservation, Revision, Role } from './types'
 
 export const settlementKey = (agencyId: string, month: string) => `${agencyId}:${month}`
 
@@ -85,7 +85,7 @@ interface AppContextValue {
   approveHotels: (reservationId: string, stayIds: string[]) => Promise<boolean>
   rejectHotel: (reservationId: string, stayId: string, note: string) => Promise<boolean>
   /** A message in the hotel chat (agency or operations); the other side is notified. */
-  postHotelTalk: (reservationId: string, stayId: string | undefined, text: string) => Promise<boolean>
+  postHotelTalk: (reservationId: string, stayId: string | undefined, text: string, files?: AttachedFile[]) => Promise<boolean>
   /** Operations: release a rejected hotel's block so the agency sees "(negotiating)" while a new one is found. */
   reopenRejectedHotel: (reservationId: string, stayId: string, text?: string) => Promise<boolean>
   /** Operations: release a block the agency was asked to confirm, with a reason (chat + agency notified). */
@@ -440,6 +440,10 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.confirmBlockedServer, { description: reasons.join(' · '), duration: 12000 })
       return
     }
+    if (message.includes('talk_files_invalid')) {
+      toast.error(t.talkFilesInvalid)
+      return
+    }
     if (message.includes('agency_contact_not_member')) {
       toast.error(t.agencyContactNotMember)
       return
@@ -617,8 +621,13 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
   )
 
   const postHotelTalk = useCallback(
-    async (reservationId: string, stayId: string | undefined, text: string) => {
-      const { data, error } = await supabase().rpc('post_hotel_talk', { p_reservation: reservationId, p_stay: stayId ?? null, p_text: text })
+    async (reservationId: string, stayId: string | undefined, text: string, files: AttachedFile[] = []) => {
+      const { data, error } = await supabase().rpc('post_hotel_talk', {
+        p_reservation: reservationId,
+        p_stay: stayId ?? null,
+        p_text: text,
+        p_files: files.map((f) => ({ name: f.name, size: f.size, path: f.path })),
+      })
       if (error || !data) {
         failed(error)
         return false

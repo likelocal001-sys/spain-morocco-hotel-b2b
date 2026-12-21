@@ -666,6 +666,8 @@ export interface HotelTalkEntry {
   kind: 'message' | 'approve' | 'reject' | 'reopen' | 'unblock'
   side: 'agency' | 'ops'
   text?: string
+  /** Images and files sent with a message (uploaded to talk/ by the sender). */
+  files?: AttachedFile[]
   at: string
   byId?: string
   byName?: string

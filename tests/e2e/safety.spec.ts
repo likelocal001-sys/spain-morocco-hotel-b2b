@@ -355,6 +355,69 @@ test.describe('negotiation checklist', () => {
     await expect(dialog.getByRole('button', { name: '호텔 메일 보기' })).toBeVisible()
   })
 
+  test('candidate hotels: a pasted hotel email fills the prices, staff check them, the cheapest is chosen', async ({ page, context }) => {
+    await mock('/__edit', {
+      id: 'E2E-3',
+      patch: {
+        assignee: { id: ADMIN_ID, name: 'Ops Uno' },
+        rooms: { single: 1, twin: 10, triple: 0 },
+        stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4 }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Conflict Group' }).click()
+    const dialog = page.getByRole('dialog').first()
+    await dialog.getByRole('button', { name: '모두 펼치기' }).click()
+    const panel = dialog.getByRole('region', { name: '후보 호텔 견적' })
+    await expect(panel).toContainText('아직 받은 견적이 없습니다.')
+
+    // Hotel Segundo answers by email: the text is pasted and read.
+    await panel.getByRole('button', { name: '견적 추가' }).click()
+    const add = page.getByRole('dialog', { name: '후보 호텔 견적 추가' })
+    await add.getByLabel('호텔 메일 본문 붙여넣기').fill('Estimados,\nHotel Segundo les confirma para 10-12/03:\n10 dobles: 115,00 € por noche\nDoble uso individual: 92 €\nTriple: 70 € por persona\nMedia pensión')
+    await add.getByRole('button', { name: '본문에서 다시 읽기' }).click()
+    await expect(add.getByRole('combobox', { name: '호텔' })).toContainText('Hotel Segundo')
+    await expect(add.locator('#cq-rate-twin')).toHaveValue('115')
+    await expect(add.locator('#cq-rate-single')).toHaveValue('92')
+    // A per-person price is never filled in.
+    await expect(add.locator('#cq-rate-triple')).toHaveValue('')
+    await expect(add.getByRole('alert')).toContainText('1인당 가격으로 보여 비워 두었습니다')
+    await expect(add.getByText('↳ 10 dobles: 115,00 € por noche')).toBeVisible()
+    // Not saved until staff tick that they compared it with the email.
+    await add.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(add.getByRole('alert').last()).toContainText('대조했다는 확인란')
+    await add.getByRole('checkbox', { name: /하나씩 대조했습니다/ }).check()
+    await add.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(add).toBeHidden()
+    await expect(panel.getByTestId('stay-quote')).toHaveCount(1)
+
+    // Hotel Prueba answers by phone: typed by hand; it is the cheaper one.
+    await panel.getByRole('button', { name: '견적 추가' }).click()
+    await add.getByRole('combobox', { name: '호텔' }).click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await add.locator('#cq-rate-single').fill('80')
+    await add.locator('#cq-rate-twin').fill('100')
+    await add.getByRole('checkbox', { name: /하나씩 대조했습니다/ }).check()
+    await add.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(add).toBeHidden()
+    const first = panel.getByTestId('stay-quote').first()
+    await expect(first).toContainText('Hotel Prueba')
+    await expect(first).toContainText('최저가')
+
+    await first.getByRole('button', { name: '이 호텔로 선택' }).click()
+    await expect(first).toContainText('선택됨')
+    const n = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
+    expect(n.stays[0].hotelId).toBe('h-e2e')
+    expect(n.negotiation['E2E-3-s1']).toMatchObject({ rates: { single: 80, twin: 100 }, ratesSource: 'candidate', steps: ['quoteRequested', 'quoteReceived'] })
+    await expect(dialog.getByText('후보 견적에서 선택한 가격').first()).toBeVisible()
+
+    // The agency never reads the candidates.
+    const res = await fetch(`${MOCK}/rest/v1/stay_quotes?reservation_id=eq.E2E-3`, { headers: { Authorization: `Bearer ${tokenFor(USERS.agency)}` } })
+    expect(await res.json()).toEqual([])
+  })
+
   test('changing the hotel brings that hotel\'s prices; negotiated prices are kept', async ({ page, context }) => {
     await mock('/__edit', {
       id: 'E2E-3',

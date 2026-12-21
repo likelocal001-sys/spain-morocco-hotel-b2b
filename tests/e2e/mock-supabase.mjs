@@ -96,6 +96,7 @@ function initialState() {
     special_dates: [],
     city_owners: [],
     hotel_inquiries: [],
+    stay_quotes: [],
     // A fresh run, so the app does not look for holidays on the internet during tests.
     special_date_runs: [{ id: 1, ran_at: new Date().toISOString(), holidays: 0, candidates: 0, note: null }],
     notifications: [
@@ -180,6 +181,7 @@ function visible(table, user) {
   if (table === 'profiles') return rows.filter((p) => p.id === user.id)
   if (table === 'hotel_comments') return rows.filter((c) => c.agency_id === user.agency_id)
   if (table === 'hotels') return [] // agencies read hotels only through visible_hotels()
+  if (table === 'stay_quotes') return [] // operations only
   return rows
 }
 
@@ -714,6 +716,9 @@ async function handle(req, res) {
   if (req.method === 'POST') {
     const body = await readBody(req)
     const items = Array.isArray(body) ? body : [body]
+    // Like the unique index on stay_quotes (stay, hotel).
+    if (table === 'stay_quotes' && items.some((item) => state.stay_quotes.some((q) => q.stay_id === item.stay_id && q.hotel_id === item.hotel_id)))
+      return send(res, 409, { code: '23505', message: 'duplicate key value violates unique constraint' })
     const added =
       table === 'hotel_comments'
         ? items.map((item) => ({
@@ -726,6 +731,12 @@ async function handle(req, res) {
             agency_id: user.role === 'client' ? user.agency_id : item.agency_id,
             created_at: new Date().toISOString(),
           }))
+        : table === 'stay_quotes'
+          ? items.map((item, i) => {
+              // Like the stamp trigger.
+              const at = new Date().toISOString()
+              return { rates: {}, board: null, note: '', mail_text: '', ...item, id: Date.now() + i, created_at: at, created_by_name: user.full_name, updated_at: at, updated_by_name: user.full_name }
+            })
         : table === 'hotel_inquiries'
           ? items.map((item, i) => ({
               ...item,

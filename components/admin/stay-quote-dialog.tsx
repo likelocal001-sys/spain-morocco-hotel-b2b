@@ -81,7 +81,15 @@ export function StayQuoteDialog({
           confirmBy: current.confirmBy,
           ...fromBlock,
         }
-      : { rates: {}, confirmBy: defaultConfirmBy(reservation), ...fromBlock },
+      : {
+          // Prices chosen from a candidate's answer for this group are offered; staff still check them against the email.
+          rates: current?.ratesSource === 'candidate' ? Object.fromEntries(used.map((k) => [k, current.rates?.[k]])) : {},
+          ...(current?.ratesSource === 'candidate' && current.deposit != null
+            ? { depositChoice: current.deposit > 0 ? ('yes' as const) : ('none' as const), depositPercent: current.deposit > 0 ? current.deposit : undefined }
+            : {}),
+          confirmBy: defaultConfirmBy(reservation),
+          ...fromBlock,
+        },
   )
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
@@ -177,6 +185,11 @@ export function StayQuoteDialog({
           {notice && (
             <p role="note" className="rounded-md bg-primary/10 px-3 py-2 text-xs font-medium text-pretty">
               {notice}
+            </p>
+          )}
+          {!current?.quote && current?.ratesSource === 'candidate' && (
+            <p role="note" className="rounded-md bg-primary/10 px-3 py-2 text-xs font-medium text-pretty">
+              {t.cq.ratesFromCandidate}
             </p>
           )}
           <fieldset className="flex flex-col gap-2">

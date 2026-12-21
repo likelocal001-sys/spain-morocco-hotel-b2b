@@ -68,6 +68,9 @@ import { DraftTextarea } from '@/components/draft-field'
 import { approvalState, confirmDeadline, daysToConfirm, recordFiles } from '@/lib/hotel-approval'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
+import { StayQuotesPanel } from './stay-quotes'
+import { chooseQuotePatch, STAY_QUOTES_ENABLED, type StayQuote } from '@/lib/stay-quotes'
+import { staffRef } from '@/lib/assignee'
 
 
 const ROOM_TYPES: { key: RoomType; label: string }[] = [
@@ -148,6 +151,18 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
     // The agency does not allow this hotel: lifted only in the hotel record.
     if (target && ban) return void toast.error(t.banBlocked(r.groupName, target.nameEs, banLabel(ban, t.banExceptWord)))
     save(assignHotelPatch(r, stayId, hotelId, hotelById), Boolean(hotelId))
+  }
+
+  /** A candidate's answer chosen: that hotel, the prices it gave for this group, steps 1 and 2. */
+  function chooseQuote(stayId: string, quote: StayQuote) {
+    if (!r) return
+    const target = hotelById(quote.hotelId)
+    if (!target) return
+    const ban = banFor(target, r.groupName)
+    if (ban) return void toast.error(t.banBlocked(r.groupName, target.nameEs, banLabel(ban, t.banExceptWord)))
+    if (r.negotiation?.[stayId]?.steps.includes('optionHeld')) return void toast.error(t.cq.chooseLocked)
+    updateReservation(r.id, chooseQuotePatch(r, stayId, quote, hotelById, staffRef(profile)))
+    toast.success(t.cq.chooseDone(target.nameEs))
   }
 
   return (
@@ -306,6 +321,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                 negotiation={r.negotiation?.[stay.id] ?? { steps: [] }}
                 onPatch={(changes, startsWork) => patchStay(stay.id, changes, startsWork)}
                 onAssignHotel={(hotelId) => assignHotel(stay.id, hotelId)}
+                onChooseQuote={(quote) => chooseQuote(stay.id, quote)}
                 locked={!canHandleStay(r, stay, profile)}
                 prevHotelId={stays[index - 1]?.hotelId}
                 nextHotelId={stays[index + 1]?.hotelId}
@@ -369,6 +385,7 @@ function StayCard({
   negotiation,
   onPatch,
   onAssignHotel,
+  onChooseQuote,
   locked,
   prevHotelId,
   nextHotelId,
@@ -382,6 +399,7 @@ function StayCard({
   reservation: Reservation
   onPatch: (changes: Partial<StayNegotiation>, startsWork?: boolean) => void
   onAssignHotel: (hotelId: string | undefined) => void
+  onChooseQuote: (quote: StayQuote) => void
   /** Someone else's city: shown read-only. */
   locked?: boolean
   prevHotelId?: string
@@ -504,6 +522,10 @@ function StayCard({
       )}
       <RequestReplies reservation={reservation} stay={stay} negotiation={negotiation} onPatch={onPatch} disabled={!hotel} />
 
+      {STAY_QUOTES_ENABLED && (
+        <StayQuotesPanel reservation={reservation} stay={stay} rooms={rooms} nights={nights} secured={secured} onChoose={onChooseQuote} />
+      )}
+
       <div className="grid gap-4 md:grid-cols-[1fr_1.1fr]">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
@@ -624,7 +646,9 @@ function StayCard({
                       </span>
                     </span>
                     <span className={cn('font-mono text-sm', suspiciousRate(key) && 'font-semibold text-destructive')}>{rate != null ? <Money amount={rate} currency={cur} lang={lang} /> : '—'}</span>
-                    {hotelRates[key] != null && rate != null && (
+                    {negotiation.ratesSource === 'candidate' && rate != null ? (
+                      <span className="text-[10px] font-medium text-primary">{t.cq.fromCandidate}</span>
+                    ) : hotelRates[key] != null && rate != null && (
                       <span className={cn('text-[10px]', isDefault(key) ? 'text-muted-foreground' : 'font-medium text-primary')}>
                         {isDefault(key) ? t.rateDefault : `${t.rateEdited} · ${formatMoney(hotelRates[key]!, cur, lang)}`}
                       </span>

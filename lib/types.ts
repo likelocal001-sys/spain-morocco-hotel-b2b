@@ -119,6 +119,8 @@ export interface StayNegotiation {
   requestSent?: Record<string, CheckRecord & { sig: string }>
   rate?: number
   rates?: Partial<Record<RoomType, number>>
+  /** 'candidate': the rates are the ones the hotel gave for this group, chosen from the candidate list (lib/stay-quotes.ts). */
+  ratesSource?: 'candidate'
   /** Deposit the hotel asks for this booking, % of the total (0 = none). */
   deposit?: number
   /** The agency must confirm the hotel by this date (the hotel's block expires then). */

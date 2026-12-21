@@ -1,7 +1,7 @@
 // How the group moves between cities (icons next to each city) and the order's SCHEDULE table. Run: pnpm test:unit
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseBookingSheet, parseOrderGrid, readFlights, readSchedule, type Grid } from '@/lib/excel-order'
+import { parseBookingSheet, parseOrderGrid, readFlights, readSchedule, worksheetGrid, type Grid } from '@/lib/excel-order'
 import { stayLegs } from '@/lib/transport'
 import type { Reservation, Stay } from '@/lib/types'
 
@@ -168,4 +168,40 @@ test('booking sheet: nights, grade, schedule and flights are read; January night
   const legs = stayLegs(booking(stays, { schedule: o.schedule }))
   assert.equal(legs.s1.mode, 'bus')
   assert.equal(legs.s2.mode, 'plane')
+})
+
+test('order sheet: "N일차" schedule and formula dates (=B10, =B10+7, shared =C22+1) are read', () => {
+  // exceljs reads a cached string in a date-formatted formula cell ("02월 07일") as an Invalid Date.
+  const bad = new Date(NaN)
+  const cells: Record<string, { value: unknown; formula?: string }> = {
+    A1: { value: 'SCHEDULE' },
+    B1: { value: '1일차' },
+    C1: { value: { formula: 'B3', result: bad }, formula: 'B3' },
+    D1: { value: 'ICN/LIS' },
+    B2: { value: '2일차' },
+    C2: { value: { sharedFormula: 'C1', result: bad }, formula: 'C1+1' },
+    D2: { value: 'LIS - OPO CS' },
+    A3: { value: '출발' },
+    B3: { value: new Date('2027-01-31T00:00:00Z') },
+    A4: { value: '도착' },
+    B4: { value: { formula: 'B3+7', result: bad }, formula: 'B3+7' },
+    C4: { value: { formula: 'SUM(A1:A3)', result: bad }, formula: 'SUM(A1:A3)' },
+  }
+  const ws = {
+    rowCount: 4,
+    columnCount: 4,
+    getCell(r: number | string, c?: number) {
+      const ref = typeof r === 'string' ? r : `${'ABCD'[c! - 1]}${r}`
+      return { isMerged: false, ...(cells[ref] ?? { value: null }) }
+    },
+  }
+  const { grid } = worksheetGrid(ws)
+  assert.equal((grid[0][2] as Date).toISOString().slice(0, 10), '2027-01-31')
+  assert.equal((grid[1][2] as Date).toISOString().slice(0, 10), '2027-02-01')
+  assert.equal((grid[3][1] as Date).toISOString().slice(0, 10), '2027-02-07')
+  assert.equal(grid[3][2], null)
+  assert.deepEqual(readSchedule(grid, 2027), [
+    { day: 1, date: '2027-01-31', route: 'ICN/LIS' },
+    { day: 2, date: '2027-02-01', route: 'LIS - OPO CS' },
+  ])
 })

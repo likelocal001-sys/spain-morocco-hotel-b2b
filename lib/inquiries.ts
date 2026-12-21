@@ -225,6 +225,11 @@ export function assignHotelPatch(
     delete checks.invoiceReceived
     negotiation = { ...negotiation, [stayId]: { ...before, steps: before.steps.filter((x) => x !== 'invoiceReceived'), checks } }
   }
+  // Rates chosen from a candidate's answer belong to that hotel too.
+  if (changed && negotiation?.[stayId]?.ratesSource) {
+    const { ratesSource: _gone, ...rest } = negotiation[stayId]
+    negotiation = { ...negotiation, [stayId]: rest }
+  }
   return { stays: next, hotelId: next[0].hotelId, negotiation }
 }
 

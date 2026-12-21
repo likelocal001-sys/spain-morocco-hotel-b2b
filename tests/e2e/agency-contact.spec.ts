@@ -18,11 +18,13 @@ test.describe("the agency's person in charge of each group", () => {
 
     // Claim Group: me. Conflict Group: a colleague.
     await page.getByRole('combobox', { name: '고객사 담당: Claim Group' }).click()
-    await page.getByRole('option', { name: 'Agency Kim (나)' }).click()
+    await page.getByRole('listbox').getByRole('option', { name: 'Agency Kim (나)' }).click()
     await expect(page.getByText('고객사 담당을 바꿨습니다')).toBeVisible()
     await expect(page.getByRole('combobox', { name: '고객사 담당: Claim Group' })).toContainText('Agency Kim')
+    // The first list has closed before the next one opens (its options linger hidden while it animates out).
+    await expect(page.getByRole('listbox')).toHaveCount(0)
     await page.getByRole('combobox', { name: '고객사 담당: Conflict Group' }).click()
-    await page.getByRole('option', { name: 'Agency Lee' }).click()
+    await page.getByRole('listbox').getByRole('option', { name: 'Agency Lee' }).click()
     await expect(page.getByRole('combobox', { name: '고객사 담당: Conflict Group' })).toContainText('Agency Lee')
 
     // Only mine.

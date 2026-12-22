@@ -339,14 +339,29 @@ export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; le
  * "송금 완료": the finance member records that the transfer was made, and on which day (today unless changed).
  * The amount comes from the hotel's bill less any credit; the receipt goes to the hotel from the agency's own mailbox.
  */
-export function PayDone({ target, balance, ledger, onClose }: { target: BookedStay; balance?: HotelBalance; ledger: Ledger; onClose: () => void }) {
+export function PayDone({
+  target,
+  balance,
+  ledger,
+  suggested,
+  onClose,
+}: {
+  target: BookedStay
+  balance?: HotelBalance
+  ledger: Ledger
+  /** What to transfer before the hotel bills (the deposit), when it is known. */
+  suggested?: number
+  onClose: () => void
+}) {
   const { t, lang } = useApp()
   const cur = cityCurrency(target.stay.city)
   const money = useMoneyText()
   const plan = paymentPlan(balance, target.reservation.id, target.stay.id)
   const today = toISODate(new Date())
   const [paidOn, setPaidOn] = useState(today)
-  const [amount, setAmount] = useState(plan.toPay !== undefined && plan.toPay > 0 ? String(plan.toPay) : '')
+  const [amount, setAmount] = useState(
+    plan.toPay !== undefined && plan.toPay > 0 ? String(plan.toPay) : plan.toPay === undefined && suggested ? String(suggested) : '',
+  )
   const [creditUsed, setCreditUsed] = useState(plan.toPay !== undefined && plan.maxCredit > 0 ? String(plan.maxCredit) : '')
   const [agreement, setAgreement] = useState<AttachedFile[]>([])
   const [tried, setTried] = useState(false)

@@ -41,7 +41,7 @@ export function DepositList({
   const today = toISODate(new Date())
   const balanceOf = (l: DepositLine): HotelBalance | undefined =>
     ledger.balances.find((b) => b.agencyId === l.reservation.agencyId && b.hotelId === l.hotelId)
-  const key = (l: DepositLine) => `${l.reservation.id}-${l.stay.id}`
+  const key = (l: DepositLine) => `${l.reservation.id}-${l.stay.id}-${l.part?.n ?? 1}`
 
   return (
     <section aria-label={t.fin.depTitle} className="flex flex-col gap-2 rounded-md border-2 border-warning/60 bg-warning/5 p-3">
@@ -92,7 +92,10 @@ export function DepositList({
                           {cityLabel(l.stay.city, lang)} · {formatShortDate(l.stay.checkIn, lang)}~{formatShortDate(l.stay.checkOut, lang)}
                         </span>
                       </td>
-                      <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums">{l.percent}%</td>
+                      <td className="px-2 py-1.5 text-right font-mono font-bold tabular-nums">
+                        {l.percent}%
+                        {l.part && <span className="block font-sans text-[10px] font-semibold text-warning-foreground">{t.fin.depPart(l.part.n, l.part.of)}</span>}
+                      </td>
                       <td className="px-2 py-1.5 text-right font-mono tabular-nums">
                         {l.amount !== undefined ? (
                           <>
@@ -111,6 +114,7 @@ export function DepositList({
                               {late && ` · ${t.fin.depLate}`}
                             </span>
                             {l.deadlineKind === 'confirm' && <span className="text-[10px] text-muted-foreground">{t.fin.depByConfirm}</span>}
+                            {l.deadlineKind === 'deposit' && <span className="text-[10px] text-muted-foreground">{t.fin.depByHotel}</span>}
                           </>
                         ) : (
                           '—'

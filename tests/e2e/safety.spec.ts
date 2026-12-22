@@ -9,19 +9,28 @@ test.beforeEach(async () => {
 const rowOf = (page: Page, id: string) => page.getByRole('row').filter({ hasText: id })
 
 /** Fills this booking's quote (rates of these dates, deposit, the hotel's email) and saves it. */
-async function fillQuote(page: Page, { single, twin, deposit, save = '저장' }: { single: string; twin: string; deposit?: number; save?: string }) {
+async function fillQuote(
+  page: Page,
+  { single, twin, deposit, save = '저장' }: { single: string; twin: string; deposit?: number | { percent: number; due: string }[]; save?: string },
+) {
   const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
   await q.locator('#sq-single').fill(single)
   await q.locator('#sq-twin').fill(twin)
   const dep = q.getByRole('radiogroup', { name: '디파짓 (필수)' })
   if (deposit) {
     await dep.getByText('있음', { exact: true }).click()
-    await q.getByLabel('총액의 %').fill(String(deposit))
+    const parts = typeof deposit === 'number' ? [{ percent: deposit, due: '2027-01-10' }] : deposit
+    for (const [i, p] of parts.entries()) {
+      if (i > 0) await q.getByRole('button', { name: '납부 추가' }).click()
+      await q.getByLabel(`${i + 1}차 디파짓 %`).fill(String(p.percent))
+      await q.getByLabel(`${i + 1}차 납부 기한`).fill(p.due)
+    }
   } else await dep.getByText('없음', { exact: true }).click()
   await q.getByLabel('고객사 확정 기한 (필수)').fill('2027-01-15')
   await q.locator('input[type=file]').setInputFiles({ name: 'cotizacion.png', mimeType: 'image/png', buffer: Buffer.from('png') })
   await expect(q.getByRole('button', { name: 'cotizacion.png' })).toBeVisible()
   await q.getByRole('region', { name: /저장될 견적/ }).getByRole('checkbox').check()
+  if (Array.isArray(deposit)) await q.getByRole('group', { name: '디파짓 납부 회차' }).screenshot({ path: 'test-results/deposit-parts.png' })
   await q.getByRole('button', { name: save, exact: true }).click()
   await expect(q).toBeHidden()
 }
@@ -2267,19 +2276,62 @@ test.describe('hotel inquiries: nights in a row', () => {
     const pick = page.getByRole('dialog', { name: /가능한 밤 선택/ })
     await pick.getByRole('checkbox').nth(1).check()
     await pick.getByRole('button', { name: '1박 견적 입력' }).click()
-    await fillQuote(page, { single: '88', twin: '99', save: '가능으로 기록 + 저장' })
+    // The hotel wants the deposit in two payments.
+    await fillQuote(page, {
+      single: '88',
+      twin: '99',
+      deposit: [
+        { percent: 30, due: '2027-01-10' },
+        { percent: 20, due: '2027-02-10' },
+      ],
+      save: '가능으로 기록 + 저장',
+    })
     await expect(page.getByText('나머지 1박은 호텔 문의 목록에 남았습니다.')).toBeVisible()
 
     const state = await mock('/__state')
     const r = state.reservations.find((x: { id: string }) => x.id === 'E2E-2')
     expect(r.data.stays.map((s: { hotelId?: string }) => s.hotelId)).toEqual(['h-e2e', 'h-e2e-2'])
     expect(r.data.negotiation['E2E-2-s2'].rates).toMatchObject({ single: 88, twin: 99 })
+    expect(r.data.negotiation['E2E-2-s2'].deposit).toBe(50)
+    expect(r.data.negotiation['E2E-2-s2'].depositSchedule).toEqual([
+      { percent: 30, due: '2027-01-10' },
+      { percent: 20, due: '2027-02-10' },
+    ])
     expect(state.hotel_inquiries.map((i: { stay_id: string; status: string }) => `${i.stay_id}:${i.status}`).sort()).toEqual([
       'E2E-2-s1:declined',
       'E2E-2-s2:accepted',
     ])
     // Both nights still wait for a block, so both stay in the list to be asked.
     await expect(row).toContainText('임시: ')
+  })
+})
+
+test.describe('workspace: nights in a row', () => {
+  test('a hotel chosen for one night also takes the next night in the same city', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        assignee: me,
+        stays: [
+          { id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-11', stars: 4, owner: me },
+          { id: 'E2E-2-s2', city: 'Madrid', checkIn: '2027-03-11', checkOut: '2027-03-12', stars: 4, owner: me },
+          { id: 'E2E-2-s3', city: 'Toledo', checkIn: '2027-03-12', checkOut: '2027-03-13', stars: 4, owner: me },
+        ],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = page.getByRole('dialog').first()
+    await dialog.getByRole('combobox', { name: '협상 호텔' }).first().click()
+    await page.getByRole('option', { name: /Hotel Prueba/ }).click()
+    await expect(page.getByText(/이어지는 같은 도시의 밤\(03\.11\)도 Hotel Prueba/)).toBeVisible()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((x: { id: string }) => x.id === 'E2E-2').data.stays.map((s: { hotelId?: string }) => s.hotelId ?? null))
+      .toEqual(['h-e2e', 'h-e2e', null])
   })
 })
 

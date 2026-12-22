@@ -84,6 +84,29 @@ export function openStays(reservations: Reservation[]): OpenStay[] {
     .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn) || a.r.groupName.localeCompare(b.r.groupName))
 }
 
+/**
+ * The other nights a hotel chosen for one night also takes: the nights right before and after it in the same city
+ * that have no hotel yet, or still the hotel this night had (not secured). A night with another hotel stops the run.
+ */
+export function runNightsToFollow(r: Reservation, stayId: string, previousHotelId?: string): string[] {
+  const stays = [...getStays(r)].sort((a, b) => a.checkIn.localeCompare(b.checkIn))
+  const at = stays.findIndex((s) => s.id === stayId)
+  if (at < 0) return []
+  const follows = (s: Stay) => !s.hotelId || (Boolean(previousHotelId) && s.hotelId === previousHotelId && !isSecured(r, s))
+  const out: string[] = []
+  for (let i = at + 1; i < stays.length; i++) {
+    const s = stays[i]
+    if (s.city !== stays[i - 1].city || s.checkIn !== stays[i - 1].checkOut || !follows(s)) break
+    out.push(s.id)
+  }
+  for (let i = at - 1; i >= 0; i--) {
+    const s = stays[i]
+    if (s.city !== stays[i + 1].city || s.checkOut !== stays[i + 1].checkIn || !follows(s)) break
+    out.unshift(s.id)
+  }
+  return out
+}
+
 /** Consecutive nights of one group in one city, asked and answered together ("01.29–01.31 · 2 nights"). */
 export interface NightRun<T extends { r: Reservation; stay: Stay }> {
   r: Reservation

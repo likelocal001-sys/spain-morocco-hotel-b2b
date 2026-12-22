@@ -12,21 +12,27 @@ export interface DepositLine {
   stay: Stay
   hotelId: string
   hotelName: string
-  /** % of the stay's total. */
+  /** Which payment of the deposit when the hotel splits it (1 of 2…); none for a single payment. */
+  part?: { n: number; of: number }
+  /** % of the stay's total (this payment's). */
   percent: number
   /** The stay's total at the rates the agency confirmed (else the quoted rates); undefined when a rate is missing. */
   total?: number
-  /** percent × total. */
+  /** percent × total (this payment's). */
   amount?: number
   currency: Currency
-  /** The date to pay by: the one operations set, else the date the agency must confirm the hotel by. */
+  /** The date to pay by: the hotel's date for this payment, else a date operations set, else the hotel's confirmation date. */
   deadline?: string
-  deadlineKind?: 'payment' | 'confirm'
+  /** deposit: the hotel's date entered with the quote · payment: set by operations · confirm: the hotel's confirmation date. */
+  deadlineKind?: 'deposit' | 'payment' | 'confirm'
   /** The hotel's invoice (step 5), else nothing. */
   invoice: AttachedFile[]
   /** The hotel's email with the terms (the quote). */
   quoteMail: AttachedFile[]
-  /** Transferred for the stay (voided transfers left out), credit taken off included. */
+  /**
+   * Transferred towards this payment (voided transfers left out, credit taken off included): what was paid for the
+   * stay fills the payments in date order.
+   */
   paid: number
   lastPaidOn?: string
   state: 'unpaid' | 'partial' | 'paid'
@@ -64,27 +70,37 @@ export function depositLines(
     const payments = entries.filter(
       (e) => e.kind === 'payment' && e.status !== 'void' && e.reservationId === r.id && e.stayId === stay.id,
     )
-    const paid = cents(payments.reduce((sum, e) => sum + e.amount + e.creditUsed, 0))
+    let left = cents(payments.reduce((sum, e) => sum + e.amount + e.creditUsed, 0))
     const lastPaidOn = payments
       .map((e) => e.paidOn ?? e.createdAt.slice(0, 10))
       .sort()
       .at(-1)
-    lines.push({
-      reservation: r,
-      stay,
-      hotelId,
-      hotelName,
-      percent,
-      total,
-      amount,
-      currency: cityCurrency(stay.city),
-      deadline: set ?? confirmBy,
-      deadlineKind: set ? 'payment' : confirmBy ? 'confirm' : undefined,
-      invoice: n?.steps.includes('invoiceReceived') ? recordFiles(n.checks?.invoiceReceived) : [],
-      quoteMail: recordFiles(n?.quote),
-      paid,
-      lastPaidOn,
-      state: paid <= 0 ? 'unpaid' : amount !== undefined && paid < amount ? 'partial' : 'paid',
+    // The hotel's payments as entered with the quote; an older quote has one payment by the date set or to confirm.
+    const schedule = n?.depositSchedule?.length ? n.depositSchedule : undefined
+    const parts = schedule ?? [{ percent, due: set ?? confirmBy }]
+    const kind: DepositLine['deadlineKind'] = schedule ? 'deposit' : set ? 'payment' : confirmBy ? 'confirm' : undefined
+    parts.forEach((p, i) => {
+      const partAmount = total === undefined ? undefined : cents((total * p.percent) / 100)
+      const paid = partAmount === undefined ? (i === 0 ? left : 0) : cents(Math.min(left, partAmount))
+      left = cents(left - paid)
+      lines.push({
+        reservation: r,
+        stay,
+        hotelId,
+        hotelName,
+        part: parts.length > 1 ? { n: i + 1, of: parts.length } : undefined,
+        percent: p.percent,
+        total,
+        amount: partAmount,
+        currency: cityCurrency(stay.city),
+        deadline: p.due,
+        deadlineKind: p.due ? kind : undefined,
+        invoice: n?.steps.includes('invoiceReceived') ? recordFiles(n.checks?.invoiceReceived) : [],
+        quoteMail: recordFiles(n?.quote),
+        paid,
+        lastPaidOn: paid > 0 ? lastPaidOn : undefined,
+        state: paid <= 0 ? 'unpaid' : partAmount !== undefined && paid < partAmount ? 'partial' : 'paid',
+      })
     })
   }
   const rank = { unpaid: 0, partial: 0, paid: 1 }

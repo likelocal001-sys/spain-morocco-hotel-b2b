@@ -1,7 +1,7 @@
 // Asking hotels about groups: a group is listed under the month it departs. Run: pnpm test:unit
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildInquiryEmail, buildReleaseEmail, byMonth, departureMonth, nightRuns } from '@/lib/inquiries'
+import { buildInquiryEmail, buildReleaseEmail, byMonth, departureMonth, nightRuns, runNightsToFollow } from '@/lib/inquiries'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 
 const stay = (id: string, city: string, checkIn: string, checkOut: string): Stay => ({ id, city, checkIn, checkOut, stars: 4, requestTags: [] })
@@ -91,4 +91,21 @@ test('inquiries: a two-night stay is asked in one line and the hotel may answer 
   const release = buildReleaseEmail(hotel, items).body
   assert.equal(release.match(/^- KCT 0125 LM/gm)?.length, 1)
   assert.match(release, /IN: 29[^\n]*OUT: 31/)
+})
+
+test('inquiries: a hotel chosen for one night takes the nights in a row without a hotel, not another city or hotel', () => {
+  const placed = (hotels: (string | undefined)[], secured: string[] = []) =>
+    ({
+      ...barcelonaTwice,
+      stays: barcelonaTwice.stays!.map((s, i) => ({ ...s, hotelId: hotels[i] })),
+      negotiation: Object.fromEntries(secured.map((id) => [id, { steps: ['optionHeld'] }])),
+    }) as unknown as Reservation
+  assert.deepEqual(runNightsToFollow(placed([]), 'x1'), ['x2'])
+  assert.deepEqual(runNightsToFollow(placed([]), 'x2'), ['x1'])
+  assert.deepEqual(runNightsToFollow(placed([]), 'x3'), ['x4'])
+  // The second night has another hotel: it stays.
+  assert.deepEqual(runNightsToFollow(placed([undefined, 'h2']), 'x1'), [])
+  // Both nights had the old hotel (no block): both move; a secured one does not.
+  assert.deepEqual(runNightsToFollow(placed(['old', 'old']), 'x1', 'old'), ['x2'])
+  assert.deepEqual(runNightsToFollow(placed(['old', 'old'], ['x2']), 'x1', 'old'), [])
 })

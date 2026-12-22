@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { assignHotelPatch } from '@/lib/inquiries'
-import { checkQuote, depositOf, stayTotal } from '@/lib/stay-quote'
+import { checkQuote, depositOf, depositScheduleOf, stayTotal } from '@/lib/stay-quote'
 import { approvalState, confirmedHotelsTotal, hotelBill } from '@/lib/hotel-approval'
 import type { Hotel, Reservation } from '@/lib/types'
 
@@ -20,10 +20,21 @@ test('quote: every room type the group has, a deposit answer, the email and the 
 })
 
 test('quote: a room count typed as the price, and a deposit percent out of range, are refused', () => {
-  const problems = checkQuote({ rates: { single: 90, twin: 10 }, depositChoice: 'yes', depositPercent: 130, evidence: file, confirmBy: '2027-01-15' }, rooms, true, '2027-03-10', '2026-12-16')
-  assert.deepEqual(problems.map((p) => p.code), ['rateRange', 'depositPercent'])
-  assert.equal(depositOf({ depositChoice: 'yes', depositPercent: 30 }), 30)
-  assert.equal(depositOf({ depositChoice: 'none', depositPercent: 30 }), 0)
+  const problems = checkQuote({ rates: { single: 90, twin: 10 }, depositChoice: 'yes', depositParts: [{ percent: 130 }], evidence: file, confirmBy: '2027-01-15' }, rooms, true, '2027-03-10', '2026-12-16')
+  assert.deepEqual(problems.map((p) => p.code), ['rateRange', 'depositPercent', 'depositDue'])
+  const dep = { rates: { single: 90, twin: 100 }, depositChoice: 'yes' as const, evidence: file, confirmBy: '2027-01-15' }
+  const codes = (parts: { percent?: number; due?: string }[]) => checkQuote({ ...dep, depositParts: parts }, rooms, true, '2027-03-10', '2026-12-16').map((p) => p.code)
+  assert.deepEqual(codes([{ percent: 30, due: '2027-03-11' }]), ['depositDueRange'])
+  assert.deepEqual(codes([{ percent: 30, due: '2027-01-20' }]), [])
+  // Paid in two or three times: each payment needs its % and date, and they add up to 100% at most.
+  assert.deepEqual(codes([{ percent: 30, due: '2027-01-20' }, { percent: 20 }]), ['depositDue'])
+  assert.deepEqual(codes([{ percent: 60, due: '2027-01-20' }, { percent: 50, due: '2027-02-20' }]), ['depositSum'])
+  const three = { ...dep, depositParts: [{ percent: 20, due: '2027-02-01' }, { percent: 30, due: '2027-01-10' }, { percent: 50, due: '2027-03-01' }] }
+  assert.deepEqual(checkQuote(three, rooms, true, '2027-03-10', '2026-12-16'), [])
+  assert.equal(depositOf(three), 100)
+  assert.deepEqual(depositScheduleOf(three)?.map((p) => p.due), ['2027-01-10', '2027-02-01', '2027-03-01'])
+  assert.equal(depositOf({ depositChoice: 'none', depositParts: [{ percent: 30 }] }), 0)
+  assert.equal(depositScheduleOf({ depositChoice: 'none', depositParts: [{ percent: 30, due: '2027-01-01' }] }), undefined)
   assert.equal(stayTotal({ single: 90, twin: 110 }, rooms, 2), (90 + 1100) * 2)
 })
 

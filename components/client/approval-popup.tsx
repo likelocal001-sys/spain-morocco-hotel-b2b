@@ -17,6 +17,7 @@ import { confirmDeadline, daysToConfirm, quoteKey, recordFiles, stayRates, stays
 import { cityLabel } from '@/lib/i18n'
 import { stayQuote } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
+import { useAlertedReservation } from '@/lib/alert-scope'
 import { cn } from '@/lib/utils'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 
@@ -54,10 +55,12 @@ const daysUntil = (iso: string, today = new Date().toISOString().slice(0, 10)) =
  */
 export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void } = {}) {
   const { t, lang, reservations, notifications, currentAgencyId, hotelById, approveHotels, rejectHotel } = useApp()
+  // Only the booking team is alerted about every group; other members about their own.
+  const alerted = useAlertedReservation()
   const items = useMemo<Item[]>(
     () =>
       reservations
-        .filter((r) => r.agencyId === currentAgencyId)
+        .filter((r) => r.agencyId === currentAgencyId && alerted(r))
         .flatMap((r) =>
           staysToApprove(r, hotelById).flatMap((stay) => {
             const hotel = hotelById(stay.hotelId)
@@ -75,7 +78,7 @@ export function ApprovalPopup({ onFind }: { onFind?: (groupName: string) => void
           }),
         )
         .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn)),
-    [reservations, currentAgencyId, hotelById],
+    [reservations, currentAgencyId, hotelById, alerted],
   )
   // Unread messages from operations shown in the same stack (AgencyDecisionPopup).
   const messages = notifications.filter((n) => AGENCY_KINDS.has(n.kind) && !n.readAt)

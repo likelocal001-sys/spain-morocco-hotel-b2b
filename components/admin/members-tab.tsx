@@ -241,6 +241,21 @@ export function MembersTab() {
                       </SelectContent>
                     </Select>
                     {member.role === 'client' && member.agencyId && (
+                      <span className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(member.bookingTeam)}
+                        title={t.bookingTeamHint}
+                        onClick={async () => {
+                          if (await updateMember(member.id, { bookingTeam: !member.bookingTeam })) toast.success(t.bookingTeamSaved(!member.bookingTeam))
+                        }}
+                        className={cn(
+                          'mt-1 rounded-sm border px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                          member.bookingTeam ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:border-foreground/40',
+                        )}
+                      >
+                        {member.bookingTeam ? t.bookingTeamOn : t.bookingTeamOff}
+                      </button>
                       <button
                         type="button"
                         aria-pressed={Boolean(member.finance)}
@@ -255,6 +270,7 @@ export function MembersTab() {
                       >
                         {member.finance ? t.fin.financeOn : t.fin.financeOff}
                       </button>
+                      </span>
                     )}
                   </TableCell>
                   <TableCell>

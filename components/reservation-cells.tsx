@@ -264,8 +264,8 @@ export function HotelCell({
                   />
                 )
               )}
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {nightsBetween(stay.checkIn, stay.checkOut)}
+              <span className="font-mono text-[10px] text-muted-foreground" title={`${stay.checkIn} → ${stay.checkOut}`}>
+                {formatShortDate(stay.checkIn, lang)}~{formatShortDate(stay.checkOut, lang)} · {nightsBetween(stay.checkIn, stay.checkOut)}
                 {t.nightsUnit}
               </span>
               {hotel ? (

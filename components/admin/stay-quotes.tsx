@@ -22,6 +22,7 @@ import { byHotelName } from '@/lib/hotel-terms'
 import { MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { useApp } from '@/lib/store'
 import { blockShortfall, missingRates, quoteNightly, sortQuotes, stayQuoteFromRow, type QuoteBoard, type StayQuote, type StayQuoteRow } from '@/lib/stay-quotes'
+import { noDepositGroup } from '@/lib/hotel-deposit'
 import { createClient } from '@/lib/supabase/client'
 import type { Reservation, RoomCounts, RoomType, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -268,7 +269,9 @@ function QuoteDialog({
   const every = numberOf(focEvery, true)
   const free = numberOf(focFree, true)
   const blockN = numberOf(block, true)
-  const depositN = numberOf(deposit)
+  // The agency arranges this hotel group's deposit itself: none is entered here.
+  const noDeposit = noDepositGroup(hotels.find((h) => h.id === hotelId))
+  const depositN = noDeposit ? undefined : numberOf(deposit)
   const focBad = Number.isNaN(every) || Number.isNaN(free) || (every == null) !== (free == null) || every === 0 || free === 0
   const blockBad = Number.isNaN(blockN)
   const depositBad = Number.isNaN(depositN) || (depositN != null && depositN > 100)
@@ -424,9 +427,24 @@ function QuoteDialog({
             <Label htmlFor="cq-deposit" className="text-xs">
               {t.cq.deposit}
             </Label>
-            <Input id="cq-deposit" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} aria-invalid={(tried && depositBad) || undefined} className={field} />
+            <Input
+              id="cq-deposit"
+              inputMode="decimal"
+              value={noDeposit ? '' : deposit}
+              disabled={Boolean(noDeposit)}
+              placeholder={noDeposit ? t.sq.depositNone : undefined}
+              onChange={(e) => setDeposit(e.target.value)}
+              aria-invalid={(tried && depositBad) || undefined}
+              className={field}
+            />
           </div>
         </div>
+        {noDeposit && (
+          <div role="note" className="flex flex-col gap-1 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs">
+            <span className="font-semibold">{t.noDepositTitle(noDeposit)}</span>
+            <span className="text-muted-foreground">{t.noDepositWhy(noDeposit)}</span>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1">
           <Label htmlFor="cq-conditions" className="text-xs">

@@ -19,6 +19,7 @@ import { recordFiles } from '@/lib/hotel-approval'
 import { formatDate, nightsBetween } from '@/lib/format'
 import { cityCurrency, currencyLabel, currencyMessage } from '@/lib/currency'
 import { Money, useMoneyText } from '@/components/money'
+import { noDepositGroup } from '@/lib/hotel-deposit'
 import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
@@ -69,8 +70,10 @@ export function StayQuoteDialog({
   // these dates are always typed from the hotel's email (the usual rate is shown next to each box).
   // Step 4: the hotel's conditions email just attached is the one the agency decides on.
   const fromBlock = blockFiles?.length ? splitFiles(blockFiles) : {}
-  const [draft, setDraft] = useState<QuoteDraft>(() =>
-    current?.quote
+  // The agency arranges this hotel group's deposit itself: none is entered here.
+  const noDeposit = noDepositGroup(hotel)
+  const [draft, setDraft] = useState<QuoteDraft>(() => {
+    const start: QuoteDraft = current?.quote
       ? {
           rates: Object.fromEntries(used.map((k) => [k, current.rates?.[k] ?? current.rate])),
           depositChoice: (current.deposit ?? 0) > 0 ? 'yes' : 'none',
@@ -89,8 +92,9 @@ export function StayQuoteDialog({
             : {}),
           confirmBy: defaultConfirmBy(reservation),
           ...fromBlock,
-        },
-  )
+        }
+    return noDeposit ? { ...start, depositChoice: 'none', depositPercent: undefined } : start
+  })
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
   const confirmed = confirmedKey === key
@@ -230,6 +234,14 @@ export function StayQuoteDialog({
 
           <fieldset className="flex flex-col gap-1.5 border-t pt-3">
             <legend className={cn('mb-1 text-xs font-semibold', (has('deposit') || has('depositPercent')) && 'text-destructive')}>{t.sq.deposit}</legend>
+            {noDeposit ? (
+              <div role="note" className="flex flex-col gap-1 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs">
+                <span className="font-semibold">
+                  {t.sq.depositNone} · {t.noDepositTitle(noDeposit)}
+                </span>
+                <span className="text-muted-foreground">{t.noDepositWhy(noDeposit)}</span>
+              </div>
+            ) : (
             <div className="flex flex-wrap items-center gap-2">
               <ChoiceButtons
                 size="xs"
@@ -258,6 +270,7 @@ export function StayQuoteDialog({
                 </>
               )}
             </div>
+            )}
           </fieldset>
 
           <div className="flex flex-col gap-1 border-t pt-3">

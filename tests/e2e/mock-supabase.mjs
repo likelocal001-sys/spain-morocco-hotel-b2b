@@ -641,11 +641,11 @@ async function handle(req, res) {
         if (!isFinance(user)) return fail('finance members only')
         const st = ledgerStay(args.p_reservation, args.p_stay)
         if (!st || st.row.agency_id !== user.agency_id) return fail('hotel not booked yet')
-        if (!files(args.p_files).length) return fail('bank receipt is required')
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(args.p_paid_on ?? ''))) return fail('transfer date out of range')
         const used = Number(args.p_credit_used ?? 0)
         if (used > 0 && !files(args.p_agreement_files).length) return fail('agreement with the hotel is required')
         if (used > ledgerCredit(st.base.agency_id, st.base.hotel_id)) return fail('not enough credit')
-        return send(res, 200, ledgerInsert({ ...st.base, kind: 'payment', amount: args.p_amount, credit_used: used, status: 'confirmed', files: args.p_files, agreement_files: used > 0 ? args.p_agreement_files : [], note: args.p_note, email_status: 'pending' }, user))
+        return send(res, 200, ledgerInsert({ ...st.base, kind: 'payment', amount: args.p_amount, credit_used: used, status: 'confirmed', files: [], agreement_files: used > 0 ? args.p_agreement_files : [], note: args.p_note, paid_on: args.p_paid_on }, user))
       }
       if (rpc[1] === 'ledger_add_adjust') {
         if (user?.role !== 'admin') return fail('manager only')
@@ -662,11 +662,6 @@ async function handle(req, res) {
           return fail('credit already used')
         }
         Object.assign(entry, { decide_note: args.p_note, decided_by_name: user.full_name, decided_at: new Date().toISOString() })
-        return send(res, 200, null)
-      }
-      if (rpc[1] === 'ledger_mark_emailed') {
-        if (!ops || !entry) return fail('operations only')
-        if (entry.kind === 'payment' && ['pending', 'failed'].includes(entry.email_status)) Object.assign(entry, { email_status: 'manual', emailed_at: new Date().toISOString() })
         return send(res, 200, null)
       }
     }

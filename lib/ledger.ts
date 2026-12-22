@@ -29,9 +29,8 @@ export interface LedgerEntry {
   decidedByName: string | null
   decidedAt: string | null
   decideNote: string | null
-  emailStatus: 'pending' | 'sending' | 'sent' | 'failed' | 'manual' | null
-  emailTo: string | null
-  emailedAt: string | null
+  /** The day the agency made the transfer (payments; older entries have none). */
+  paidOn: string | null
 }
 
 export interface StaySettlement {
@@ -178,8 +177,6 @@ export function ledgerFromRow(r: Record<string, unknown>): LedgerEntry {
     decidedByName: (r.decided_by_name as string) ?? null,
     decidedAt: (r.decided_at as string) ?? null,
     decideNote: (r.decide_note as string) ?? null,
-    emailStatus: (r.email_status as LedgerEntry['emailStatus']) ?? null,
-    emailTo: (r.email_to as string) ?? null,
-    emailedAt: (r.emailed_at as string) ?? null,
+    paidOn: (r.paid_on as string) ?? null,
   }
 }

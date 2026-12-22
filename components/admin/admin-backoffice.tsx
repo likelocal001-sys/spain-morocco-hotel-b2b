@@ -109,11 +109,9 @@ function Backoffice() {
     setFocus({ kind, nonce: Date.now() })
   }
   useUrgentWatcher(open)
-  // Ledger items waiting for operations: a problem raised by an agency, a receipt not yet sent to the hotel.
+  // Ledger items waiting for operations: a problem raised by an agency.
   const { entries: ledger } = useLedger()
-  const ledgerTodo = ledger.filter(
-    (e) => (e.kind === 'charge' && e.status === 'disputed') || (e.kind === 'payment' && e.status === 'confirmed' && (e.emailStatus === 'pending' || e.emailStatus === 'failed')),
-  ).length
+  const ledgerTodo = ledger.filter((e) => e.kind === 'charge' && e.status === 'disputed').length
   const openLedger = () => {
     setTab('ledger')
     requestAnimationFrame(() => document.getElementById('admin-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))

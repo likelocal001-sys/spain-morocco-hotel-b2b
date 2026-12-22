@@ -2072,6 +2072,37 @@ test.describe('hotel inquiries', () => {
     await expect(body).not.toHaveValue(/ABRIL 2027/)
   })
 
+  test('a hotel that never answered is not told: its question just closes when another hotel takes the group', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'pending',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me }],
+        negotiation: {},
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    for (const name of [/Hotel Prueba/, /Hotel Segundo/]) {
+      await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+      await page.getByRole('option', { name }).click()
+      await page.getByRole('button', { name: /^메일 만들기/ }).click()
+      await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    const prueba = page.locator('div.rounded-md.border').filter({ has: page.getByText('Hotel Prueba', { exact: true }) })
+    await page.getByRole('button', { name: /^Hotel Prueba \d+개 단체/ }).click()
+    await prueba.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '가능' }).click()
+    await fillQuote(page, { single: '88', twin: '99', deposit: 20, save: '가능으로 기록 + 저장' })
+    await expect(page.getByText('Claim Group → Hotel Prueba 배정했습니다.')).toBeVisible()
+    // Hotel Segundo never answered: nothing to tell it, and it no longer waits for an answer.
+    await expect(page.getByRole('heading', { name: /취소 알림 필요/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Hotel Segundo/ })).toHaveCount(0)
+  })
+
   test('one email asks a hotel about several groups; a yes places the group, the other hotel must be told', async ({ page, context }) => {
     const me = { id: USERS.admin.id, name: 'Ops Uno' }
     for (const id of ['E2E-1', 'E2E-2']) {
@@ -2138,7 +2169,9 @@ test.describe('hotel inquiries', () => {
     // A yes needs this booking's quote first.
     await fillQuote(page, { single: '88', twin: '99', deposit: 20, save: '가능으로 기록 + 저장' })
     await expect(page.getByText('Claim Group → Hotel Prueba 배정했습니다.')).toBeVisible()
+    // Only because Hotel Segundo answered and holds rooms ("협의중"); a hotel that never answered just closes.
     await expect(page.getByRole('heading', { name: /취소 알림 필요 1/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: '알림 불필요' })).toBeVisible()
     await page.getByRole('button', { name: '취소 알림 메일' }).click()
     await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })).toHaveValue(/- Claim Group/)
     await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()

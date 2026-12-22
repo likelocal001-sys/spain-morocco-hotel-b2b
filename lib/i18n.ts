@@ -1156,7 +1156,8 @@ const ko = {
   inqScopeMine: '내 도시',
   inqScopeAll: '전체',
   inqToRelease: '취소 알림 필요',
-  inqToReleaseHint: '다른 호텔로 정해졌거나 예약이 취소된 팀입니다. 아직 답을 기다리는 호텔에 "필요 없어졌다"고 알려야 블록을 풀어 줍니다.',
+  inqToReleaseHint: '답장을 주고 방을 잡아 둔(협의중) 호텔인데, 그 팀이 다른 호텔로 정해졌거나 예약이 취소됐습니다. "필요 없어졌다"고 알려야 블록을 풀어 줍니다. 답장이 없던 호텔은 자동으로 종료되어 여기에 나오지 않습니다.',
+  inqNoRelease: '알림 불필요',
   inqReleaseEmail: '취소 알림 메일',
   inqNothingOpen: '호텔이 정해지지 않은 숙박이 없습니다.',
   inqHotel: '문의할 호텔',
@@ -1195,8 +1196,8 @@ const ko = {
   inqAlreadyPlaced: '이 팀은 이미 다른 호텔로 정해졌습니다.',
   inqAccepted: (group: string, hotel: string) => `${group} → ${hotel} 배정했습니다.`,
   inqOthersToRelease: (n: number) => `같이 문의한 다른 호텔 ${n}곳에 취소 알림을 보내야 합니다.`,
-  inqStatus: { asked: '문의 중', negotiating: '협의중', accepted: '확보', declined: '불가', to_release: '취소 알림 필요', released: '취소 알림 완료' } as Record<
-    'asked' | 'negotiating' | 'accepted' | 'declined' | 'to_release' | 'released',
+  inqStatus: { asked: '문의 중', negotiating: '협의중', accepted: '확보', declined: '불가', to_release: '취소 알림 필요', released: '취소 알림 완료', closed: '종료' } as Record<
+    'asked' | 'negotiating' | 'accepted' | 'declined' | 'to_release' | 'released' | 'closed',
     string
   >,
   tabSpecialDates: '특별일',
@@ -2923,7 +2924,8 @@ const es: Dict = {
   inqScopeMine: 'Mis ciudades',
   inqScopeAll: 'Todo',
   inqToRelease: 'Avisar para liberar',
-  inqToReleaseHint: 'Grupos que ya tienen otro hotel o se han cancelado. Hay que avisar a los hoteles que aún los tienen para que liberen el bloqueo.',
+  inqToReleaseHint: 'Hoteles que contestaron y guardan habitaciones (en negociación) para grupos que ya tienen otro hotel o se han cancelado. Hay que avisarles para que liberen el bloqueo. Los hoteles que no contestaron se cierran solos y no salen aquí.',
+  inqNoRelease: 'No hace falta avisar',
   inqReleaseEmail: 'Email de liberación',
   inqNothingOpen: 'No hay estancias sin hotel.',
   inqHotel: 'Hotel a consultar',
@@ -2962,7 +2964,7 @@ const es: Dict = {
   inqAlreadyPlaced: 'Este grupo ya tiene otro hotel.',
   inqAccepted: (group: string, hotel: string) => `${group} → ${hotel} asignado.`,
   inqOthersToRelease: (n: number) => `Hay que avisar a ${n} hotel(es) más que se consultaron a la vez.`,
-  inqStatus: { asked: 'consultado', negotiating: 'en negociación', accepted: 'aceptado', declined: 'no acepta', to_release: 'avisar para liberar', released: 'liberado' },
+  inqStatus: { asked: 'consultado', negotiating: 'en negociación', accepted: 'aceptado', declined: 'no acepta', to_release: 'avisar para liberar', released: 'liberado', closed: 'cerrado' },
   tabSpecialDates: 'Fechas especiales',
   specialDatesTitle: 'Fechas especiales y eventos en España',
   specialDatesDesc:

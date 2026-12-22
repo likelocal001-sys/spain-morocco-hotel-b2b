@@ -2225,6 +2225,64 @@ test.describe('hotel inquiries', () => {
   })
 })
 
+test.describe('hotel inquiries: nights in a row', () => {
+  test('two nights are asked together; a hotel with only one night takes it and the other night is asked again', async ({ page, context }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    const record = { at: '2026-12-20T10:00:00.000Z', byId: USERS.admin.id, byName: 'Ops Uno' }
+    // The first night already has Hotel Prueba (quote only, no block): it stays in the list with the second night.
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [
+          { id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-11', stars: 4, owner: me, hotelId: 'h-e2e' },
+          { id: 'E2E-2-s2', city: 'Madrid', checkIn: '2027-03-11', checkOut: '2027-03-12', stars: 4, owner: me },
+        ],
+        negotiation: { 'E2E-2-s1': { steps: ['quoteRequested', 'quoteReceived'], checks: { quoteRequested: record, quoteReceived: record } } },
+      },
+    })
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 문의' }).click()
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: 'Claim Group 2027-03-10' }) })
+    await expect(row).toContainText('2박')
+    await expect(row.getByText('임시: Hotel Prueba · 블록 전')).toBeVisible()
+
+    // One line in the email for both nights; one check for the group.
+    await page.getByRole('combobox', { name: /문의할 호텔/ }).click()
+    await page.getByRole('option', { name: /Hotel Segundo/ }).click()
+    await row.getByRole('checkbox').check()
+    await page.getByRole('button', { name: '메일 만들기 (1팀)' }).click()
+    const body = page.getByRole('dialog').getByRole('textbox', { name: 'Mensaje' })
+    await expect(body).toHaveValue(/1\. Claim Group[^\n]*IN: 10[^\n]*OUT: 12[^\n]*\(2 NOCHES\)/)
+    await expect(body).not.toHaveValue(/2\. Claim Group/)
+    await page.getByRole('dialog').getByRole('button', { name: '발송 완료 기록' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect.poll(async () => (await mock('/__state')).hotel_inquiries.length).toBe(2)
+
+    // Hotel Segundo has the second night only.
+    await page.getByRole('button', { name: /^Hotel Segundo 1개 단체/ }).click()
+    await page.getByRole('button', { name: '일부만 가능' }).click()
+    const pick = page.getByRole('dialog', { name: /가능한 밤 선택/ })
+    await pick.getByRole('checkbox').nth(1).check()
+    await pick.getByRole('button', { name: '1박 견적 입력' }).click()
+    await fillQuote(page, { single: '88', twin: '99', save: '가능으로 기록 + 저장' })
+    await expect(page.getByText('나머지 1박은 호텔 문의 목록에 남았습니다.')).toBeVisible()
+
+    const state = await mock('/__state')
+    const r = state.reservations.find((x: { id: string }) => x.id === 'E2E-2')
+    expect(r.data.stays.map((s: { hotelId?: string }) => s.hotelId)).toEqual(['h-e2e', 'h-e2e-2'])
+    expect(r.data.negotiation['E2E-2-s2'].rates).toMatchObject({ single: 88, twin: 99 })
+    expect(state.hotel_inquiries.map((i: { stay_id: string; status: string }) => `${i.stay_id}:${i.status}`).sort()).toEqual([
+      'E2E-2-s1:declined',
+      'E2E-2-s2:accepted',
+    ])
+    // Both nights still wait for a block, so both stay in the list to be asked.
+    await expect(row).toContainText('임시: ')
+  })
+})
+
 test.describe('releasing a block the agency was asked to confirm', () => {
   test('step 4 comes off only with a reason, which the agency reads in the chat', async ({ page, context, browser }) => {
     const me = { id: ADMIN_ID, name: 'Ops Uno' }

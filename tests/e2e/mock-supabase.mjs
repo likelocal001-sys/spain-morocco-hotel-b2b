@@ -710,6 +710,13 @@ async function handle(req, res) {
       }
       if ('version' in row) row.version += 1
     }
+    // Like hotel_inquiries_taken: once a hotel takes the stay, a hotel holding rooms is to be told, the rest close.
+    if (table === 'hotel_inquiries' && body.status === 'accepted') {
+      for (const row of rows)
+        for (const other of state.hotel_inquiries)
+          if (other.stay_id === row.stay_id && other.id !== row.id && ['asked', 'negotiating'].includes(other.status))
+            other.status = other.status === 'negotiating' ? 'to_release' : 'closed'
+    }
     const returning = (req.headers.prefer ?? '').includes('return=representation')
     return returning ? send(res, 200, rows.map((r) => ({ version: r.version, id: r.id }))) : send(res, 204)
   }

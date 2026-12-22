@@ -65,12 +65,51 @@ export interface OpenStay {
   stay: Stay
 }
 
-/** Stays still without a hotel in bookings being worked on, earliest first. */
+/** The hotel's block is secured for this stay (step "optionHeld"). */
+export const isSecured = (r: Pick<Reservation, 'negotiation'>, stay: Pick<Stay, 'id'>) =>
+  Boolean(r.negotiation?.[stay.id]?.steps.includes('optionHeld'))
+
+/** A hotel is set on the stay but its block is not secured yet: other hotels may still be asked. */
+export const tentativeHotelId = (r: Pick<Reservation, 'negotiation'>, stay: Pick<Stay, 'id' | 'hotelId'>) =>
+  stay.hotelId && !isSecured(r, stay) ? stay.hotelId : undefined
+
+/**
+ * Stays still to be placed in bookings being worked on, earliest first: no hotel yet, or a hotel whose block is not
+ * secured (it may answer "only one night", so other hotels must still be askable).
+ */
 export function openStays(reservations: Reservation[]): OpenStay[] {
   return reservations
     .filter((r) => r.status === 'pending' || r.status === 'in_progress')
-    .flatMap((r) => getStays(r).filter((s) => !s.hotelId).map((stay) => ({ r, stay })))
+    .flatMap((r) => getStays(r).filter((s) => !s.hotelId || !isSecured(r, s)).map((stay) => ({ r, stay })))
     .sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn) || a.r.groupName.localeCompare(b.r.groupName))
+}
+
+/** Consecutive nights of one group in one city, asked and answered together ("01.29–01.31 · 2 nights"). */
+export interface NightRun<T extends { r: Reservation; stay: Stay }> {
+  r: Reservation
+  /** The first night's stay, its check-out moved to the last night's: the whole run's dates. */
+  stay: Stay
+  stays: Stay[]
+  items: T[]
+}
+
+/**
+ * Merges the nights of one group that follow each other in the same city (check-out of one = check-in of the
+ * next). Runs come in the order of their first night.
+ */
+export function nightRuns<T extends { r: Reservation; stay: Stay }>(items: T[]): NightRun<T>[] {
+  const sorted = [...items].sort((a, b) => a.r.id.localeCompare(b.r.id) || a.stay.checkIn.localeCompare(b.stay.checkIn))
+  const runs: NightRun<T>[] = []
+  for (const item of sorted) {
+    const last = runs.at(-1)
+    if (last && last.r.id === item.r.id && last.stay.city === item.stay.city && last.stay.checkOut === item.stay.checkIn) {
+      last.items.push(item)
+      last.stays.push(item.stay)
+      last.stay = { ...last.stay, checkOut: item.stay.checkOut }
+    } else runs.push({ r: item.r, stay: { ...item.stay }, stays: [item.stay], items: [item] })
+  }
+  const order = new Map(items.map((i, n) => [i, n]))
+  return runs.sort((a, b) => order.get(a.items[0])! - order.get(b.items[0])!)
 }
 
 /** The hotel is below the stars the agency asked for. */
@@ -110,7 +149,9 @@ export function byMonth<T extends { r: Pick<Reservation, 'checkIn' | 'stays'>; s
  * One email asking a hotel about several groups: by month of departure (a heading per month), one numbered
  * line per group in date order, numbers running on across months so the hotel can answer "1, 3 y 5 sí".
  */
-export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: AgencyBilling) {
+export function buildInquiryEmail(hotel: Hotel, nights: InquiryItem[], billing?: AgencyBilling) {
+  // Consecutive nights of a group in the city are one line, so the hotel answers for the whole stay.
+  const items = nightRuns(nights)
   const months = byMonth(items)
   const first = months[0].items[0]
   const stars = [...new Set(items.map((i) => i.stay.stars))]
@@ -130,11 +171,12 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: 
       return `=== ${monthHeading(`${month}-01`)} (${g} grupo${g === 1 ? '' : 's'}) ===`
     })(),
     '',
-    ...monthItems.flatMap(({ r, stay }) => {
+    ...monthItems.flatMap(({ r, stay, stays: runStays }) => {
       n += 1
-      const notes = [stayPeticiones(stay), r.requests?.trim()].filter(Boolean).join('; ')
+      const notes = [...new Set([...runStays.map(stayPeticiones), r.requests?.trim()].filter(Boolean))].join('; ')
+      const nightsText = runStays.length > 1 ? `     (${runStays.length} NOCHES)` : ''
       return [
-        `${n}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
+        `${n}. ${r.groupName}     IN: ${dayMonth(stay.checkIn)}     OUT: ${dayMonth(stay.checkOut)}${nightsText}     REG: ${r.breakfast ? 'AD' : 'SA'}     PAX: ${paxLine(r.rooms)}${stars.length > 1 ? `     ${stay.stars}*` : ''}`,
         ...(notes ? [`    Observaciones: ${notes}`] : []),
       ]
     }),
@@ -153,6 +195,9 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: 
     items.length > 1
       ? 'Les rogamos que nos indiquen, para cada grupo (por su número), si pueden confirmarlo y en qué condiciones.'
       : 'Les rogamos que nos indiquen si pueden confirmarlo y en qué condiciones.',
+    ...(items.some((i) => i.stays.length > 1)
+      ? ['Si para alguna estancia de varias noches solo tienen disponibilidad algunas de ellas, indíquennos cuáles, por favor.']
+      : []),
     '',
     'Quedamos atentos a su respuesta.',
     '',
@@ -164,7 +209,8 @@ export function buildInquiryEmail(hotel: Hotel, items: InquiryItem[], billing?: 
 }
 
 /** Tells a hotel it can let go of groups we asked about and placed elsewhere. */
-export function buildReleaseEmail(hotel: Hotel, items: { r: Reservation; stay: Stay }[]) {
+export function buildReleaseEmail(hotel: Hotel, nights: { r: Reservation; stay: Stay }[]) {
+  const items = nightRuns(nights)
   const first = items[0]
   const subject = `${hotelEmailSubject(first.stay.city, first.stay.checkIn, hotel.nameEs, items.map((i) => i.r.groupName))} / ANULACION SOLICITUD`
   const body = [

@@ -540,7 +540,11 @@ test('hotel inquiries: a yes places the group and counts the request as sent', a
   assert.deepEqual(patch.negotiation?.s1.steps, ['quoteRequested', 'quoteReceived'])
   assert.equal(patch.negotiation?.s1.rates?.twin, 90)
   assert.ok(patch.negotiation?.s1.emailSignature?.startsWith('v2:'))
-  assert.equal(openStays([{ ...r, ...patch } as Reservation]).length, 0)
+  // Placed but not secured: still open, so other hotels can be asked if it only has some of the nights.
+  const placed = { ...r, ...patch } as Reservation
+  assert.equal(openStays([placed]).length, 1)
+  const secured = { ...placed, negotiation: { s1: { ...placed.negotiation!.s1, steps: [...placed.negotiation!.s1.steps, 'optionHeld'] } } } as Reservation
+  assert.equal(openStays([secured]).length, 0)
   assert.equal(belowStars({ stars: 3 }, { stars: 4 }), true)
 })
 

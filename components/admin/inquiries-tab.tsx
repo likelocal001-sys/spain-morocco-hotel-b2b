@@ -2,7 +2,7 @@
 
 import { MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, ChevronRight, Copy, FileCheck2, Handshake, Mail, Send, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Copy, FileCheck2, Handshake, Mail, Send, SplitSquareHorizontal, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import useSWR from 'swr'
 import { copyText, OutlookButton, OutlookMethodPicker } from '@/components/outlook-button'
@@ -29,8 +29,11 @@ import {
   buildInquiryEmail,
   buildReleaseEmail,
   fromInquiryRow,
+  isSecured,
   isWaiting,
+  nightRuns,
   openStays,
+  tentativeHotelId,
   type Inquiry,
   type InquiryRow,
   type OpenStay,
@@ -105,7 +108,9 @@ export function InquiriesTab() {
   const inquiriesOf = (stayId: string) => located.filter((l) => l.inquiry.stayId === stayId)
 
   // The group no longer needs this hotel: it has another hotel (taken here or set by hand in the workspace) or was cancelled.
-  const gone = (l: Located) => l.r.status === 'cancelled' || (Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
+  // Until another hotel's block is secured the group can still come here, so the question stays open.
+  const gone = (l: Located) =>
+    l.r.status === 'cancelled' || (Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId && isSecured(l.r, l.stay))
   // Only a hotel that answered and holds rooms has to be told; one that never answered just closes.
   const mustRelease = (l: Located) =>
     l.inquiry.status === 'to_release' ||
@@ -118,7 +123,7 @@ export function InquiriesTab() {
 
   const cities = useMemo(() => {
     const map = new Map<string, { open: number; first: string }>()
-    for (const { stay } of visible) {
+    for (const { stay } of nightRuns(visible)) {
       const e = map.get(stay.city) ?? { open: 0, first: stay.checkIn }
       e.open += 1
       if (stay.checkIn < e.first) e.first = stay.checkIn
@@ -128,7 +133,7 @@ export function InquiriesTab() {
   }, [visible])
   const current = city && cities.some(([c]) => c === city) ? city : (cities[0]?.[0] ?? null)
   const rows = visible.filter(({ stay }) => stay.city === current)
-  const months = byMonth(rows)
+  const months = byMonth(nightRuns(rows))
   const currentMonth = month && months.some((m) => m.month === month) ? month : null
   const shown = currentMonth ? rows.filter(({ r, stay }) => departureMonth(r, stay) === currentMonth) : rows
   const cityHotels = hotels.filter((h) => current && h.city.toLowerCase() === current.toLowerCase()).sort(byHotelName)
@@ -158,14 +163,21 @@ export function InquiriesTab() {
   // Groups whose agency does not allow the hotel are never offered to it.
   const eligible = (id: string, items: OpenStay[]) =>
     items.filter(({ r, stay }) => can(r, stay) && !askedHere(stay.id, id) && !isBanned(hotelById(id), r.groupName))
+  // Checked by themselves: stays with a night still without any hotel, all their nights together (a group stays
+  // in one hotel). A stay whose hotel is only waiting for its block is offered but left unchecked.
+  const autoPick = (id: string, items: OpenStay[]) =>
+    nightRuns(items)
+      .filter((run) => run.items.some(({ r, stay }) => !tentativeHotelId(r, stay)))
+      .flatMap((run) => eligible(id, run.items))
+      .map(({ stay }) => stay.id)
   const chooseHotel = (id: string) => {
     setHotelId(id)
-    setPicked(new Set(eligible(id, shown).map(({ stay }) => stay.id)))
+    setPicked(new Set(autoPick(id, shown)))
   }
   const chooseMonth = (m: string | null) => {
     setMonth(m)
     const items = m ? rows.filter(({ r, stay }) => departureMonth(r, stay) === m) : rows
-    if (hotel) setPicked(new Set(eligible(hotel.id, items).map(({ stay }) => stay.id)))
+    if (hotel) setPicked(new Set(autoPick(hotel.id, items)))
   }
   const chooseCity = (c: string) => {
     setCity(c)
@@ -182,13 +194,6 @@ export function InquiriesTab() {
       }
       return next
     })
-  const toggle = (id: string, on: boolean) =>
-    setPicked((prev) => {
-      const next = new Set(prev)
-      if (on) next.add(id)
-      else next.delete(id)
-      return next
-    })
 
   const setStatus = async (ids: number[], status: Inquiry['status']) => {
     const { error } = await createClient().from('hotel_inquiries').update({ status }).in('id', ids)
@@ -200,25 +205,63 @@ export function InquiriesTab() {
     return true
   }
 
-  // A yes needs this booking's quote first (rates of these dates, deposit, the hotel's email).
-  const [quoting, setQuoting] = useState<Located | null>(null)
-  const startAccept = (l: Located) => {
-    const h = hotelById(l.inquiry.hotelId)
+  // A yes needs this booking's quote first (rates of these dates, deposit, the hotel's email). `take` are the nights
+  // the hotel holds (one quote for all of them); `refuse` the nights of the same stay it cannot do.
+  const [quoting, setQuoting] = useState<{ take: Located[]; refuse: Located[] } | null>(null)
+  const [partial, setPartial] = useState<Located[] | null>(null)
+  const startAccept = (take: Located[], refuse: Located[] = []) => {
+    const h = hotelById(take[0]?.inquiry.hotelId)
     if (!h) return
-    if (l.stay.hotelId && l.stay.hotelId !== h.id) return toast.error(t.inqAlreadyPlaced)
-    const ban = banFor(h, l.r.groupName)
-    if (ban) return toast.error(t.banBlocked(l.r.groupName, h.nameEs, banLabel(ban, t.banExceptWord)))
-    setQuoting(l)
+    // Another hotel's block is secured: changed in the group's workspace, with a reason for the agency.
+    if (take.some((l) => l.stay.hotelId && l.stay.hotelId !== h.id && isSecured(l.r, l.stay))) return toast.error(t.inqAlreadyPlaced)
+    const ban = banFor(h, take[0].r.groupName)
+    if (ban) return toast.error(t.banBlocked(take[0].r.groupName, h.nameEs, banLabel(ban, t.banExceptWord)))
+    setQuoting({ take, refuse })
   }
-  const accept = async (l: Located, quote: QuotePatch) => {
-    const h = hotelById(l.inquiry.hotelId)
+  const accept = async ({ take, refuse }: { take: Located[]; refuse: Located[] }, quote: QuotePatch) => {
+    const h = hotelById(take[0]?.inquiry.hotelId)
     if (!h) return
-    if (!(await setStatus([l.inquiry.id], 'accepted'))) return
-    const patch = acceptPatch(l.r, l.stay.id, h, hotelById, staffRef(profile))
-    const negotiation = { ...patch.negotiation, [l.stay.id]: { ...(patch.negotiation?.[l.stay.id] ?? { steps: [] }), ...quote } }
-    updateReservation(l.r.id, { ...patch, negotiation })
-    const others = inquiriesOf(l.stay.id).filter((o) => o.inquiry.id !== l.inquiry.id && isWaiting(o.inquiry)).length
-    toast.success(t.inqAccepted(l.r.groupName, h.nameEs), { description: others ? t.inqOthersToRelease(others) : undefined })
+    // A hotel that said yes before for these nights (block not secured) holds rooms: it is to be told to let go.
+    const before = take.flatMap((l) => inquiriesOf(l.stay.id).filter((o) => o.inquiry.status === 'accepted' && o.inquiry.hotelId !== h.id))
+    if (before.length && !(await setStatus(before.map((o) => o.inquiry.id), 'to_release'))) return
+    if (!(await setStatus(take.map((l) => l.inquiry.id), 'accepted'))) return
+    if (refuse.length && !(await setStatus(refuse.map((l) => l.inquiry.id), 'declined'))) return
+    // Hotels set by hand in the workspace (no question here) also hold rooms: named so staff tell them.
+    const byHand = [
+      ...new Set(
+        take
+          .map((l) => l.stay.hotelId)
+          .filter((id): id is string => Boolean(id) && id !== h.id && !before.some((o) => o.inquiry.hotelId === id)),
+      ),
+    ]
+    let next = take[0].r
+    take.forEach((l, n) => {
+      const patch = acceptPatch(next, l.stay.id, h, hotelById, staffRef(profile))
+      // Room rates are per night, so every night gets them; the deposit is for the whole stay, so only the first.
+      const q = n === 0 ? quote : { ...quote, deposit: undefined }
+      const negotiation = { ...patch.negotiation, [l.stay.id]: { ...(patch.negotiation?.[l.stay.id] ?? { steps: [] }), ...q } }
+      next = { ...next, ...patch, negotiation }
+    })
+    updateReservation(next.id, {
+      stays: next.stays,
+      hotelId: next.hotelId,
+      negotiation: next.negotiation,
+      ...(take[0].r.status === 'pending' ? { status: 'in_progress' as const } : {}),
+    })
+    const others =
+      before.length +
+      take.flatMap((l) => inquiriesOf(l.stay.id).filter((o) => o.inquiry.hotelId !== h.id && o.inquiry.status === 'negotiating')).length
+    toast.success(t.inqAccepted(take[0].r.groupName, h.nameEs), {
+      description:
+        [
+          refuse.length ? t.inqPartialRest(refuse.length) : '',
+          others ? t.inqOthersToRelease(others) : '',
+          byHand.length ? t.inqTellPrevious(byHand.map((id) => hotelById(id)?.nameEs ?? id).join(', ')) : '',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
+      duration: byHand.length ? 15_000 : undefined,
+    })
   }
 
   const statusLabel = (l: Located) =>
@@ -326,7 +369,7 @@ export function InquiriesTab() {
             {hotel && (
               <Button disabled={pickedShown.length === 0} onClick={() => setComposing({ hotel, items: forEmail(hotel, pickedShown) })}>
                 <Mail aria-hidden="true" />
-                {t.inqCompose(pickedShown.length)}
+                {t.inqCompose(nightRuns(pickedShown).length)}
               </Button>
             )}
             {hotel && !hotel.contacts.some((c) => c.email) && (
@@ -337,7 +380,7 @@ export function InquiriesTab() {
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.inqMonth}>
               <Button size="xs" variant={currentMonth === null ? 'default' : 'outline'} aria-pressed={currentMonth === null} onClick={() => chooseMonth(null)}>
                 {t.inqMonthAll}
-                <span className="font-mono opacity-80">{rows.length}</span>
+                <span className="font-mono opacity-80">{nightRuns(rows).length}</span>
               </Button>
               {months.map((m) => (
                 <Button
@@ -363,8 +406,8 @@ export function InquiriesTab() {
           </p>
 
           <ul className="flex flex-col divide-y rounded-md border bg-card">
-            {byMonth(shown).flatMap((group) => {
-              const pickable = hotel ? eligible(hotel.id, group.items).map(({ stay }) => stay.id) : []
+            {byMonth(nightRuns(shown)).flatMap((group) => {
+              const pickable = hotel ? eligible(hotel.id, group.items.flatMap((run) => run.items)).map(({ stay }) => stay.id) : []
               const pickedHere = pickable.filter((id) => picked.has(id)).length
               const header = (
                 <li key={`m-${group.month}`} className="flex items-center gap-2 bg-muted/50 px-2.5 py-1.5 text-xs font-semibold">
@@ -385,11 +428,26 @@ export function InquiriesTab() {
                   </span>
                 </li>
               )
-              return [header, ...group.items.map(({ r, stay }) => {
-              const mineRow = can(r, stay)
-              const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released' && !closed(l))
+              return [header, ...group.items.map((run) => {
+              const { r, stay } = run
+              const mineRow = run.items.every((i) => can(i.r, i.stay))
+              const nights = run.stays.length
+              // Other hotels asked for these nights, one chip per hotel; "1/2" when it was asked for some nights only.
+              const others = [
+                ...run.stays
+                  .flatMap((s) => inquiriesOf(s.id).filter((l) => l.inquiry.status !== 'released' && !closed(l)))
+                  .reduce((m, l) => m.set(l.inquiry.hotelId, [...(m.get(l.inquiry.hotelId) ?? []), l]), new Map<string, Located[]>())
+                  .values(),
+              ]
+              // Nights whose hotel is set but not yet secured: other hotels can still be asked.
+              const tentative = run.stays.flatMap((s) => {
+                const id = tentativeHotelId(r, s)
+                return id ? [{ s, id }] : []
+              })
+              const runIds = hotel ? eligible(hotel.id, run.items).map((i) => i.stay.id) : []
+              const pickedRun = runIds.filter((id) => picked.has(id)).length
               const low = hotel && belowStars(hotel, stay)
-              const asked = hotel && askedHere(stay.id, hotel.id)
+              const asked = hotel && runIds.length === 0 && run.stays.some((s) => askedHere(s.id, hotel.id))
               const ban = hotel && banFor(hotel, r.groupName)
               const needs = gradeNeeds(r, stay)
               const fits = hotel && needs.some(({ c }) => hotelFits(c, hotel))
@@ -400,9 +458,12 @@ export function InquiriesTab() {
                     <input
                       type="checkbox"
                       className="mt-1"
-                      disabled={!hotel || !mineRow || Boolean(asked) || Boolean(ban)}
-                      checked={picked.has(stay.id)}
-                      onChange={(e) => toggle(stay.id, e.target.checked)}
+                      disabled={!hotel || !mineRow || runIds.length === 0 || Boolean(ban)}
+                      checked={runIds.length > 0 && pickedRun === runIds.length}
+                      ref={(el) => {
+                        if (el) el.indeterminate = pickedRun > 0 && pickedRun < runIds.length
+                      }}
+                      onChange={(e) => toggleMany(runIds, e.target.checked)}
                       aria-label={`${r.groupName} ${stay.checkIn}`}
                     />
                     <span className="flex min-w-0 flex-col gap-0.5">
@@ -414,7 +475,18 @@ export function InquiriesTab() {
                         {formatShortDate(stay.checkIn, lang)} – {formatShortDate(stay.checkOut, lang)} · {nightsBetween(stay.checkIn, stay.checkOut)}
                         {t.nightsUnit} · {paxLine(r.rooms)} · {stay.stars}★ · {r.breakfast ? 'AD' : 'SA'}
                       </span>
-                      {stayPeticiones(stay) && <span className="text-xs text-muted-foreground">{stayPeticiones(stay)}</span>}
+                      {[...new Set(run.stays.map(stayPeticiones).filter(Boolean))].map((p) => (
+                        <span key={p} className="text-xs text-muted-foreground">{p}</span>
+                      ))}
+                      {tentative.map(({ s, id }) => (
+                        <span key={s.id} className="w-fit rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                          {t.inqTentative(
+                            nights > 1 ? `${formatShortDate(s.checkIn, lang)}–${formatShortDate(s.checkOut, lang)}` : '',
+                            hotelById(id)?.nameEs ?? id,
+                          )}
+                        </span>
+                      ))}
+                      {asked && <span className="text-xs text-muted-foreground">{t.inqAskedHere}</span>}
                       {ban && <span className="text-xs font-semibold text-destructive">⛔ {t.banInquiry} · {t.banBadge(banLabel(ban, t.banExceptWord))}</span>}
                       {low && <span className="text-xs font-semibold text-destructive">{t.inqBelowStars(hotel.stars, stay.stars)}</span>}
                       {needs.map(({ c, met }) => (
@@ -430,17 +502,21 @@ export function InquiriesTab() {
                   </label>
                   {others.length > 0 && (
                     <span className="flex flex-wrap gap-1 sm:max-w-[45%] sm:justify-end">
-                      {others.map((l) => (
-                        <span
-                          key={l.inquiry.id}
-                          className={cn(
-                            'rounded-sm px-1.5 py-0.5 text-[11px] font-medium',
-                            l.inquiry.status === 'declined' ? 'bg-muted text-muted-foreground line-through' : 'bg-warning/20 text-warning-foreground',
-                          )}
-                        >
-                          {hotelById(l.inquiry.hotelId)?.nameEs ?? l.inquiry.hotelId} · {statusLabel(l)}
-                        </span>
-                      ))}
+                      {others.map((ls) => {
+                        const l = ls.find((x) => x.inquiry.status !== 'declined') ?? ls[0]
+                        return (
+                          <span
+                            key={l.inquiry.id}
+                            className={cn(
+                              'rounded-sm px-1.5 py-0.5 text-[11px] font-medium',
+                              l.inquiry.status === 'declined' ? 'bg-muted text-muted-foreground line-through' : 'bg-warning/20 text-warning-foreground',
+                            )}
+                          >
+                            {hotelById(l.inquiry.hotelId)?.nameEs ?? l.inquiry.hotelId} · {statusLabel(l)}
+                            {nights > 1 && ls.length < nights ? ` · ${ls.length}/${nights}${t.nightsUnit}` : ''}
+                          </span>
+                        )
+                      })}
                     </span>
                   )}
                 </li>
@@ -461,7 +537,7 @@ export function InquiriesTab() {
           byHotel(waiting).map(([id, items]) => {
             // One line per hotel; its groups open under it on click.
             const open = openHotels.has(id)
-            const negotiating = items.filter((l) => l.inquiry.status === 'negotiating').length
+            const negotiating = nightRuns(items).filter((run) => run.items.some((l) => l.inquiry.status === 'negotiating')).length
             return (
             <div key={id} className="flex flex-col rounded-md border bg-card">
               <button
@@ -479,7 +555,7 @@ export function InquiriesTab() {
               >
                 <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} aria-hidden="true" />
                 <span className="font-semibold">{hotelById(id)?.nameEs ?? id}</span>
-                <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold">{t.inqGroupsCount(items.length)}</span>
+                <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-semibold">{t.inqGroupsCount(nightRuns(items).length)}</span>
                 {negotiating > 0 && (
                   <span className="rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
                     {t.inqStatus.negotiating} {negotiating}
@@ -491,33 +567,52 @@ export function InquiriesTab() {
               </button>
               {open && (
               <ol className="flex flex-col divide-y">
-                {items.map((l, index) => {
-                  const mineRow = can(l.r, l.stay)
+                {nightRuns(items).map((run, index) => {
+                  const ls = run.items
+                  const ids = ls.map((l) => l.inquiry.id)
+                  const mineRow = ls.every((l) => can(l.r, l.stay))
+                  const isNegotiating = ls.some((l) => l.inquiry.status === 'negotiating')
+                  const tentative = ls.flatMap((l) => {
+                    const other = tentativeHotelId(l.r, l.stay)
+                    return other && other !== id ? [other] : []
+                  })
                   return (
-                    <li key={l.inquiry.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                    <li key={ls[0].inquiry.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                       <span className="font-mono text-xs text-muted-foreground">{index + 1}.</span>
-                      <span className="font-medium">{l.r.groupName}</span>
+                      <span className="font-medium">{run.r.groupName}</span>
                       <span className="font-mono text-xs">
-                        {formatShortDate(l.stay.checkIn, lang)} – {formatShortDate(l.stay.checkOut, lang)} · {paxLine(l.r.rooms)}
+                        {formatShortDate(run.stay.checkIn, lang)} – {formatShortDate(run.stay.checkOut, lang)}
+                        {ls.length > 1 ? ` · ${ls.length}${t.nightsUnit}` : ''} · {paxLine(run.r.rooms)}
                       </span>
-                      {l.inquiry.status === 'negotiating' && (
+                      {isNegotiating && (
                         <span className="rounded-full bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">{t.inqStatus.negotiating}</span>
                       )}
-                      <span className="ml-auto flex gap-1.5" inert={!mineRow}>
-                        <Button size="xs" onClick={() => startAccept(l)}>
+                      {[...new Set(tentative)].map((other) => (
+                        <span key={other} className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                          {t.inqTentative('', hotelById(other)?.nameEs ?? other)}
+                        </span>
+                      ))}
+                      <span className="ml-auto flex flex-wrap gap-1.5" inert={!mineRow}>
+                        <Button size="xs" onClick={() => startAccept(ls)}>
                           <Check aria-hidden="true" />
                           {t.inqYes}
                         </Button>
-                        <Button size="xs" variant="outline" onClick={() => setStatus([l.inquiry.id], 'declined')}>
+                        {ls.length > 1 && (
+                          <Button size="xs" variant="outline" title={t.inqPartialHint} onClick={() => setPartial(ls)}>
+                            <SplitSquareHorizontal aria-hidden="true" />
+                            {t.inqPartial}
+                          </Button>
+                        )}
+                        <Button size="xs" variant="outline" onClick={() => setStatus(ids, 'declined')}>
                           <X aria-hidden="true" />
                           {t.inqNo}
                         </Button>
                         <Button
                           size="xs"
-                          variant={l.inquiry.status === 'negotiating' ? 'secondary' : 'outline'}
-                          aria-pressed={l.inquiry.status === 'negotiating'}
+                          variant={isNegotiating ? 'secondary' : 'outline'}
+                          aria-pressed={isNegotiating}
                           title={t.inqNegotiatingHint}
-                          onClick={() => setStatus([l.inquiry.id], l.inquiry.status === 'negotiating' ? 'asked' : 'negotiating')}
+                          onClick={() => setStatus(ids, isNegotiating ? 'asked' : 'negotiating')}
                         >
                           <Handshake aria-hidden="true" />
                           {t.inqNegotiating}
@@ -540,14 +635,27 @@ export function InquiriesTab() {
 
       <DeclinedList located={located.filter((l) => l.inquiry.status === 'declined' && !l.stay.hotelId && mine(l))} onUndo={(id) => setStatus([id], 'asked')} />
 
-      {quoting && hotelById(quoting.inquiry.hotelId) && (
+      {quoting && hotelById(quoting.take[0].inquiry.hotelId) && (
         <StayQuoteDialog
-          reservation={quoting.r}
-          stay={quoting.stay}
-          hotel={hotelById(quoting.inquiry.hotelId)!}
+          reservation={quoting.take[0].r}
+          // The nights taken, as one stay: the dialog shows their dates and nights.
+          stay={{ ...quoting.take[0].stay, checkOut: quoting.take.at(-1)!.stay.checkOut }}
+          hotel={hotelById(quoting.take[0].inquiry.hotelId)!}
           saveLabel={t.sq.saveAccept}
+          notice={quoting.refuse.length ? t.inqPartialNotice(quoting.refuse.length) : undefined}
           onSave={(quote) => accept(quoting, quote)}
           onClose={() => setQuoting(null)}
+        />
+      )}
+
+      {partial && (
+        <PartialNightsDialog
+          items={partial}
+          onClose={() => setPartial(null)}
+          onPick={(take, refuse) => {
+            setPartial(null)
+            startAccept(take, refuse)
+          }}
         />
       )}
 
@@ -577,6 +685,76 @@ export function InquiriesTab() {
         />
       )}
     </section>
+  )
+}
+
+/**
+ * The hotel can do only some nights of a stay ("solo tiene 1 noche"): staff tick the nights it holds. Those are
+ * booked with it; the others are marked as refused by it and stay in the list to ask another hotel.
+ */
+function PartialNightsDialog({
+  items,
+  onPick,
+  onClose,
+}: {
+  items: Located[]
+  onPick: (take: Located[], refuse: Located[]) => void
+  onClose: () => void
+}) {
+  const { t, lang, hotelById } = useApp()
+  const [take, setTake] = useState<Set<number>>(() => new Set())
+  const hotel = hotelById(items[0].inquiry.hotelId)
+  const chosen = items.filter((l) => take.has(l.inquiry.id))
+  // A group sleeps in one hotel per run of nights: the nights taken must follow each other.
+  const gap = chosen.some((l, n) => n > 0 && chosen[n - 1].stay.checkOut !== l.stay.checkIn)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t.inqPartialTitle(hotel?.nameEs ?? '')}</DialogTitle>
+          <DialogDescription>{t.inqPartialDesc(items[0].r.groupName)}</DialogDescription>
+        </DialogHeader>
+        <ul className="flex flex-col gap-1.5">
+          {items.map((l) => (
+            <li key={l.inquiry.id}>
+              <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={take.has(l.inquiry.id)}
+                  onChange={(e) =>
+                    setTake((prev) => {
+                      const next = new Set(prev)
+                      if (e.target.checked) next.add(l.inquiry.id)
+                      else next.delete(l.inquiry.id)
+                      return next
+                    })
+                  }
+                />
+                <span className="font-mono">
+                  {formatShortDate(l.stay.checkIn, lang)} – {formatShortDate(l.stay.checkOut, lang)}
+                </span>
+                <span className={cn('ml-auto text-xs font-semibold', take.has(l.inquiry.id) ? 'text-success' : 'text-muted-foreground')}>
+                  {take.has(l.inquiry.id) ? t.inqPartialYes : t.inqPartialNo}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {gap && <p className="text-xs font-medium text-destructive">{t.inqPartialGap}</p>}
+        <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button
+            disabled={chosen.length === 0 || chosen.length === items.length || gap}
+            onClick={() => onPick(chosen, items.filter((l) => !take.has(l.inquiry.id)))}
+          >
+            <Check aria-hidden="true" />
+            {t.inqPartialNext(chosen.length)}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

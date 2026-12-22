@@ -1,7 +1,7 @@
 // Asking hotels about groups: a group is listed under the month it departs. Run: pnpm test:unit
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildInquiryEmail, byMonth, departureMonth } from '@/lib/inquiries'
+import { buildInquiryEmail, buildReleaseEmail, byMonth, departureMonth, nightRuns } from '@/lib/inquiries'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
 
 const stay = (id: string, city: string, checkIn: string, checkOut: string): Stay => ({ id, city, checkIn, checkOut, stars: 4, requestTags: [] })
@@ -51,4 +51,44 @@ test('inquiries: both Lisbon nights of one group are in the email', () => {
   assert.match(body, /IN: 02[^\n]*OUT: 03/)
   assert.equal(body.match(/=== /g)?.length, 1)
   assert.match(body, /siguiente grupo \(2 estancias\)/)
+})
+
+const barcelonaTwice = {
+  id: 'r3',
+  groupName: 'KCT 0125 LM',
+  checkIn: '2027-01-29',
+  checkOut: '2027-02-02',
+  breakfast: true,
+  rooms: { single: 3, twin: 15, triple: 0 },
+  stays: [
+    stay('x1', 'Barcelona', '2027-01-29', '2027-01-30'),
+    stay('x2', 'Barcelona', '2027-01-30', '2027-01-31'),
+    stay('x3', 'Madrid', '2027-01-31', '2027-02-01'),
+    stay('x4', 'Madrid', '2027-02-01', '2027-02-02'),
+  ],
+} as unknown as Reservation
+
+test('inquiries: consecutive nights of a group in one city are one run', () => {
+  const items = barcelonaTwice.stays!.map((s) => ({ r: barcelonaTwice, stay: s }))
+  const runs = nightRuns([items[1], items[3], items[0], items[2]])
+  assert.deepEqual(runs.map((x) => [x.stay.city, x.stay.checkIn, x.stay.checkOut, x.stays.length]), [
+    ['Barcelona', '2027-01-29', '2027-01-31', 2],
+    ['Madrid', '2027-01-31', '2027-02-02', 2],
+  ])
+  // Lisbon, Porto, Lisbon: the two Lisbon nights are not consecutive.
+  assert.equal(nightRuns(lisbonTwice.stays!.filter((s) => s.city === 'Lisboa').map((s) => ({ r: lisbonTwice, stay: s }))).length, 2)
+})
+
+test('inquiries: a two-night stay is asked in one line and the hotel may answer for some nights', () => {
+  const hotel = { id: 'h', nameEs: 'Hotel BCN', city: 'Barcelona', stars: 4 } as Hotel
+  const items = barcelonaTwice.stays!.slice(0, 2).map((s) => ({ r: barcelonaTwice, stay: s }))
+  const { body } = buildInquiryEmail(hotel, items)
+  assert.equal(body.match(/^1\. /gm)?.length, 1)
+  assert.doesNotMatch(body, /^2\. /m)
+  assert.match(body, /IN: 29[^\n]*OUT: 31[^\n]*\(2 NOCHES\)/)
+  assert.match(body, /solo tienen disponibilidad algunas de ellas/)
+  assert.doesNotMatch(body, /estancias/)
+  const release = buildReleaseEmail(hotel, items).body
+  assert.equal(release.match(/^- KCT 0125 LM/gm)?.length, 1)
+  assert.match(release, /IN: 29[^\n]*OUT: 31/)
 })

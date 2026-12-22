@@ -109,6 +109,12 @@ export interface ProofAck {
   byName: string
 }
 
+/** One payment of a deposit: % of the stay's total, to pay by `due`. */
+export interface DepositPart {
+  percent: number
+  due: string
+}
+
 export interface StayNegotiation {
   steps: NegotiationStep[]
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
@@ -123,6 +129,11 @@ export interface StayNegotiation {
   ratesSource?: 'candidate'
   /** Deposit the hotel asks for this booking, % of the total (0 = none). */
   deposit?: number
+  /**
+   * How the hotel wants the deposit paid, from its email: one or more payments (e.g. 30% by 01.10, 20% by 01.20),
+   * in date order. Their % add up to `deposit`.
+   */
+  depositSchedule?: DepositPart[]
   /** The agency must confirm the hotel by this date (the hotel's block expires then). */
   confirmBy?: string
   /**

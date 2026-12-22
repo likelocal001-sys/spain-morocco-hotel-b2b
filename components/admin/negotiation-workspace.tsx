@@ -61,7 +61,7 @@ import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
 import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
-import { assignHotelPatch, MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
+import { assignHotelPatch, MIN_PLAUSIBLE_RATE, runNightsToFollow } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { DraftTextarea } from '@/components/draft-field'
@@ -157,10 +157,24 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
   /** Moves the stay to a hotel (from the list or a chosen quote); step 4 and after start again for it. */
   function applyHotel(base: Reservation, stayId: string, hotelId: string | undefined, quote?: StayQuote) {
     const secured = base.negotiation?.[stayId]?.steps.includes('optionHeld')
+    // A group sleeps its nights in a row in one city in the same hotel: the next (and previous) nights without a
+    // hotel, or still with this night's old hotel, move with it. A hotel with fewer nights is changed per night.
+    const previous = getStays(base).find((s) => s.id === stayId)?.hotelId
+    const nightIds = hotelId ? [stayId, ...runNightsToFollow(base, stayId, previous)] : [stayId]
+    let next = base
+    for (const id of nightIds) {
+      const patch = quote ? chooseQuotePatch(next, id, quote, hotelById, staffRef(profile)) : assignHotelPatch(next, id, hotelId, hotelById)
+      next = { ...next, ...patch }
+    }
+    const patch = { stays: next.stays, hotelId: next.hotelId, negotiation: next.negotiation }
     if (quote) {
-      updateReservation(base.id, chooseQuotePatch(base, stayId, quote, hotelById, staffRef(profile)))
+      updateReservation(base.id, base.status === 'pending' ? { ...patch, status: 'in_progress' } : patch)
       toast.success(t.cq.chooseDone(hotelById(quote.hotelId)?.nameEs ?? ''))
-    } else save(assignHotelPatch(base, stayId, hotelId, hotelById), Boolean(hotelId))
+    } else save(patch, Boolean(hotelId))
+    if (nightIds.length > 1) {
+      const others = getStays(base).filter((s) => nightIds.slice(1).includes(s.id))
+      toast.info(t.runFollowed(others.map((s) => formatShortDate(s.checkIn, lang)).join(', '), hotelById(hotelId)?.nameEs ?? ''), { duration: 10000 })
+    }
     if (secured) toast.info(t.switchRedoBlock, { duration: 10000 })
   }
 

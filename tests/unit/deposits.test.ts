@@ -53,6 +53,7 @@ test('deposits: a date set by operations wins; transfers count, voided ones do n
   const stays = set.stays!.map((stay) => ({ reservation: set, stay, hotelId: 'h1', hotelName: 'Hotel Uno' }))
   const lines = (entries: LedgerEntry[]) => depositLines(stays, entries, () => hotel)
   assert.equal(lines([])[0].deadline, '2026-12-28')
+
   assert.equal(lines([])[0].deadlineKind, 'payment')
   assert.equal(lines([pay(500, 'void')])[0].state, 'unpaid')
   assert.equal(lines([pay(500)])[0].state, 'partial')
@@ -65,4 +66,26 @@ test('deposits: a date set by operations wins; transfers count, voided ones do n
 test('deposits: a cancelled booking owes nothing', () => {
   const gone = { ...r, status: 'cancelled' } as Reservation
   assert.equal(depositLines([{ reservation: gone, stay: gone.stays![0], hotelId: 'h1', hotelName: 'x' }], [], () => hotel).length, 0)
+})
+
+test('deposits: a deposit paid in two times is two lines; what was paid fills the first payment first', () => {
+  const split = {
+    ...r,
+    negotiation: {
+      ...r.negotiation,
+      s1: { ...r.negotiation!.s1, deposit: 50, depositSchedule: [{ percent: 30, due: '2026-12-28' }, { percent: 20, due: '2027-01-05' }] },
+    },
+  } as Reservation
+  const stays = [{ reservation: split, stay: split.stays![0], hotelId: 'h1', hotelName: 'Hotel Uno' }]
+  const lines = (entries: LedgerEntry[]) => depositLines(stays, entries, () => hotel)
+  // Total 2200: 30% = 660 by 12.28, 20% = 440 by 01.05.
+  const [first, second] = lines([])
+  assert.deepEqual([first.part, first.amount, first.deadline, first.deadlineKind], [{ n: 1, of: 2 }, 660, '2026-12-28', 'deposit'])
+  assert.deepEqual([second.part, second.amount, second.deadline], [{ n: 2, of: 2 }, 440, '2027-01-05'])
+  const after = lines([pay(800)])
+  // Paid lines go last: the second payment (140 of 440 paid) is first now.
+  assert.deepEqual(after.map((l) => [l.part?.n, l.state, l.paid]), [
+    [2, 'partial', 140],
+    [1, 'paid', 660],
+  ])
 })

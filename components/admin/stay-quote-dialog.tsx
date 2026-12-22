@@ -3,7 +3,7 @@
 // The hotel's quote for one booking: the rates for these dates, the deposit it asks for and its email (as the
 // agency will see it), checked like the hotel rates before anything is saved.
 import { useRef, useState } from 'react'
-import { ClipboardPaste, Paperclip } from 'lucide-react'
+import { ClipboardPaste, Paperclip, Plus, X } from 'lucide-react'
 import { EvidenceFileList, MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { toast } from 'sonner'
 import { ChoiceButtons } from '@/components/choice-buttons'
@@ -17,10 +17,10 @@ import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { confirmSchedule } from '@/lib/confirm-mail'
 import { recordFiles } from '@/lib/hotel-approval'
 import { formatDate, nightsBetween } from '@/lib/format'
-import { cityCurrency, currencyLabel, currencyMessage } from '@/lib/currency'
+import { cityCurrency, currencyLabel, currencyMessage, type Currency } from '@/lib/currency'
 import { Money, useMoneyText } from '@/components/money'
 import { noDepositGroup } from '@/lib/hotel-deposit'
-import { checkQuote, depositOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
+import { checkQuote, depositOf, depositScheduleOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
 import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils'
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'quote' | 'confirmBy'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -77,7 +77,13 @@ export function StayQuoteDialog({
       ? {
           rates: Object.fromEntries(used.map((k) => [k, current.rates?.[k] ?? current.rate])),
           depositChoice: (current.deposit ?? 0) > 0 ? 'yes' : 'none',
-          depositPercent: (current.deposit ?? 0) > 0 ? current.deposit : undefined,
+          // Payments saved before are shown again; an older quote has only the total %, its date still to type.
+          depositParts:
+            (current.deposit ?? 0) > 0
+              ? current.depositSchedule?.length
+                ? current.depositSchedule.map((p) => ({ ...p }))
+                : [{ percent: current.deposit }]
+              : undefined,
           evidence: current.quote.evidence,
           extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
@@ -88,12 +94,12 @@ export function StayQuoteDialog({
           // Prices chosen from a candidate's answer for this group are offered; staff still check them against the email.
           rates: current?.ratesSource === 'candidate' ? Object.fromEntries(used.map((k) => [k, current.rates?.[k]])) : {},
           ...(current?.ratesSource === 'candidate' && current.deposit != null
-            ? { depositChoice: current.deposit > 0 ? ('yes' as const) : ('none' as const), depositPercent: current.deposit > 0 ? current.deposit : undefined }
+            ? { depositChoice: current.deposit > 0 ? ('yes' as const) : ('none' as const), depositParts: current.deposit > 0 ? [{ percent: current.deposit }] : undefined }
             : {}),
           confirmBy: defaultConfirmBy(reservation),
           ...fromBlock,
         }
-    return noDeposit ? { ...start, depositChoice: 'none', depositPercent: undefined } : start
+    return noDeposit ? { ...start, depositChoice: 'none', depositParts: undefined } : start
   })
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
@@ -157,6 +163,7 @@ export function StayQuoteDialog({
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
         deposit,
+        depositSchedule: deposit > 0 ? depositScheduleOf(draft) : undefined,
         confirmBy: draft.confirmBy,
         quote: {
           at: new Date().toISOString(),
@@ -233,7 +240,7 @@ export function StayQuoteDialog({
           </fieldset>
 
           <fieldset className="flex flex-col gap-1.5 border-t pt-3">
-            <legend className={cn('mb-1 text-xs font-semibold', (has('deposit') || has('depositPercent')) && 'text-destructive')}>{t.sq.deposit}</legend>
+            <legend className={cn('mb-1 text-xs font-semibold', (has('deposit') || has('depositPercent') || has('depositSum')) && 'text-destructive')}>{t.sq.deposit}</legend>
             {noDeposit ? (
               <div role="note" className="flex flex-col gap-1 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs">
                 <span className="font-semibold">
@@ -252,24 +259,21 @@ export function StayQuoteDialog({
                   { value: 'none', label: t.sq.depositNone },
                   { value: 'yes', label: t.sq.depositYes },
                 ]}
-                onChange={(v) => setDraft((d) => ({ ...d, depositChoice: v }))}
+                onChange={(v) =>
+                  setDraft((d) => ({ ...d, depositChoice: v, depositParts: v === 'yes' && !d.depositParts?.length ? [{}] : d.depositParts }))
+                }
               />
-              {draft.depositChoice === 'yes' && (
-                <>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={100}
-                    aria-label={t.sq.depositPercent}
-                    value={draft.depositPercent ?? ''}
-                    onChange={(e) => setDraft((d) => ({ ...d, depositPercent: num(e.target.value) }))}
-                    aria-invalid={has('depositPercent') || undefined}
-                    className="h-8 w-20 font-mono"
-                  />
-                  <span className="text-xs text-muted-foreground">{t.sq.depositPercent}</span>
-                </>
-              )}
             </div>
+            )}
+            {!noDeposit && draft.depositChoice === 'yes' && (
+              <DepositParts
+                parts={draft.depositParts?.length ? draft.depositParts : [{}]}
+                total={total}
+                currency={cur}
+                checkIn={stay.checkIn}
+                invalid={{ percent: has('depositPercent') || has('depositSum'), due: has('depositDue') || has('depositDueRange') }}
+                onChange={(parts) => setDraft((d) => ({ ...d, depositParts: parts }))}
+              />
             )}
           </fieldset>
 
@@ -372,6 +376,14 @@ export function StayQuoteDialog({
               <p className="text-xs font-medium">
                 {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? money(Math.round(total * deposit) / 100, cur, lang) : '') : t.sq.noDeposit}
               </p>
+              {deposit > 0 &&
+                (depositScheduleOf(draft) ?? []).map((p, i, all) => (
+                  <p key={i} className="font-mono text-[11px]">
+                    {all.length > 1 ? `${t.sq.depositPart(i + 1)} ` : ''}
+                    {p.percent}%{total != null ? ` = ${money(Math.round(total * p.percent) / 100, cur, lang)}` : ''} · {t.sq.depositDueShort}{' '}
+                    {formatDate(p.due, lang)}
+                  </p>
+                ))}
               <label className="mt-1 flex items-start gap-2 text-xs font-medium">
                 <Checkbox
                   checked={confirmed}
@@ -406,5 +418,90 @@ export function StayQuoteDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+type Part = NonNullable<QuoteDraft['depositParts']>[number]
+
+/**
+ * The deposit as the hotel asks for it: one line per payment (1st, 2nd, …), each a % of the total and the date to
+ * pay by, its amount shown as typed; "+ 납부 추가" adds a payment. The total % and amount are under them.
+ */
+function DepositParts({
+  parts,
+  total,
+  currency,
+  checkIn,
+  invalid,
+  onChange,
+}: {
+  parts: Part[]
+  total?: number
+  currency: Currency
+  checkIn: string
+  invalid: { percent: boolean; due: boolean }
+  onChange: (parts: Part[]) => void
+}) {
+  const { t, lang } = useApp()
+  const money = useMoneyText()
+  const set = (i: number, change: Partial<Part>) => onChange(parts.map((p, j) => (j === i ? { ...p, ...change } : p)))
+  const sum = parts.reduce((s, p) => s + (p.percent ?? 0), 0)
+  const amountOf = (pct?: number) => (total != null && pct ? money(Math.round(total * pct) / 100, currency, lang) : '')
+  return (
+    <div role="group" aria-label={t.sq.depositPayments} className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-2">
+      <p className="text-[11px] text-muted-foreground">{t.sq.depositPartsHint}</p>
+      <ol className="flex flex-col gap-1.5">
+        {parts.map((p, i) => {
+          const n = i + 1
+          const late = Boolean(p.due && p.due > checkIn)
+          return (
+            <li key={i} className="flex flex-wrap items-center gap-2">
+              <span className="w-10 shrink-0 text-xs font-semibold">{t.sq.depositPart(n)}</span>
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                aria-label={t.sq.depositPartPercent(n)}
+                value={p.percent ?? ''}
+                onChange={(e) => set(i, { percent: num(e.target.value) })}
+                aria-invalid={(invalid.percent && (p.percent == null || p.percent < 1 || p.percent > 100 || sum > 100)) || undefined}
+                className="h-8 w-20 font-mono"
+              />
+              <span className="text-xs text-muted-foreground">%</span>
+              <Input
+                type="date"
+                max={checkIn}
+                aria-label={t.sq.depositPartDue(n)}
+                value={p.due ?? ''}
+                onChange={(e) => set(i, { due: e.target.value || undefined })}
+                aria-invalid={(invalid.due && (!p.due || late)) || undefined}
+                className="h-8 w-40 font-mono text-xs"
+              />
+              <span className="min-w-20 font-mono text-xs tabular-nums">{amountOf(p.percent) && `= ${amountOf(p.percent)}`}</span>
+              {parts.length > 1 && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={t.sq.depositPartRemove(n)}
+                  onClick={() => onChange(parts.filter((_, j) => j !== i))}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" size="xs" variant="outline" disabled={parts.length >= 6} onClick={() => onChange([...parts, {}])}>
+          <Plus aria-hidden="true" />
+          {t.sq.depositPartAdd}
+        </Button>
+        <span className={cn('text-xs font-semibold', sum > 100 && 'text-destructive')}>
+          {t.sq.depositPartsTotal(sum, amountOf(sum))}
+        </span>
+      </div>
+    </div>
   )
 }

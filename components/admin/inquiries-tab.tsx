@@ -235,13 +235,12 @@ export function InquiriesTab() {
       ),
     ]
     let next = take[0].r
-    take.forEach((l, n) => {
+    // One quote for all the nights taken: rates per night, the deposit % and its date apply to each.
+    for (const l of take) {
       const patch = acceptPatch(next, l.stay.id, h, hotelById, staffRef(profile))
-      // Room rates are per night, so every night gets them; the deposit is for the whole stay, so only the first.
-      const q = n === 0 ? quote : { ...quote, deposit: undefined }
-      const negotiation = { ...patch.negotiation, [l.stay.id]: { ...(patch.negotiation?.[l.stay.id] ?? { steps: [] }), ...q } }
+      const negotiation = { ...patch.negotiation, [l.stay.id]: { ...(patch.negotiation?.[l.stay.id] ?? { steps: [] }), ...quote } }
       next = { ...next, ...patch, negotiation }
-    })
+    }
     updateReservation(next.id, {
       stays: next.stays,
       hotelId: next.hotelId,

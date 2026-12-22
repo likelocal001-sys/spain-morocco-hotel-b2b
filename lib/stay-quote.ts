@@ -4,15 +4,16 @@
 // nothing preselected, the email, and a confirmation.
 import { RATE_RANGE, rangeIn } from './hotel-rates'
 import type { Currency } from './currency'
-import type { AttachedFile, Reservation, RoomCounts, RoomType } from './types'
+import type { AttachedFile, DepositPart, Reservation, RoomCounts, RoomType } from './types'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 export interface QuoteDraft {
   rates: Partial<Record<RoomType, number>>
-  /** Nothing chosen yet, no deposit, or a deposit of `depositPercent`. */
+  /** Nothing chosen yet, no deposit, or a deposit paid in `depositParts`. */
   depositChoice?: 'none' | 'yes'
-  depositPercent?: number
+  /** The payments the hotel asks for (one or more), each a % and a date, as typed. */
+  depositParts?: { percent?: number; due?: string }[]
   evidence?: AttachedFile
   /** Further screenshots of the same email, in order. */
   extra?: AttachedFile[]
@@ -26,6 +27,9 @@ export type QuoteProblem =
   | { code: 'rateRange'; type: RoomType; value: number }
   | { code: 'deposit' }
   | { code: 'depositPercent' }
+  | { code: 'depositSum' }
+  | { code: 'depositDue' }
+  | { code: 'depositDueRange' }
   | { code: 'evidence' }
   | { code: 'confirmBy' }
   | { code: 'confirmByRange' }
@@ -52,8 +56,13 @@ export function checkQuote(
   }
   if (!q.depositChoice) problems.push({ code: 'deposit' })
   else if (q.depositChoice === 'yes') {
-    const p = q.depositPercent
-    if (p == null || !Number.isInteger(p) || p < 1 || p > 100) problems.push({ code: 'depositPercent' })
+    const parts = q.depositParts?.length ? q.depositParts : [{}]
+    if (parts.some((p) => p.percent == null || !Number.isInteger(p.percent) || p.percent < 1 || p.percent > 100))
+      problems.push({ code: 'depositPercent' })
+    else if (parts.reduce((sum, p) => sum + (p.percent ?? 0), 0) > 100) problems.push({ code: 'depositSum' })
+    // Finance pays by these dates: none can be after the stay.
+    if (parts.some((p) => !p.due)) problems.push({ code: 'depositDue' })
+    else if (parts.some((p) => p.due! > checkIn)) problems.push({ code: 'depositDueRange' })
   }
   if (!q.evidence) problems.push({ code: 'evidence' })
   // The agency needs time to decide, and the block cannot outlast the stay.
@@ -65,7 +74,16 @@ export function checkQuote(
 }
 
 /** The deposit as stored: 0 = none. */
-export const depositOf = (q: Pick<QuoteDraft, 'depositChoice' | 'depositPercent'>) => (q.depositChoice === 'yes' ? (q.depositPercent ?? 0) : 0)
+export const depositOf = (q: Pick<QuoteDraft, 'depositChoice' | 'depositParts'>) =>
+  q.depositChoice === 'yes' ? (q.depositParts ?? []).reduce((sum, p) => sum + (p.percent ?? 0), 0) : 0
+
+/** The payments as stored: in date order, only complete ones; none without a deposit. */
+export const depositScheduleOf = (q: Pick<QuoteDraft, 'depositChoice' | 'depositParts'>): DepositPart[] | undefined =>
+  q.depositChoice === 'yes'
+    ? (q.depositParts ?? [])
+        .filter((p): p is DepositPart => p.percent != null && Boolean(p.due))
+        .sort((a, b) => a.due.localeCompare(b.due))
+    : undefined
 
 /** Total of the stay at these rates: rooms × rate × nights. */
 export function stayTotal(rates: Partial<Record<RoomType, number>>, rooms: RoomCounts, nights: number) {

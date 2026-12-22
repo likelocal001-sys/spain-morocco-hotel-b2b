@@ -201,6 +201,27 @@ function rowWithData(row) {
   return { ...row, data: { ...row.data, status: row.status } }
 }
 
+// As public.is_morocco_city / public.agency_view: an agency never gets what a Moroccan hotel costs.
+const MOROCCO = new Set(['tanger', 'casablanca', 'rabat', 'fes', 'marrakech', 'chefchaouen', 'meknes', 'ouarzazate'])
+const isMorocco = (city) => MOROCCO.has(String(city ?? '').toLowerCase())
+function agencyView(data, user) {
+  if (!user || user.role !== 'client' || !data) return data
+  const out = { ...data }
+  for (const s of data.stays ?? []) {
+    if (!isMorocco(s.city)) continue
+    const n = data.negotiation?.[s.id]
+    if (n) out.negotiation = { ...out.negotiation, [s.id]: { steps: n.steps ?? [], paid: n.paid, paidAt: n.paidAt, requestSent: n.requestSent, requestReplies: n.requestReplies, hidden: true } }
+    const a = data.hotelApprovals?.[s.id]
+    if (a) out.hotelApprovals = { ...out.hotelApprovals, [s.id]: { hotelId: a.hotelId, at: a.at, byName: a.byName, internal: true, hidden: true } }
+    if (out.hotelRejections?.[s.id]) {
+      out.hotelRejections = { ...out.hotelRejections }
+      delete out.hotelRejections[s.id]
+    }
+  }
+  return out
+}
+const hasMoroccoStay = (row, ids) => (row.data.stays ?? []).some((s) => ids.includes(s.id) && isMorocco(s.city))
+
 /** As public.is_finance(): a client marked as a finance member of its agency. */
 // The members of an agency as agency_people() names them; one colleague besides the signed-in agency user.
 const AGENCY_COLLEAGUE = { id: '44444444-4444-4444-8444-444444444444', name: 'Agency Lee' }
@@ -389,6 +410,45 @@ async function handle(req, res) {
       if (body.p_staff) state.city_owners.push({ city: body.p_city, staff_id: body.p_staff })
       return send(res, 200, 0)
     }
+    if (rpc[1] === 'visible_reservations') {
+      return send(res, 200, visible('reservations', user).map((r) => ({ ...rowWithData(r), data: agencyView(rowWithData(r).data, user) })))
+    }
+    if (rpc[1] === 'check_internal_hotel') {
+      // Same rules as public.check_internal_hotel: the manager confirms or turns down a blocked Moroccan hotel with its quote.
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      if (!row || user.role !== 'admin') return send(res, 400, { message: 'manager only', code: 'P0001' })
+      const stay = (row.data.stays ?? []).find((s) => s.id === args.p_stay)
+      const neg = row.data.negotiation?.[args.p_stay]
+      if (!stay || !isMorocco(stay.city) || !stay.hotelId || !(row.status === 'confirmed' || neg?.steps?.includes('optionHeld')) || !neg?.quote)
+        return send(res, 400, { message: 'not allowed', code: 'P0001' })
+      const at = new Date().toISOString()
+      const approvals = { ...(row.data.hotelApprovals ?? {}) }
+      const rejections = { ...(row.data.hotelRejections ?? {}) }
+      if (args.p_ok) {
+        const hotel = state.hotels.find((h) => h.id === stay.hotelId)?.data
+        approvals[args.p_stay] = {
+          hotelId: stay.hotelId,
+          single: neg.rates?.single ?? neg.rate ?? hotel?.rates?.single,
+          twin: neg.rates?.twin ?? neg.rate ?? hotel?.rates?.twin,
+          deposit: neg.deposit ?? 0,
+          quotePath: quoteKey(neg.quote),
+          internal: true,
+          at,
+          byId: user.id,
+          byName: user.full_name,
+        }
+        delete rejections[args.p_stay]
+        notifyOps(row, 'hotel_confirmed', args.p_stay)
+      } else {
+        if (!String(args.p_note ?? '').trim()) return send(res, 400, { message: 'a reason is required', code: 'P0001' })
+        delete approvals[args.p_stay]
+        rejections[args.p_stay] = { hotelId: stay.hotelId, quotePath: quoteKey(neg.quote), note: String(args.p_note).trim(), internal: true, at, byId: user.id, byName: user.full_name }
+        notifyOps(row, 'hotel_rejected', args.p_stay, rejections[args.p_stay].note)
+      }
+      row.data = { ...row.data, hotelApprovals: approvals, hotelRejections: rejections }
+      row.version += 1
+      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+    }
     if (rpc[1] === 'visible_hotels') {
       // Same rules as public.visible_hotels: agencies never get notes, bank history, bans, rate proof, or the commission of hotels they have not booked.
       const booked = new Set(visible('reservations', user).flatMap((r) => [r.data.hotelId, ...(r.data.stays ?? []).map((s) => s.hotelId)]))
@@ -398,6 +458,11 @@ async function handle(req, res) {
         state.hotels.map((h) => {
           if (user.role !== 'client') return h
           const { notes: _n, bankHistory: _b, bans: _x, banHistory: _y, ratesEvidence: _e, ratesMailUrl: _m, ratesUpdatedBy: _u, feeRate, ...data } = h.data
+          if (isMorocco(h.data.city)) {
+            // A Moroccan hotel: its name, place and services only, never prices, terms or contacts.
+            const { rates: _r, ratesValidFrom: _f, ratesValidTo: _t, ratesUpdatedAt: _a, breakfastPrice: _bp, dinnerPrice: _dp, dinnerMenu: _dm, cityTax: _c, foc: _o, bank: _k, paymentDaysBefore: _p, releaseDays: _rd, cancellationPolicy: _cp, managedBy: _mb, ...rest } = data
+            return { ...h, data: { ...rest, contacts: [] } }
+          }
           return { ...h, data: booked.has(h.id) ? { ...data, feeRate } : data }
         }),
       )
@@ -420,6 +485,11 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { revisions: row.data.revisions, version: row.version })
     }
+    if (['ack_hotel_proof', 'approve_hotels', 'reject_hotel'].includes(rpc[1])) {
+      // As the public wrappers: the agency does not confirm, turn down or look at a Moroccan hotel.
+      const row = state.reservations.find((r) => r.id === args.p_reservation)
+      if (row && hasMoroccoStay(row, args.p_stays ?? [args.p_stay])) return send(res, 400, { message: 'internal_check', code: 'P0001' })
+    }
     if (rpc[1] === 'ack_hotel_proof') {
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
       if (!row || user.role !== 'client') return send(res, 400, { message: 'not allowed', code: 'P0001' })
@@ -429,7 +499,7 @@ async function handle(req, res) {
       const ack = { status: args.p_status, note: args.p_note ?? undefined, path, at: new Date().toISOString(), byId: user.id, byName: user.full_name }
       row.data = { ...row.data, proofAcks: { ...(row.data.proofAcks ?? {}), [args.p_stay]: ack } }
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'approve_hotels') {
       // Same rules as public.approve_hotels: the agency approves booked hotels only; rates stamped by the server.
@@ -455,7 +525,7 @@ async function handle(req, res) {
       for (const id of Object.keys(add)) notifyOps(row, 'hotel_confirmed', id)
       for (const [id, v] of Object.entries(add)) talk(row, { stay: id, hotelId: v.hotelId, kind: 'approve', side: 'agency', byId: user.id, byName: user.full_name })
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'reject_hotel') {
       // Same rules as public.reject_hotel: a booked hotel with its quote, before the booking is confirmed, with a reason.
@@ -472,7 +542,7 @@ async function handle(req, res) {
       notifyOps(row, 'hotel_rejected', args.p_stay, rejection.note)
       talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'reject', side: 'agency', text: rejection.note, byId: user.id, byName: user.full_name })
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'post_hotel_talk') {
       const row = visible('reservations', user).find((r) => r.id === args.p_reservation)
@@ -497,7 +567,7 @@ async function handle(req, res) {
       })
       notifyOps(row, 'hotel_talk', args.p_stay ?? undefined, text || `📎 ${kept.map((f) => f.name).join(', ')}`, ops ? USERS.agency.id : USERS.admin.id)
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'release_block') {
       // Same rules as public.release_block: operations, a reason, a held block; chat entry and the agency told.
@@ -512,7 +582,7 @@ async function handle(req, res) {
       talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'unblock', side: 'ops', text: reason, byId: user.id, byName: user.full_name })
       notifyOps(row, 'hotel_unblocked', args.p_stay, reason, USERS.agency.id)
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'my_alert_scope') {
       // Same rule as public.my_alert_scope: the booking team, or an agency without one, sees every group.
@@ -536,7 +606,7 @@ async function handle(req, res) {
       const { agencyContact: _old, ...rest } = row.data
       row.data = { ...rest, agencyContactHistory: history, ...(to && { agencyContact: { ...to, at, byName: user.full_name } }) }
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'reopen_rejected_hotel') {
       const row = state.reservations.find((r) => r.id === args.p_reservation)
@@ -549,7 +619,7 @@ async function handle(req, res) {
       talk(row, { stay: args.p_stay, hotelId: stay.hotelId, kind: 'reopen', side: 'ops', text: args.p_text ?? undefined, byId: user.id, byName: user.full_name })
       notifyOps(row, 'hotel_reopened', args.p_stay, args.p_text ?? undefined, USERS.agency.id)
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'notify_hotel_confirm_due') return send(res, 200, 0)
     if (rpc[1] === 'run_confirm_schedule') return send(res, 200, 0)
@@ -572,7 +642,7 @@ async function handle(req, res) {
       followUps[args.p_stay] = { ...(followUps[args.p_stay] ?? {}), [args.p_key]: [...list, entry] }
       row.data = { ...row.data, requestFollowUps: followUps }
       row.version += 1
-      return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
+      return send(res, 200, { ...agencyView(rowWithData(row).data, user), rowVersion: row.version })
     }
     if (rpc[1] === 'log_password_reset') {
       const target = state.profiles.find((p) => p.id === args.p_id)
@@ -681,7 +751,7 @@ async function handle(req, res) {
   const single = (req.headers.accept ?? '').includes('vnd.pgrst.object')
 
   if (req.method === 'GET') {
-    const rows = visible(table, user).filter((r) => matches(r, filters)).map((r) => (table === 'reservations' ? rowWithData(r) : r))
+    const rows = visible(table, user).filter((r) => matches(r, filters)).map((r) => (table === 'reservations' ? { ...rowWithData(r), data: agencyView(rowWithData(r).data, user) } : r))
     if (single) return rows.length === 1 ? send(res, 200, rows[0]) : send(res, 406, { message: 'not single' })
     return send(res, 200, rows)
   }
@@ -697,12 +767,24 @@ async function handle(req, res) {
     for (const row of rows) {
       // Like guard_agency_contact: only set_agency_contact() writes the agency's person in charge.
       const kept = table === 'reservations' ? { agencyContact: row.data?.agencyContact, agencyContactHistory: row.data?.agencyContactHistory } : null
+      // Like guard_reservation_update: an agency writes back its own copy; the server keeps the confirmations
+      // and what it left out of the Moroccan stays.
+      const before = table === 'reservations' && user.role === 'client' && body.data ? row.data : null
       Object.assign(row, body)
       if (kept && body.data) {
         delete row.data.agencyContact
         delete row.data.agencyContactHistory
         if (kept.agencyContact) row.data.agencyContact = kept.agencyContact
         if (kept.agencyContactHistory) row.data.agencyContactHistory = kept.agencyContactHistory
+      }
+      if (before) {
+        row.data.hotelApprovals = before.hotelApprovals
+        row.data.hotelRejections = before.hotelRejections
+        for (const st of before.stays ?? []) {
+          if (!isMorocco(st.city) || !before.negotiation?.[st.id]) continue
+          const mine = row.data.negotiation?.[st.id]
+          row.data.negotiation = { ...row.data.negotiation, [st.id]: { ...before.negotiation[st.id], paid: mine?.paid, paidAt: mine?.paidAt } }
+        }
       }
       if (body.data) {
         delete row.data.rowVersion

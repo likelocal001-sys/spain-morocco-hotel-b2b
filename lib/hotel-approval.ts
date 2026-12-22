@@ -40,10 +40,18 @@ export function stayRates(r: Reservation, stay: Pick<Stay, 'id'>, hotel?: Pick<H
  * - unassigned / negotiating: nothing for the agency to decide yet
  * - noQuote: booked, but this booking's quote is not recorded yet
  * - pending: waiting for the agency to confirm (or turn down)
+ * - internal: a Moroccan hotel waiting for the manager's check (see internalCheck)
  * - approved: the agency confirmed this hotel at these rates, deposit and email
  * - rejected: the agency turned this hotel (this quote) down
  */
-export type ApprovalState = 'negotiating' | 'unassigned' | 'noQuote' | 'pending' | 'approved' | 'rejected'
+export type ApprovalState = 'negotiating' | 'unassigned' | 'noQuote' | 'pending' | 'internal' | 'approved' | 'rejected'
+
+/**
+ * Moroccan hotels are checked inside, not by the agency: Morocco is sold as one package price and TON EURASIA
+ * settles the hotels through Korea, so the agency never sees what they cost. Once blocked with its quote, the
+ * manager confirms the hotel (state 'internal' until then); the agency sees only its name and that it is confirmed.
+ */
+export const internalCheck = (stay: Pick<Stay, 'city'>) => cityCurrency(stay.city) === 'MAD'
 
 /** The agency's confirmation counts only for the hotel, rates, deposit and email it was given for. */
 export function approvalState(r: Reservation, stay: Stay, hotel?: Hotel): ApprovalState {
@@ -51,13 +59,15 @@ export function approvalState(r: Reservation, stay: Stay, hotel?: Hotel): Approv
   if (!hotelBooked(r, stay)) return 'negotiating'
   const n = r.negotiation?.[stay.id]
   const a = r.hotelApprovals?.[stay.id]
+  // The agency's copy of a Moroccan stay carries no costs: only whether the manager confirmed the hotel.
+  if (n?.hidden || a?.hidden) return a?.hidden && a.hotelId === stay.hotelId ? 'approved' : 'internal'
   const rates = stayRates(r, stay, hotel)
   const quoteSame = !n?.quote || ((a?.deposit ?? 0) === (n.deposit ?? 0) && a?.quotePath === quoteKey(n.quote))
   if (a && a.hotelId === stay.hotelId && a.single === rates.single && a.twin === rates.twin && quoteSame) return 'approved'
   if (!n?.quote) return 'noQuote'
   const no = r.hotelRejections?.[stay.id]
   if (no && no.hotelId === stay.hotelId && no.quotePath === quoteKey(n.quote)) return 'rejected'
-  return 'pending'
+  return internalCheck(stay) ? 'internal' : 'pending'
 }
 
 /** Booked hotels waiting for the agency's confirmation. */
@@ -105,6 +115,8 @@ export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) =>
     if (approvalState(r, stay, hotel) !== 'approved') continue
     confirmed++
     const a = r.hotelApprovals?.[stay.id]
+    // The agency's copy of a Moroccan hotel has no price: it is in the package, not in the agency's hotel total.
+    if (a?.hidden) continue
     const n = r.negotiation?.[stay.id]
     const rates = { single: a?.single, twin: a?.twin, triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple }
     const sum = stayTotal(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut))

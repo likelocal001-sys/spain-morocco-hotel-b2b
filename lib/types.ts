@@ -117,6 +117,8 @@ export interface DepositPart {
 
 export interface StayNegotiation {
   steps: NegotiationStep[]
+  /** The agency's copy of a Moroccan stay (public.agency_view): only the steps, no costs. */
+  hidden?: boolean
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
   clientProof?: ClientProof
   /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
@@ -655,6 +657,8 @@ export interface HotelRejection {
   hotelId: string
   quotePath?: string
   note: string
+  /** Turned down by the manager (a Moroccan hotel), not by the agency. */
+  internal?: boolean
   at: string
   byId?: string
   byName?: string
@@ -669,6 +673,10 @@ export interface HotelApproval {
   quotePath?: string
   /** Confirmed by the server at D-30: the agency had not answered. */
   auto?: boolean
+  /** A Moroccan hotel confirmed by the manager (see internalCheck), not by the agency. */
+  internal?: boolean
+  /** The agency's copy (public.agency_view): the hotel's costs are left out. */
+  hidden?: boolean
   at: string
   byId?: string
   byName?: string

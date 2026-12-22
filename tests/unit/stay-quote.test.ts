@@ -132,3 +132,20 @@ test('hotel bill: each stay at the hotel, rooms × rate × nights per room type,
   const held = { ...r, negotiation: { ...r.negotiation, s2: { steps: ['optionHeld'] } } } as unknown as Reservation
   assert.deepEqual(hotelBill(held, hotel, { bookedOnly: true }).stays.map((s) => s.stay.id), ['s2'])
 })
+
+test('a Moroccan hotel waits for the manager, not the agency; the agency copy says only whether it is confirmed', () => {
+  const stay = { id: 's', city: 'Casablanca', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'a', requestTags: [] }
+  const quote = { at: 'x', byId: 'u', byName: 'U', evidence: file }
+  const r = (extra: object) => ({ id: 'R', status: 'in_progress', rooms, stays: [stay], ...extra }) as unknown as Reservation
+  const quoted = { s: { steps: ['optionHeld'], rates: { single: 700, twin: 900 }, deposit: 20, quote } }
+  assert.equal(approvalState(r({ negotiation: quoted }), stay), 'internal')
+  const ok = { hotelId: 'a', single: 700, twin: 900, deposit: 20, quotePath: file.path, internal: true, at: 'y' }
+  assert.equal(approvalState(r({ negotiation: quoted, hotelApprovals: { s: ok } }), stay), 'approved')
+  // The agency's copy (public.agency_view): steps only.
+  const hidden = { s: { steps: ['optionHeld'], hidden: true } }
+  assert.equal(approvalState(r({ negotiation: hidden }), stay), 'internal')
+  const seen = r({ negotiation: hidden, hotelApprovals: { s: { hotelId: 'a', at: 'y', internal: true, hidden: true } } })
+  assert.equal(approvalState(seen, stay), 'approved')
+  // No price for the agency: confirmed, but nothing added to its hotel total.
+  assert.deepEqual(confirmedHotelsTotal(seen, () => undefined), { total: 0, mad: 0, confirmed: 1, stays: 1, unpriced: 0 })
+})

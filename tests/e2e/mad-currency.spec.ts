@@ -44,24 +44,19 @@ async function seed() {
   })
 }
 
-test('a Moroccan hotel shows dirhams with the euro guide; the confirmed total adds both in euros', async ({ browser }) => {
+test('operations see a Moroccan hotel in dirhams with the euro guide; the agency sees no Moroccan price', async ({ browser }) => {
   await seed()
-  const context = await browser.newContext({ deviceScaleFactor: 1 })
-  await signIn(context, 'agency')
-  const page = await context.newPage()
-  await page.goto('/')
-  const row = page.getByRole('row').filter({ hasText: 'Conflict Group' })
-  // The Spanish hotel in euros, the Moroccan one in dirhams with euros under them.
-  await expect(row).toContainText('S €85')
-  await expect(row).toContainText(/S MAD\s?900 \(≈ €90\)/)
-  await expect(row).toContainText(/T MAD\s?1,100 \(≈ €110\)/)
+  // Operations: the confirmed total adds the dirhams (with their euros) to the euros.
+  const opsCtx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(opsCtx, 'admin')
+  const ops = await opsCtx.newPage()
+  await ops.goto('/')
+  const opsRow = ops.getByRole('row').filter({ hasText: 'Conflict Group' })
   // Madrid: 85 + 10 × 105 = €1,135. Fes: (900 + 10 × 1,100) × 2 nights = 23,800 MAD ≈ €2,380.
-  await expect(row.getByText(/확정 호텔 합계 ≈ €3,515/)).toBeVisible()
-  await expect(row.getByTestId('confirmed-total-mad')).toHaveText(/€1,135(\.00)? \+ MAD\s?23,800 \(≈ €2,380\)/)
-
+  await expect(opsRow.getByTestId('confirmed-total-mad')).toHaveText(/€1,135(\.00)? \+ MAD\s?23,800 \(≈ €2,380\)/)
   // The Moroccan hotel's card: its rates and this group's amounts in dirhams, euros underneath.
-  await row.getByRole('button', { name: 'Riad Prueba Fes' }).click()
-  const dialog = page.getByRole('dialog')
+  await opsRow.getByRole('button', { name: 'Riad Prueba Fes' }).click()
+  const dialog = ops.getByRole('dialog')
   await expect(dialog).toContainText(/Single MAD\s?900 \(≈ €90\) · Twin MAD\s?1,100 \(≈ €110\)/)
   await expect(dialog).toContainText(/MAD\s?80 \(≈ €8\)/)
   const bill = dialog.getByRole('region', { name: '이 단체 객실 · 금액' })
@@ -69,6 +64,23 @@ test('a Moroccan hotel shows dirhams with the euro guide; the confirmed total ad
   await expect(twin).toContainText(/MAD\s?22,000/)
   await expect(twin).toContainText('≈ €2,200')
   await expect(bill).toContainText(/이 호텔 총액\s*MAD\s?23,800\s*≈ €2,380/)
+  await opsCtx.close()
+
+  // The agency: Morocco is sold in the package price, so its hotels show no price anywhere.
+  const context = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(context, 'agency')
+  const page = await context.newPage()
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'Conflict Group' })
+  await expect(row).toContainText('S €85')
+  await expect(row).toContainText('Riad Prueba Fes')
+  await expect(row).not.toContainText('MAD')
+  await expect(row.getByText(/확정 호텔 합계 €1,135/)).toBeVisible()
+  await row.getByRole('button', { name: 'Riad Prueba Fes' }).click()
+  const card = page.getByRole('dialog')
+  await expect(card).toContainText('Riad Prueba Fes')
+  await expect(card).not.toContainText('MAD')
+  await expect(card.getByRole('region', { name: '이 단체 객실 · 금액' })).toHaveCount(0)
   await context.close()
 })
 

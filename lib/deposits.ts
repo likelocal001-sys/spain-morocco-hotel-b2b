@@ -2,7 +2,7 @@
 // with the %, the amount, the date to pay by, the hotel's invoice and what was already transferred.
 import { cityCurrency, type Currency } from './currency'
 import { nightsBetween } from './format'
-import { confirmDeadline, recordFiles, stayRates } from './hotel-approval'
+import { confirmDeadline, internalCheck, recordFiles, stayRates } from './hotel-approval'
 import type { LedgerEntry } from './ledger'
 import { stayTotal } from './stay-quote'
 import type { AttachedFile, Hotel, Reservation, Stay } from './types'
@@ -52,6 +52,8 @@ export function depositLines(
   const lines: DepositLine[] = []
   for (const { reservation: r, stay, hotelId, hotelName } of stays) {
     if (r.status === 'cancelled') continue
+    // Moroccan hotels are settled by TON EURASIA through Korea, not paid by the agency.
+    if (internalCheck(stay)) continue
     const n = r.negotiation?.[stay.id]
     const approval = r.hotelApprovals?.[stay.id]
     const approved = approval?.hotelId === hotelId ? approval : undefined

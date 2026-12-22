@@ -291,7 +291,8 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
   const bill = hotelBill(reservation, hotel, { bookedOnly: role === 'client' })
   const cur = hotelCurrency(hotel)
   const money = useMoneyText()
-  if (!bill.stays.length) return null
+  // A Moroccan hotel's costs are not the agency's (sold in the package price, settled by TON EURASIA).
+  if (!bill.stays.length || (role === 'client' && cur === 'MAD')) return null
   return (
     <section aria-label={t.hotelBillTitle} className="rounded-md border bg-card p-3">
       <h3 className="mb-2 text-sm font-semibold">

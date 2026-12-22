@@ -972,7 +972,7 @@ function ReleaseEmailDialog({
 /** Booked hotels the agency still has to confirm, or turned down: the next step is ours or theirs. */
 function AgencyConfirmPanel({ scope }: { scope: 'mine' | 'all' }) {
   const { t, lang, profile, reservations, hotelById } = useApp()
-  const rank = { rejected: 0, noQuote: 1, pending: 2 } as Record<string, number>
+  const rank = { rejected: 0, noQuote: 1, pending: 2, internal: 3 } as Record<string, number>
   const list = reservations
     .filter((r) => r.status === 'pending' || r.status === 'in_progress')
     .flatMap((r) => getStays(r).map((stay) => ({ r, stay, state: approvalState(r, stay, hotelById(stay.hotelId)) })))
@@ -1003,8 +1003,10 @@ function AgencyConfirmPanel({ scope }: { scope: 'mine' | 'all' }) {
                 </span>
                 {state === 'rejected' ? (
                   <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">
-                    {t.rejected}: {note}
+                    {r.hotelRejections?.[stay.id]?.internal ? t.internalReject : t.rejected}: {note}
                   </span>
+                ) : state === 'internal' ? (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{t.internalPending}</span>
                 ) : state === 'noQuote' ? (
                   <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{t.noQuoteYet}</span>
                 ) : (

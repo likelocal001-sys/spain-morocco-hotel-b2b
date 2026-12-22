@@ -99,12 +99,14 @@ export function buildConfirmMail(r: Reservation, hotels: Hotel[], sender: StaffM
       // A Moroccan hotel's rates are dirhams, with their euro guide.
       const euro = (v?: number) =>
         typeof v === 'number' && v > 0 ? (cityCurrency(s.city) === 'MAD' ? moneyText(v, 'MAD', 'ko', fx) : `€${v}`) : '-'
+      // Moroccan hotels are checked by our manager and sold in the package price: no rates or deposit for the agency.
+      const internal = cityCurrency(s.city) === 'MAD'
       return {
         dates: `${shortDate(s.checkIn)}~${shortDate(s.checkOut)} (${nightsBetween(s.checkIn, s.checkOut)}박)`,
         city: cityName(s.city, 'ko'),
         hotel: h ? `${h.nameEs} ${'★'.repeat(h.stars)}` : '-',
-        rates: `S ${euro(rate('single'))} / T ${euro(rate('twin'))}`,
-        deposit: n?.deposit ? `${n.deposit}%` : '없음',
+        rates: internal ? 'TON EURASIA 확인' : `S ${euro(rate('single'))} / T ${euro(rate('twin'))}`,
+        deposit: internal ? '-' : n?.deposit ? `${n.deposit}%` : '없음',
       }
     })
   const rooms = `싱글 ${r.rooms?.single ?? 0} · 트윈 ${r.rooms?.twin ?? 0}${r.rooms?.triple ? ` · 트리플 ${r.rooms.triple}` : ''}`

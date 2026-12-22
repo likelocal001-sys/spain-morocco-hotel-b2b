@@ -313,7 +313,13 @@ export function HotelCell({
               {approval === 'approved' && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-success px-1 py-px text-[10px] font-bold text-success">
                   <CheckCheck className="size-3" aria-hidden="true" />
-                  {reservation.hotelApprovals?.[stay.id]?.auto ? t.autoApproved : t.approved}
+                  {reservation.hotelApprovals?.[stay.id]?.internal
+                    ? agency
+                      ? t.internalApproved
+                      : t.internalApprovedShort
+                    : reservation.hotelApprovals?.[stay.id]?.auto
+                      ? t.autoApproved
+                      : t.approved}
                 </span>
               )}
               {approval === 'rejected' && (
@@ -322,10 +328,16 @@ export function HotelCell({
                   className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-destructive px-1 py-px text-[10px] font-bold text-destructive"
                 >
                   <XCircle className="size-3" aria-hidden="true" />
-                  {t.rejected}
+                  {reservation.hotelRejections?.[stay.id]?.internal ? t.internalReject : t.rejected}
                 </span>
               )}
               {approval === 'noQuote' && <span className="shrink-0 text-[10px] text-muted-foreground">({t.quotePreparing})</span>}
+              {approval === 'internal' &&
+                (agency ? (
+                  <span className="shrink-0 text-[10px] text-muted-foreground">({t.internalAgency})</span>
+                ) : (
+                  <span className="shrink-0 rounded-sm bg-warning/20 px-1 py-px text-[10px] font-semibold text-warning-foreground">{t.internalPending}</span>
+                ))}
               {approval === 'pending' && !agency && (
                 <span className="shrink-0 rounded-sm bg-warning/20 px-1 py-px text-[10px] font-semibold text-warning-foreground">{t.confirmPending}</span>
               )}

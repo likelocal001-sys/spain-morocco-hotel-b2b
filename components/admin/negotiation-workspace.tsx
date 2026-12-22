@@ -66,7 +66,8 @@ import { assignHotelPatch, MIN_PLAUSIBLE_RATE, runNightsToFollow } from '@/lib/i
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { DraftTextarea } from '@/components/draft-field'
-import { approvalState, confirmDeadline, daysToConfirm, recordFiles } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, daysToConfirm, internalCheck, recordFiles } from '@/lib/hotel-approval'
+import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 import { StayQuotesPanel } from './stay-quotes'
@@ -728,12 +729,18 @@ function StayCard({
             )}
             {approval === 'approved' && (
               <p className="rounded-md bg-success/10 px-2.5 py-1.5 text-[11px] font-semibold text-success">
-                ✓ {reservation.hotelApprovals?.[stay.id]?.auto ? t.autoApproved : t.approved}
+                ✓{' '}
+                {reservation.hotelApprovals?.[stay.id]?.internal
+                  ? t.internalApprovedBy(reservation.hotelApprovals[stay.id].byName ?? '')
+                  : reservation.hotelApprovals?.[stay.id]?.auto
+                    ? t.autoApproved
+                    : t.approved}
               </p>
             )}
+            {internalCheck(stay) && ['internal', 'approved', 'rejected'].includes(approval) && <InternalCheck reservation={reservation} stay={stay} approval={approval} />}
             {approval === 'rejected' && (
               <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
-                {t.rejectedFind(reservation.hotelRejections?.[stay.id]?.note ?? '')}
+                {(reservation.hotelRejections?.[stay.id]?.internal ? t.rejectedInternal : t.rejectedFind)(reservation.hotelRejections?.[stay.id]?.note ?? '')}
               </p>
             )}
             <div className="grid grid-cols-3 gap-2">
@@ -862,7 +869,7 @@ function StayCard({
                     (step === 'invoiceReceived' && !checked && approval !== 'approved') ||
                     (step === 'optionHeld' && !checked && Boolean(breaksText))
                   }
-                  disabledHint={!hotel ? (i === 1 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? t.confirmFirst : undefined}
+                  disabledHint={!hotel ? (i === 1 ? t.selectHotelFirst : undefined) : step === 'invoiceReceived' ? (internalCheck(stay) ? t.confirmFirstInternal : t.confirmFirst) : undefined}
                   onChange={(on, record) => {
                     const patch = {
                       steps: toggle<NegotiationStep>(negotiation.steps, step, on),
@@ -929,7 +936,8 @@ function StayCard({
             </Dialog>
           )}
 
-          {hotel && (
+          {/* Moroccan hotels are not shown to the agency: nothing of them is shared. */}
+          {hotel && !internalCheck(stay) && (
             <ClientProofPanel reservation={reservation} stayId={stay.id} negotiation={negotiation} />
           )}
 

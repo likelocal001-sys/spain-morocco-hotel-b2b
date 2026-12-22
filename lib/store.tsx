@@ -90,6 +90,8 @@ interface AppContextValue {
   postHotelTalk: (reservationId: string, stayId: string | undefined, text: string, files?: AttachedFile[]) => Promise<boolean>
   /** Operations: release a rejected hotel's block so the agency sees "(negotiating)" while a new one is found. */
   reopenRejectedHotel: (reservationId: string, stayId: string, text?: string) => Promise<boolean>
+  /** The manager's check of a Moroccan hotel: confirm it (ok) or turn it down with a reason. */
+  checkInternalHotel: (reservationId: string, stayId: string, ok: boolean, note?: string) => Promise<boolean>
   /** Operations: release a block the agency was asked to confirm, with a reason (chat + agency notified). */
   releaseBlock: (reservationId: string, stayId: string, reason: string) => Promise<boolean>
   /** The agency's person in charge of the group (a member of that agency), or null to clear it. */
@@ -192,12 +194,10 @@ async function fetchHotels(): Promise<Hotel[]> {
 }
 
 async function fetchReservations(): Promise<Reservation[]> {
-  const { data, error } = await supabase()
-    .from('reservations')
-    .select('id, agency_id, status, data, version')
-    .order('created_at', { ascending: false })
+  // visible_reservations() returns everything to operations; to an agency it leaves out what Moroccan hotels cost.
+  const { data, error } = await supabase().rpc('visible_reservations')
   if (error) throw error
-  return data
+  return (data as { id: string; agency_id: string; status: Reservation['status']; data: Reservation; version: number }[])
     .map((row) => ({
       ...(row.data as Reservation),
       id: row.id,
@@ -654,6 +654,26 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
     [savedFromRpc, failed],
   )
 
+  const checkInternalHotel = useCallback(
+    async (reservationId: string, stayId: string, ok: boolean, note?: string) => {
+      // After this screen's own saves of the booking, so the check is of what the database holds.
+      await saveReservationRow.enqueue(reservationId, undefined, async (base) => base).catch(() => null)
+      const { data, error } = await supabase().rpc('check_internal_hotel', {
+        p_reservation: reservationId,
+        p_stay: stayId,
+        p_ok: ok,
+        p_note: note ?? null,
+      })
+      if (error || !data) {
+        failed(error)
+        return false
+      }
+      savedFromRpc(reservationId, data)
+      return true
+    },
+    [savedFromRpc, failed],
+  )
+
   const releaseBlock = useCallback(
     async (reservationId: string, stayId: string, reason: string) => {
       // After this screen's own saves of the booking, so none of them lands on top of the release.
@@ -1095,6 +1115,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       rejectHotel,
       postHotelTalk,
       reopenRejectedHotel,
+      checkInternalHotel,
       releaseBlock,
       setAgencyContact,
       answerRequest,
@@ -1141,6 +1162,7 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       rejectHotel,
       postHotelTalk,
       reopenRejectedHotel,
+      checkInternalHotel,
       releaseBlock,
       setAgencyContact,
       answerRequest,
@@ -1208,6 +1230,7 @@ export function ViewAsProvider({ staff, children }: { staff: Profile; children: 
       rejectHotel: later(false),
       postHotelTalk: later(false),
       reopenRejectedHotel: later(false),
+      checkInternalHotel: later(false),
       releaseBlock: later(false),
       setAgencyContact: later(false),
       answerRequest: later(false),

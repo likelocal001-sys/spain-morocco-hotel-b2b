@@ -2397,3 +2397,72 @@ test.describe('releasing a block the agency was asked to confirm', () => {
     await agencyContext.close()
   })
 })
+
+test.describe('Moroccan hotels are checked inside', () => {
+  test('the agency sees only the name and that it is confirmed; the manager checks it', async ({ browser }) => {
+    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
+    const state = await mock('/__state')
+    const ma = { id: 'h-ma', nameEs: 'Imperial Casablanca', city: 'Casablanca', stars: 4, contacts: [{ id: 'c', name: 'Reservas', email: 'res@imperial.test', phone: '' }], feeRate: 3, busParking: true, notes: '', rates: { single: 650, twin: 780 } }
+    await mock('/__set', { hotels: [...state.hotels, { id: ma.id, data: ma, version: 0, updated_at: '2026-11-01T00:00:00Z' }] })
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [
+          { id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-11', stars: 4, hotelId: 'h-e2e', owner: me },
+          { id: 'E2E-2-s2', city: 'Casablanca', checkIn: '2027-03-11', checkOut: '2027-03-12', stars: 4, hotelId: 'h-ma', owner: me },
+        ],
+        negotiation: {
+          'E2E-2-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 0, quote: quote('evidence/q1.png') },
+          'E2E-2-s2': { steps: ['optionHeld'], rates: { single: 700, twin: 900 }, deposit: 20, quote: quote('evidence/qma.png') },
+        },
+        hotelApprovals: {},
+        hotelRejections: {},
+      },
+    })
+
+    // The agency: the Moroccan hotel's name, "being checked by TON EURASIA"; no rates, deposit or email, not even in the data.
+    const agencyCtx = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(agencyCtx, 'agency')
+    const agency = await agencyCtx.newPage()
+    const loaded = agency.waitForResponse((r) => r.url().includes('visible_reservations'))
+    await agency.goto('/')
+    const data = JSON.stringify(await (await loaded).json())
+    expect(data).not.toContain('qma.png')
+    expect(data).not.toContain('900')
+    const row = rowOf(agency, 'E2E-2')
+    const casa = row.getByRole('listitem').filter({ hasText: 'Imperial Casablanca' })
+    await expect(casa).toContainText('(TON EURASIA 확인 중)')
+    await expect(casa).not.toContainText('MAD')
+    await expect(casa).not.toContainText('디파짓')
+    await expect(casa.getByRole('button', { name: '호텔 메일 보기' })).toHaveCount(0)
+    await expect(casa.getByRole('button', { name: /^확정: / })).toHaveCount(0)
+    // Only the Spanish hotel waits for the agency.
+    await expect(agency.getByRole('alertdialog', { name: '호텔 확정 요청 1건' })).toBeVisible()
+
+    // The manager: the Moroccan stay waits for the check; confirming it is recorded as an internal confirmation.
+    const opsCtx = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(opsCtx, 'admin')
+    const ops = await opsCtx.newPage()
+    await ops.goto('/')
+    await rowOf(ops, 'E2E-2').getByRole('button', { name: 'Claim Group' }).click()
+    const dialog = ops.getByRole('dialog').first()
+    await dialog.getByRole('button', { name: /^카사블랑카 \(Casablanca\)/ }).click()
+    await expect(dialog.getByText('관리자 확인 대기').first()).toBeVisible()
+    await dialog.getByText('모로코 호텔은 고객사가 아니라 관리자가 확인합니다', { exact: false }).scrollIntoViewIfNeeded()
+    await ops.screenshot({ path: 'test-results/morocco-check.png' })
+    await dialog.getByRole('button', { name: '확인 · 확정' }).click()
+    await expect(ops.getByText('모로코 호텔을 확정했습니다')).toBeVisible()
+    await expect(dialog.getByText('관리자 확정 · Ops Uno')).toBeVisible()
+    const after = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
+    expect(after.data.hotelApprovals['E2E-2-s2']).toMatchObject({ hotelId: 'h-ma', single: 700, twin: 900, deposit: 20, internal: true })
+    await opsCtx.close()
+
+    // The agency sees it confirmed.
+    await agency.reload()
+    await expect(rowOf(agency, 'E2E-2').getByRole('listitem').filter({ hasText: 'Imperial Casablanca' })).toContainText('확정')
+    await agencyCtx.close()
+  })
+})

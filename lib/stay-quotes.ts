@@ -1,6 +1,7 @@
 // Hotels' quotes for one stay (supabase/migrations/20270113_stay_quotes.sql), typed by staff from the hotels'
 // emails like the staff's comparison spreadsheet: compared cheapest first, and one is chosen.
 // That group's prices win over the hotel's season rates, which change with weekdays, weekends and festivals.
+import { noDepositGroup } from '@/lib/hotel-deposit'
 import { assignHotelPatch } from './inquiries'
 import type { CheckRecord, Hotel, NegotiationStep, Reservation, RoomCounts, RoomType, StaffRef, StayNegotiation } from './types'
 
@@ -128,7 +129,12 @@ export function chooseQuotePatch(
       rates: { ...quote.rates },
       rate: undefined,
       // The formal quote of step 4 starts from this deposit; until then nothing of it reaches the agency.
-      ...(quote.deposit != null && !current.quote ? { deposit: quote.deposit } : {}),
+      // A hotel group whose deposit the agency arranges itself never gets one from here.
+      ...(noDepositGroup(hotelById(quote.hotelId)) && !current.quote
+        ? { deposit: 0 }
+        : quote.deposit != null && !current.quote
+          ? { deposit: quote.deposit }
+          : {}),
       ratesSource: 'candidate' as const,
     },
   }

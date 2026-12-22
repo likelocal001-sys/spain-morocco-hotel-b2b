@@ -514,6 +514,12 @@ async function handle(req, res) {
       row.version += 1
       return send(res, 200, { ...rowWithData(row).data, rowVersion: row.version })
     }
+    if (rpc[1] === 'my_alert_scope') {
+      // Same rule as public.my_alert_scope: the booking team, or an agency without one, sees every group.
+      const me = state.profiles.find((p) => p.id === user.id)
+      const team = state.profiles.some((p) => p.agency_id === me?.agency_id && p.role === 'client' && p.booking_team)
+      return send(res, 200, me?.role !== 'client' || me?.booking_team || !team ? 'all' : 'mine')
+    }
     if (rpc[1] === 'agency_people') {
       // Same rules as public.agency_people: the agency itself or operations; names only.
       if (user.role === 'client' && user.agency_id !== args.p_agency) return send(res, 400, { message: 'not allowed', code: 'P0001' })

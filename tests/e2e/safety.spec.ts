@@ -1416,6 +1416,39 @@ test.describe('agency approval of booked hotels', () => {
     await context.close()
   })
 
+  test('with a booking team, other members are alerted only about the groups they are in charge of', async ({ browser }) => {
+    const quote = { at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path: 'evidence/p1.png' } }
+    const patch = {
+      status: 'in_progress',
+      stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-05-02', checkOut: '2027-05-03', stars: 4, hotelId: 'h-e2e' }],
+      negotiation: { 'E2E-3-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 0, quote } },
+      hotelApprovals: {},
+      hotelRejections: {},
+    }
+    await mock('/__edit', { id: 'E2E-3', patch })
+    // The agency's booking team is another member.
+    const state = await mock('/__state')
+    await mock('/__set', {
+      profiles: [
+        ...state.profiles,
+        { id: '44444444-4444-4444-8444-444444444444', email: 'team@test.local', full_name: 'Reservas', role: 'client', agency_id: 'ag-1', booking_team: true, company: null, created_at: '2026-11-01T00:00:00Z' },
+      ],
+    })
+    const context = await browser.newContext()
+    await signIn(context, 'agency')
+    const page = await context.newPage()
+    await page.goto('/')
+    await expect(rowOf(page, 'E2E-3')).toBeVisible()
+    // Not in charge of this group: no popup (the booking stays in the list).
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('alertdialog', { name: /호텔 확정 요청/ })).toHaveCount(0)
+    // In charge: the popup comes.
+    await mock('/__edit', { id: 'E2E-3', patch: { agencyContact: { id: USERS.agency.id, name: 'Agency Kim' } } })
+    await page.reload()
+    await expect(page.getByRole('alertdialog', { name: '호텔 확정 요청 1건' })).toBeVisible()
+    await context.close()
+  })
+
   test('a group within 32 days of departure with hotels unanswered gets a red warning popup', async ({ browser }) => {
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)

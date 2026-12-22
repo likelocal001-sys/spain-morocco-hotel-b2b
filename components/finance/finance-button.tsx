@@ -10,10 +10,8 @@ import { cn } from '@/lib/utils'
 import {
   bookedStays,
   HotelLedgerCard,
-  PaymentDialog,
   PendingCharges,
   useHotelGroups,
-  type BookedStay,
 } from '@/components/finance/ledger-views'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useApp } from '@/lib/store'
@@ -21,7 +19,7 @@ import { useLedger } from '@/lib/use-ledger'
 
 /**
  * "재경" in the header of an agency's finance members: the hotels' final amounts to confirm, the credit
- * left with each hotel and the transfers (bank receipts go to the hotel by email).
+ * left with each hotel and the transfers made (the agency emails bank receipts to hotels itself).
  */
 export function FinanceButton() {
   const { t, profile } = useApp()
@@ -57,13 +55,11 @@ export function FinanceButton() {
 
 function FinanceDialog({ ledger, onClose }: { ledger: ReturnType<typeof useLedger>; onClose: () => void }) {
   const { t, reservations, currentAgencyId, hotelById } = useApp()
-  const [paying, setPaying] = useState<BookedStay | null>(null)
   const stays = useMemo(
     () => bookedStays(reservations.filter((r) => r.agencyId === currentAgencyId), (id) => hotelById(id)?.nameEs),
     [reservations, currentAgencyId, hotelById],
   )
   const groups = useHotelGroups(stays, ledger.balances)
-  const payingBalance = paying && ledger.balances.find((b) => b.agencyId === paying.reservation.agencyId && b.hotelId === paying.hotelId)
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -90,13 +86,12 @@ function FinanceDialog({ ledger, onClose }: { ledger: ReturnType<typeof useLedge
                 stays={g.stays}
                 ledger={ledger}
                 mode="agency"
-                onPay={setPaying}
+                canPay
                 onVoid={() => {}}
               />
             ))
           )}
         </div>
-        {paying && <PaymentDialog target={paying} balance={payingBalance ?? undefined} ledger={ledger} onClose={() => setPaying(null)} />}
       </DialogContent>
     </Dialog>
   )

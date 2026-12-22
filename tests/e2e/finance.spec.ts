@@ -5,6 +5,12 @@ test.beforeEach(async () => {
   await resetMock()
 })
 
+const pad = (n: number) => String(n).padStart(2, '0')
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+const shortToday = () => today().slice(5).replace('-', '.')
 const pdf = (name: string) => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
 
 async function book(id: string, checkIn: string) {
@@ -76,17 +82,22 @@ test.describe('finance members and hotel credit', () => {
     // Answered: the popup notice clears by itself.
     await expect(agency.getByRole('alertdialog').filter({ hasText: '호텔 최종 금액 확인 요청' })).toHaveCount(0)
     const card = fin.getByRole('region', { name: 'Hotel Prueba' })
-    await card.getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '송금 등록' }).click()
-    const pay = agency.getByRole('dialog').filter({ hasText: '송금 등록 · 호텔에 메일' })
+    // "송금 완료": today's date is already filled in; no receipt to upload, nothing is emailed.
+    const claim = card.getByRole('listitem').filter({ hasText: 'Claim Group' })
+    await claim.getByRole('button', { name: '송금 완료' }).click()
+    const pay = card.getByRole('group', { name: '송금 완료' })
+    await expect(pay.getByLabel('송금일')).toHaveValue(today())
     await expect(pay.getByLabel('송금액 (€)')).toHaveValue('800')
+    await expect(pay.getByText(/송금증/)).toHaveCount(0)
     await pay.getByLabel('송금액 (€)').fill('1000')
-    await pay.getByLabel('송금증 (필수)', { exact: true }).setInputFiles(pdf('receipt.pdf'))
-    await expect(pay.getByText('receipt.pdf')).toBeVisible()
-    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    await agency.screenshot({ path: 'test-results/finance-pay-done.png' })
+    await pay.getByRole('button', { name: '송금 완료 확인' }).click()
     await expect(pay).toBeHidden()
+    await expect(claim.getByText(`송금 완료 · ${shortToday()}`)).toBeVisible()
+    await expect(claim.getByRole('button', { name: '송금 완료' })).toHaveCount(0)
     await expect(card.getByText(/이 호텔은 크레딧이 .*200.* 남았습니다\./)).toBeVisible()
     await card.getByText(/^내역/).click()
-    await expect(card.getByText('호텔 메일 발송 대기')).toBeVisible()
+    await expect(card.getByText(/메일/)).toHaveCount(0)
     // The big finance card on the main screen shows the credit and opens the same window.
     await agency.keyboard.press('Escape')
     const panel = agency.getByRole('button', { name: /재경 · 호텔 정산 열기/ })
@@ -101,33 +112,36 @@ test.describe('finance members and hotel credit', () => {
     await agency.reload()
     await agency.getByRole('alertdialog').getByRole('button', { name: '재경에서 확인' }).click()
     await fin.getByRole('button', { name: '금액 확인' }).click()
-    await card.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 등록' }).click()
-    await expect(pay.getByRole('status')).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)
+    await card.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 완료' }).click()
+    await expect(pay).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)
     await expect(pay.getByRole('textbox', { name: /크레딧 사용/ })).toHaveValue('200')
     await expect(pay.getByLabel('송금액 (€)')).toHaveValue('300')
-    await pay.getByLabel('송금증 (필수)', { exact: true }).setInputFiles(pdf('receipt2.pdf'))
-    await expect(pay.getByText('receipt2.pdf')).toBeVisible()
-    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    // A transfer cannot be dated in the future.
+    await pay.getByLabel('송금일').fill('2099-01-01')
+    await pay.getByRole('button', { name: '송금 완료 확인' }).click()
+    await expect(pay).toBeVisible()
+    await pay.getByLabel('송금일').fill('2026-12-01')
+    await pay.getByRole('button', { name: '송금 완료 확인' }).click()
     // Not without the hotel's agreement to the deduction.
     await expect(pay).toBeVisible()
     await pay.getByLabel(/크레딧 차감 동의 메일/).first().setInputFiles(pdf('agreement.pdf'))
     await expect(pay.getByText('agreement.pdf')).toBeVisible()
-    await pay.getByRole('button', { name: '송금 등록 · 호텔에 메일' }).click()
+    await pay.getByRole('button', { name: '송금 완료 확인' }).click()
     await expect(pay).toBeHidden()
     await expect(card.getByText('남은 크레딧 €0.00')).toBeVisible()
     const ledger = (await mock('/__state')).hotel_ledger
-    expect(ledger.map((e: { kind: string; amount: number; credit_used: number }) => [e.kind, e.amount, e.credit_used])).toEqual([
-      ['charge', 800, 0],
-      ['payment', 1000, 0],
-      ['charge', 500, 0],
-      ['payment', 300, 200],
+    expect(ledger.map((e: { kind: string; amount: number; credit_used: number; paid_on?: string }) => [e.kind, e.amount, e.credit_used, e.paid_on ?? null])).toEqual([
+      ['charge', 800, 0, null],
+      ['payment', 1000, 0, today()],
+      ['charge', 500, 0, null],
+      ['payment', 300, 200, '2026-12-01'],
     ])
 
-    // Operations see the receipt is waiting for the hotel's email and can mark it forwarded by hand.
+    // Operations see each transfer with its date; there is no hotel email to chase.
     await page.reload()
     await page.getByRole('tab', { name: /정산·크레딧/ }).click()
-    await page.getByRole('button', { name: '호텔에 직접 보냄' }).first().click()
-    await expect(page.getByText('운영팀이 호텔에 직접 전달함').first()).toBeVisible()
+    await expect(page.getByText(`송금일 ${shortToday()}`).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: '호텔에 직접 보냄' })).toHaveCount(0)
     await agencyContext.close()
   })
 

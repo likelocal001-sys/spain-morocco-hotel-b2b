@@ -104,13 +104,16 @@ export function InquiriesTab() {
   }, [inquiries, reservations])
   const inquiriesOf = (stayId: string) => located.filter((l) => l.inquiry.stayId === stayId)
 
-  // A hotel still holding a group that now has another hotel (taken here or set by hand in the workspace).
+  // The group no longer needs this hotel: it has another hotel (taken here or set by hand in the workspace) or was cancelled.
+  const gone = (l: Located) => l.r.status === 'cancelled' || (Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
+  // Only a hotel that answered and holds rooms has to be told; one that never answered just closes.
   const mustRelease = (l: Located) =>
-    l.r.status === 'cancelled' ||
     l.inquiry.status === 'to_release' ||
-    (isWaiting(l.inquiry) && Boolean(l.stay.hotelId) && l.stay.hotelId !== l.inquiry.hotelId)
+    (l.inquiry.status === 'negotiating' && gone(l)) ||
+    (l.inquiry.status === 'accepted' && l.r.status === 'cancelled')
+  const closed = (l: Located) => l.inquiry.status === 'closed' || (l.inquiry.status === 'asked' && gone(l))
   const mine = (l: Located) => scope === 'all' || can(l.r, l.stay)
-  const waiting = located.filter((l) => isWaiting(l.inquiry) && !mustRelease(l) && mine(l))
+  const waiting = located.filter((l) => isWaiting(l.inquiry) && !mustRelease(l) && !closed(l) && mine(l))
   const toRelease = located.filter((l) => mustRelease(l) && l.inquiry.status !== 'released' && mine(l))
 
   const cities = useMemo(() => {
@@ -221,7 +224,9 @@ export function InquiriesTab() {
   const statusLabel = (l: Located) =>
     mustRelease(l) && l.inquiry.status !== 'released'
       ? t.inqStatus.to_release
-      : t.inqStatus[l.inquiry.status]
+      : closed(l)
+        ? t.inqStatus.closed
+        : t.inqStatus[l.inquiry.status]
 
   return (
     <section className="flex flex-col gap-5">
@@ -257,10 +262,15 @@ export function InquiriesTab() {
                   <span className="font-medium">{h?.nameEs ?? id}</span>
                   <span className="text-xs text-muted-foreground">{items.map((l) => l.r.groupName).join(', ')}</span>
                   {h && items.every((l) => can(l.r, l.stay)) && (
-                    <Button size="xs" variant="destructive" className="ml-auto" onClick={() => setReleasing({ hotel: h, items })}>
-                      <Mail aria-hidden="true" />
-                      {t.inqReleaseEmail}
-                    </Button>
+                    <span className="ml-auto flex gap-1.5">
+                      <Button size="xs" variant="outline" onClick={() => void setStatus(items.map((l) => l.inquiry.id), 'closed')}>
+                        {t.inqNoRelease}
+                      </Button>
+                      <Button size="xs" variant="destructive" onClick={() => setReleasing({ hotel: h, items })}>
+                        <Mail aria-hidden="true" />
+                        {t.inqReleaseEmail}
+                      </Button>
+                    </span>
                   )}
                 </li>
               )
@@ -377,7 +387,7 @@ export function InquiriesTab() {
               )
               return [header, ...group.items.map(({ r, stay }) => {
               const mineRow = can(r, stay)
-              const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released')
+              const others = inquiriesOf(stay.id).filter((l) => l.inquiry.status !== 'released' && !closed(l))
               const low = hotel && belowStars(hotel, stay)
               const asked = hotel && askedHere(stay.id, hotel.id)
               const ban = hotel && banFor(hotel, r.groupName)

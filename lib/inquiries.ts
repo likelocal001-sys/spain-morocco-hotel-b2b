@@ -18,7 +18,7 @@ import {
 } from './hotel-emails'
 import type { AgencyBilling, CheckRecord, Hotel, NegotiationStep, Reservation, RoomType, StaffRef, Stay, StayNegotiation } from './types'
 
-export type InquiryStatus = 'asked' | 'negotiating' | 'accepted' | 'declined' | 'to_release' | 'released'
+export type InquiryStatus = 'asked' | 'negotiating' | 'accepted' | 'declined' | 'to_release' | 'released' | 'closed'
 
 export interface Inquiry {
   id: number

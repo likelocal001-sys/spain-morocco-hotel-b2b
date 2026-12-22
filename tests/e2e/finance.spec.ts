@@ -41,7 +41,7 @@ async function sendCharge(ops: Page, group: string, amount: string) {
 async function openFinance(context: BrowserContext) {
   const page = await context.newPage()
   await page.goto('/')
-  await page.getByRole('button', { name: /^재경/ }).click()
+  await page.getByRole('button', { name: '재경', exact: true }).click()
   return page
 }
 
@@ -143,6 +143,54 @@ test.describe('finance members and hotel credit', () => {
     await expect(page.getByText(`송금일 ${shortToday()}`).first()).toBeVisible()
     await expect(page.getByRole('button', { name: '호텔에 직접 보냄' })).toHaveCount(0)
     await agencyContext.close()
+  })
+
+  test('finance sees the deposits to pay in one table and records the transfer there', async ({ context }) => {
+    const me = { id: ADMIN_ID, name: 'Ops Uno' }
+    const rec = { at: '2026-12-02T10:00:00.000Z', byId: ADMIN_ID, byName: 'Ops Uno' }
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: me,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: me }],
+        negotiation: {
+          'E2E-2-s1': {
+            steps: ['quoteRequested', 'quoteReceived', 'optionHeld', 'invoiceReceived'],
+            checks: {
+              optionHeld: { ...rec, evidence: { name: 'b.png', size: 68, path: 'evidence/e2e-hotel.png' } },
+              invoiceReceived: { ...rec, evidence: { name: 'factura.pdf', size: 8, path: 'evidence/factura.pdf' } },
+            },
+            rates: { single: 80, twin: 100 },
+            deposit: 30,
+            confirmBy: '2027-01-15',
+          },
+        },
+      },
+    })
+    const { profiles } = await mock('/__state')
+    await mock('/__set', { profiles: profiles.map((p: { email: string }) => (p.email === 'agency@test.local' ? { ...p, finance: true } : p)) })
+    await signIn(context, 'agency')
+    const page = await openFinance(context)
+    const table = page.getByRole('dialog').getByRole('region', { name: '디파짓 납부 대상' })
+    const row = table.getByRole('row').filter({ hasText: 'Claim Group' })
+    await expect(row).toContainText('E2E-2')
+    await expect(row).toContainText('Hotel Prueba')
+    await expect(row).toContainText('30%')
+    // (1 × 80 + 10 × 100) × 2 nights = 2,160; 30% = 648.
+    await expect(row).toContainText('€648.00')
+    // On the confirmation schedule the hotel's date is the D-30 automatic confirmation.
+    await expect(row).toContainText('02.08')
+    await expect(row).toContainText('호텔 확정 기한')
+    await expect(row.getByRole('button', { name: /인보이스 보기/ })).toBeVisible()
+    await expect(row).toContainText('미납')
+    await page.screenshot({ path: 'test-results/deposits.png' })
+    await row.getByRole('button', { name: '송금 완료' }).click()
+    const form = table.getByRole('group', { name: /송금/ })
+    await expect(form.getByLabel(/금액/).first()).toHaveValue('648')
+    await form.getByRole('button', { name: /송금 완료|저장/ }).last().click()
+    await expect(table).toContainText('미납 디파짓이 없습니다.')
+    await expect(table).toContainText('미납 0 / 1건')
   })
 
   test('a member who is not finance sees no finance button', async ({ context }) => {

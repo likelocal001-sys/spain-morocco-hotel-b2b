@@ -11,6 +11,7 @@ import {
   VoidDialog,
   type BookedStay,
 } from '@/components/finance/ledger-views'
+import { DepositList } from '@/components/finance/deposit-list'
 import { Button } from '@/components/ui/button'
 import type { LedgerEntry } from '@/lib/ledger'
 import { useApp } from '@/lib/store'
@@ -62,6 +63,7 @@ export function LedgerTab() {
           </Button>
         </div>
       </div>
+      <DepositList stays={agency ? stays.filter((b) => b.reservation.agencyId === agency) : stays} ledger={ledger} agencyLabel={agencyName} />
       {shown.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted-foreground">{t.fin.noHotels}</p>
       ) : (

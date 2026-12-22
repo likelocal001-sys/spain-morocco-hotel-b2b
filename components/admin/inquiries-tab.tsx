@@ -48,6 +48,7 @@ import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { gradeNeed, gradeShortfalls, hotelFits, securingBreaks } from '@/lib/conditions'
 import { hotelManager, hotelMailRecipients } from '@/lib/hotel-managed'
 import { ManagedBadge } from '@/components/managed-hotel'
+import { useFavoriteHotels } from './favorite-hotels'
 
 const KEY = 'hotel-inquiries'
 
@@ -766,12 +767,16 @@ function byHotel(list: Located[]) {
 
 function HotelPicker({ id, hotels, value, onChange }: { id: string; hotels: Hotel[]; value: string; onChange: (id: string) => void }) {
   const { t } = useApp()
+  const favorites = useFavoriteHotels()
   const label = (h: Hotel) =>
-    `${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}${
+    `${favorites.has(h.id) ? '⭐ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${h.busParking ? '' : ` · ${t.inqNoBus}`}${
       h.bans?.length ? ` · ⛔ ${t.banBadge(h.bans.map((b) => banLabel(b, t.banExceptWord)).join(' / '))}` : ''
     }`
   // Grouped by category, highest first; alphabetical inside each group.
-  const sorted = [...hotels].sort((a, b) => b.stars - a.stars || a.nameEs.localeCompare(b.nameEs))
+  // ⭐ (most used in the city) first within each category.
+  const sorted = [...hotels].sort(
+    (a, b) => b.stars - a.stars || Number(favorites.has(b.id)) - Number(favorites.has(a.id)) || a.nameEs.localeCompare(b.nameEs),
+  )
   const groups = [...new Set(sorted.map((h) => h.stars))].map((stars) => ({ stars, hotels: sorted.filter((h) => h.stars === stars) }))
   const items = sorted.map((h) => ({ value: h.id, label: label(h) }))
   return (

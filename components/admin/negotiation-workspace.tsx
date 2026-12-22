@@ -10,7 +10,8 @@ import { StayRequestsBox } from '@/components/stay-request-tags'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useFavoriteHotels } from './favorite-hotels'
 import {
   blockProgress,
   formatDate,
@@ -498,12 +499,16 @@ function StayCard({
   const [releaseBusy, setReleaseBusy] = useState(false)
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   const hotel = hotelById(stay.hotelId)
+  const favorites = useFavoriteHotels()
+  // The city's most used hotels (⭐) come first, then the others, each alphabetical.
   const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
+  const favoriteHotels = cityHotels.filter((h) => favorites.has(h.id))
+  const otherHotels = cityHotels.filter((h) => !favorites.has(h.id))
   const hotelItems = [
     { value: 'none', label: t.hotelNone },
-    ...cityHotels.map((h) => ({
+    ...[...favoriteHotels, ...otherHotels].map((h) => ({
       value: h.id,
-      label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
+      label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${favorites.has(h.id) ? '⭐ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
         const ban = banFor(h, reservation.groupName)
         return ban ? ` · ${t.banBadge(banLabel(ban, t.banExceptWord))}` : ''
       })()}`,
@@ -628,11 +633,23 @@ function StayCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {hotelItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
+                <SelectItem value="none">{hotelItems[0].label}</SelectItem>
+                {[
+                  { key: 'fav', label: t.favoriteHotels(favoriteHotels.length), list: favoriteHotels },
+                  { key: 'other', label: t.otherHotels(otherHotels.length), list: otherHotels },
+                ]
+                  .filter((g) => g.list.length > 0)
+                  .map((g) => (
+                    <SelectGroup key={g.key}>
+                      <SelectSeparator />
+                      {favoriteHotels.length > 0 && <SelectLabel className="font-semibold text-foreground">{g.label}</SelectLabel>}
+                      {g.list.map((h) => (
+                        <SelectItem key={h.id} value={h.id}>
+                          {hotelItems.find((i) => i.value === h.id)?.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
               </SelectContent>
             </Select>
             {hotel && banFor(hotel, reservation.groupName) && (

@@ -2322,11 +2322,19 @@ test.describe('workspace: nights in a row', () => {
         negotiation: {},
       },
     })
+    await mock('/__set', {
+      hotel_inquiries: [
+        { id: 1, batch: 'b', hotel_id: 'h-e2e', reservation_id: 'E2E-1', stay_id: 'E2E-1-s1', city: 'Madrid', status: 'declined', asked_at: '2026-12-01T00:00:00Z', asked_by_name: 'Ops Uno', answered_at: null },
+      ],
+    })
     await signIn(context, 'admin')
     await page.goto('/')
     await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
     const dialog = page.getByRole('dialog').first()
     await dialog.getByRole('combobox', { name: '협상 호텔' }).first().click()
+    // Hotel Prueba was asked about a group before: the city's most used hotel, marked ⭐ and listed first.
+    await expect(page.getByRole('group', { name: '⭐ 즐겨쓰는 호텔 1' }).getByRole('option')).toHaveText([/^⭐ Hotel Prueba/])
+    await page.screenshot({ path: 'test-results/favorite-hotels.png' })
     await page.getByRole('option', { name: /Hotel Prueba/ }).click()
     await expect(page.getByText(/이어지는 같은 도시의 밤\(03\.11\)도 Hotel Prueba/)).toBeVisible()
     await expect

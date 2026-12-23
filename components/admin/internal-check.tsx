@@ -12,7 +12,7 @@ import { useApp } from '@/lib/store'
 import type { Reservation, Stay } from '@/lib/types'
 
 export function InternalCheck({ reservation, stay, approval }: { reservation: Reservation; stay: Stay; approval: ApprovalState }) {
-  const { t, role, checkInternalHotel } = useApp()
+  const { t, role, checkInternalHotel, notifications, markNotificationsRead } = useApp()
   const [rejecting, setRejecting] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -24,6 +24,9 @@ export function InternalCheck({ reservation, stay, approval }: { reservation: Re
     const done = await checkInternalHotel(reservation.id, stay.id, ok, ok ? undefined : note.trim())
     setBusy(false)
     if (!done) return
+    // The request in the manager's popup is answered.
+    const asked = notifications.filter((n) => n.kind === 'hotel_check_requested' && !n.readAt && n.detail.stay === stay.id)
+    if (asked.length) markNotificationsRead(asked.map((n) => n.id))
     toast.success(ok ? t.internalDone : t.internalRejected)
     setRejecting(false)
     setNote('')

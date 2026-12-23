@@ -32,7 +32,9 @@ import {
 import { useApp } from '@/lib/store'
 import { stayLegs, tripFlights } from '@/lib/transport'
 import { cn } from '@/lib/utils'
-import type { Hotel, Reservation, ReservationStatus, Stay } from '@/lib/types'
+import type { Hotel, Reservation, ReservationStatus, RoomSource, Stay } from '@/lib/types'
+import { buildRoomUpdate, hasOpenRoomChange } from '@/lib/room-change'
+import { hotelHeldRooms, roomsShort, ruleDrift } from '@/lib/room-rule'
 
 const STATUS_STYLES: Record<ReservationStatus, string> = {
   pending: 'border-border text-muted-foreground',
@@ -310,6 +312,9 @@ export function HotelCell({
                   {t.hotelBooked}
                 </span>
               )}
+              {isBooked && !agency && hotel && (
+                <StayRoomsChip reservation={reservation} hotelId={hotel.id} />
+              )}
               {approval === 'approved' && (
                 <span className="flex shrink-0 items-center gap-0.5 self-center rounded-sm border border-success px-1 py-px text-[10px] font-bold text-success">
                   <CheckCheck className="size-3" aria-hidden="true" />
@@ -457,17 +462,75 @@ function ConfirmedTotalLine({ reservation }: { reservation: Reservation }) {
 }
 
 export function RoomsCell({ reservation }: { reservation: Reservation }) {
-  const { t } = useApp()
+  const { t, lang, role, updateReservation } = useApp()
   const { single, twin, triple } = reservation.rooms
+  const ops = role !== 'client'
+  // The latest head count or rooming list asks for other rooms and no change is open: it was closed unapplied.
+  const drift = ops ? ruleDrift(reservation) : undefined
+  const change = hasOpenRoomChange(reservation) ? reservation.roomChange : undefined
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-0.5">
       <span className="font-mono text-xs font-semibold tabular-nums">
         {totalRooms(reservation.rooms)}
         <span className="ml-0.5 font-sans font-normal text-muted-foreground">{t.roomsUnit}</span>
       </span>
       <span className="font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
-        S{single} · T{twin} · Tr{triple}
+        {ops ? roomsShort(reservation.rooms) : `S${single} · T${twin} · Tr${triple}`}
       </span>
+      {ops && change && (
+        <span className="font-mono text-[11px] font-semibold whitespace-nowrap text-warning-foreground tabular-nums">
+          → {roomsShort(change.to)} · {t.roomsPending}
+        </span>
+      )}
+      {drift && (
+        <div role="alert" className="mt-0.5 flex max-w-48 flex-col gap-1 rounded-sm border border-destructive/60 bg-destructive/10 p-1 text-[10px]">
+          <span className="font-bold text-destructive">
+            <AlertTriangle className="mr-0.5 inline size-3" aria-hidden="true" />
+            {t.ruleDriftTitle}
+          </span>
+          <span>
+            {t.ruleDriftDesc(roomsShort(drift.target), roomsShort(reservation.rooms), formatShortDate(drift.version.at.slice(0, 10), lang))}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="destructive"
+            onClick={() => {
+              updateReservation(
+                reservation.id,
+                buildRoomUpdate(
+                  reservation,
+                  { rooms: drift.target, pax: drift.version.pax ?? reservation.pax, tc: drift.version.tc ?? reservation.tc, source: drift.version.source as RoomSource, fileName: drift.version.fileName },
+                  'ops',
+                ),
+              )
+              toast.success(t.ruleDriftReopened, { description: reservation.groupName })
+            }}
+          >
+            {t.ruleDriftReopen}
+          </Button>
+        </div>
+      )}
     </div>
+  )
+}
+
+/** Operations: the rooms this hotel holds for the group now, and the new rooms while a change is asked. */
+function StayRoomsChip({ reservation, hotelId }: { reservation: Reservation; hotelId: string }) {
+  const { t } = useApp()
+  const { held, pending } = hotelHeldRooms(reservation, hotelId)
+  const changed = hasOpenRoomChange(reservation) && !pending
+  return (
+    <span
+      title={t.roomsHeldTitle}
+      className={cn(
+        'shrink-0 self-center rounded-sm border px-1 py-px font-mono text-[10px] font-semibold tabular-nums',
+        pending ? 'border-warning/60 bg-warning/15 text-warning-foreground' : 'border-success/40 text-success',
+      )}
+    >
+      {roomsShort(held)}
+      {pending && ` → ${roomsShort(pending)} ${t.roomsPending}`}
+      {changed && ` ✓ ${t.roomsAccepted}`}
+    </span>
   )
 }

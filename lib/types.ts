@@ -306,11 +306,14 @@ export interface HotelPenalty {
 
 export interface RoomVersion {
   at: string
-  source: RoomSource | 'applied'
+  /** 'dismissed': the manager closed the change to `rooms` without applying it, with the reason in `note`. */
+  source: RoomSource | 'applied' | 'dismissed'
   rooms: RoomCounts
   pax?: number
   tc?: number
   fileName?: string
+  note?: string
+  byName?: string
 }
 
 /** Agency asked to cancel a booking that is already with the hotels; operations handle it. */

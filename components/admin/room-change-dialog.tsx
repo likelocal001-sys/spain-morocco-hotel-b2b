@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { BedDouble, Copy, History, Mail, MailCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatShortDate, getStays } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
@@ -45,6 +47,9 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
   const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
   const agencyRef = useAgencyRef()
   const [replying, setReplying] = useState<HotelGroup | null>(null)
+  // Closing the change unapplied is the manager's, with the reason kept in the history.
+  const [dismissing, setDismissing] = useState(false)
+  const [dismissNote, setDismissNote] = useState('')
   const r = reservations.find((x) => x.id === reservationId)
   if (!r?.roomChange) return null
   const change = r.roomChange
@@ -245,7 +250,9 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                   {formatShortDate(v.at.slice(0, 10), lang)} ·{' '}
                   {v.source === 'applied'
                     ? t.roomHistoryApplied
-                    : v.source === 'status'
+                    : v.source === 'dismissed'
+                      ? t.roomHistoryDismissed(v.byName ?? '', v.note ?? '')
+                      : v.source === 'status'
                       ? t.paxKindStatus
                       : v.source === 'rooming'
                         ? t.paxKindRooming
@@ -266,20 +273,46 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
         )}
         {!allUpdated && !myDone && <p className="text-xs font-medium text-destructive">{t.roomChangeAllFirst}</p>}
 
+        {dismissing && change && (
+          <div className="flex flex-col gap-1.5 rounded-md border border-destructive/50 bg-destructive/5 p-2.5">
+            <Label htmlFor="rc-dismiss" className="text-xs font-semibold">
+              {t.roomChangeDismissReason}
+            </Label>
+            <p className="text-[11px] text-muted-foreground">{t.roomChangeDismissHint}</p>
+            <Textarea id="rc-dismiss" value={dismissNote} onChange={(e) => setDismissNote(e.target.value)} rows={2} className="text-xs" />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setDismissing(false)}>
+                {t.cancel}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={dismissNote.trim().length < 3}
+                onClick={() => {
+                  updateReservation(r.id, {
+                    roomChange: undefined,
+                    roomHistory: [
+                      ...(r.roomHistory ?? []),
+                      { at: new Date().toISOString(), source: 'dismissed', rooms: change.to, note: dismissNote.trim(), byName: profile.fullName || profile.email },
+                    ],
+                  })
+                  toast(t.roomChangeDismissed, { description: r.id })
+                  onClose()
+                }}
+              >
+                {t.roomChangeDismissConfirm}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={onClose}>
             {t.rwCloseWindow}
           </Button>
           {/* Dropping the whole request would drop the other people's hotels too: the manager only. */}
           {profile.role === 'admin' && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                updateReservation(r.id, { roomChange: undefined })
-                toast(t.roomChangeDismissed, { description: r.id })
-                onClose()
-              }}
-            >
+            <Button variant="outline" onClick={() => setDismissing(true)}>
               {t.roomChangeDismiss}
             </Button>
           )}

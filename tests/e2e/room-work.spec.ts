@@ -254,6 +254,59 @@ test("each person's warning closes once their own hotels are done, whatever othe
   await ctx.close()
 })
 
+test('a room change closed unapplied is flagged until reopened; closing it needs a reason', async ({ browser }) => {
+  const proof = { at: '2026-12-02T10:00:00Z', byId: USERS.staff.id, byName: 'Said', evidence: { name: 'bloqueo.png', size: 3, path: 'evidence/b.png' } }
+  // 20 guests: 12 twins by the rule, but the booking still holds 15 (the change was closed).
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      status: 'in_progress',
+      checkIn: '2027-03-10',
+      checkOut: '2027-03-12',
+      pax: 20,
+      rooms: { single: 3, twin: 15, triple: 0 },
+      stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e' }],
+      negotiation: { 'E2E-2-s1': { steps: ['optionHeld'], checks: { optionHeld: proof }, release: { days: 21, policy: '21 días', at: proof.at, byName: 'Said' } } },
+      roomHistory: [{ at: '2026-12-23T11:52:10.631Z', source: 'status', pax: 20, rooms: { single: 3, twin: 12, triple: 0 }, fileName: '붙여넣은 모객현황표' }],
+    },
+  })
+  const ctx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(ctx, 'admin')
+  const page = await ctx.newPage()
+  await page.goto('/')
+  const row = page.getByRole('row').filter({ hasText: 'E2E-2' })
+  // Operations read the rooms as 3S / 15D, at the group and at each booked hotel.
+  await expect(row.getByText('3S / 15D').first()).toBeVisible()
+  await expect(row.getByTitle('이 호텔에 예약된 객실')).toHaveText('3S / 15D')
+  const alert = row.getByRole('alert').filter({ hasText: '규칙과 다름' })
+  await expect(alert).toContainText('규칙 객실 3S / 12D · 지금 예약 3S / 15D')
+  await alert.getByRole('button', { name: '변경 요청 다시 열기' }).click()
+  // Reopened, it is a room change like any other: the warning comes up with the hotel to write to.
+  const gate = page.getByRole('dialog', { name: /^객실 변경 1건/ })
+  await expect(gate).toContainText('Hotel Prueba')
+  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
+  await expect(alert).toBeHidden()
+  await expect(row.getByTitle('이 호텔에 예약된 객실')).toHaveText('3S / 15D → 3S / 12D 요청 중')
+  await expect
+    .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange)
+    .toMatchObject({ status: 'open', from: { twin: 15 }, to: { twin: 12 } })
+
+  // The manager may close it unapplied, only with a reason; then it is settled, not flagged.
+  // The lowered warning stays bottom-right; it opens the change.
+  await page.getByRole('button', { name: '처리하기' }).first().click()
+  const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
+  await dialog.getByRole('button', { name: '내가 담당하기' }).click()
+  await dialog.getByRole('button', { name: '요청 닫기' }).click()
+  await expect(dialog.getByRole('button', { name: '적용하지 않고 닫기' })).toBeDisabled()
+  await dialog.getByLabel('닫는 이유 (필수 · 기록에 남습니다)').fill('고객사가 15실 유지 요청')
+  await dialog.getByRole('button', { name: '적용하지 않고 닫기' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(row.getByRole('alert').filter({ hasText: '규칙과 다름' })).toHaveCount(0)
+  const history = (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomHistory
+  expect(history.at(-1)).toMatchObject({ source: 'dismissed', note: '고객사가 15실 유지 요청', rooms: { twin: 12 } })
+  await ctx.close()
+})
+
 /** The attendance reminder can sit under the urgent warning: its "later" button is pressed directly. */
 async function later(page: import('@playwright/test').Page) {
   // Under a modal it is aria-hidden: found with hidden elements included.

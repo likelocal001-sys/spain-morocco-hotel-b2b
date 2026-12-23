@@ -2047,6 +2047,35 @@ test.describe('hotel invoice', () => {
     const lines = check.getByLabel('시스템 예상 금액')
     await expect(lines).toContainText('트윈 10실 × €110.00 × 2박 = €2,200.00')
     await expect(lines).toContainText('인보이스 예상 총액: €2,200.00')
+    // The PDF read by the AI (answer faked here): the lines are set against the system, each with what to fix.
+    let asked: { path?: string; strip?: string[] } = {}
+    await page.route('**/api/invoice/read', async (route) => {
+      asked = route.request().postDataJSON()
+      await route.fulfill({
+        json: {
+          reading: {
+            lines: [
+              { kind: 'room', roomType: 'twin', label: 'Doble', quantity: 10, nights: 2, unitPrice: 110, amount: 2200 },
+              { kind: 'room', roomType: 'single', label: 'Individual', quantity: 1, nights: 2, unitPrice: 90, amount: 180 },
+              { kind: 'cityTax', label: 'Tasa turística', quantity: 42, amount: 52.5 },
+            ],
+            total: 2432.5,
+            payments: [],
+          },
+          unverified: [],
+        },
+      })
+    })
+    const ai = check.getByRole('region', { name: 'AI가 읽은 인보이스 ↔ 시스템' })
+    await ai.getByRole('button', { name: 'AI로 인보이스 읽기' }).click()
+    await expect(ai).toContainText('FOC 무료 객실: 시스템 1실 · 인보이스 0실')
+    await expect(ai).toContainText('호텔이 FOC를 빼먹었습니다')
+    await expect(ai).toContainText('도시세 €52.50가 들어가 있습니다')
+    await expect(ai).toContainText('도시세를 빼면 €2,380.00')
+    await expect(ai).toContainText('트윈: 시스템 10실 · 인보이스 10실')
+    await expect(check.getByLabel('인보이스 총액 (세금 포함)')).toHaveValue('2432.5')
+    expect(asked.path).toMatch(/^evidence\/.+\.pdf$/)
+    expect(asked.strip).toContain('E2E-2')
     await check.getByLabel('인보이스 총액 (세금 포함)').fill('2380')
     await expect(check.getByRole('alert')).toContainText('€180.00 차이')
     // The difference is exactly the free single: the likely cause is named.

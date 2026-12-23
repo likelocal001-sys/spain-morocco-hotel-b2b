@@ -920,6 +920,7 @@ function StayCard({
               stay={stay}
               hotel={hotel}
               initial={invoicing.invoice}
+              files={recordFiles(invoicing)}
               onClose={() => setInvoicing(null)}
               onSave={(invoice) => {
                 onPatch(

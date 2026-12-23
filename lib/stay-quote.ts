@@ -4,7 +4,8 @@
 // nothing preselected, the email, and a confirmation.
 import { RATE_RANGE, rangeIn } from './hotel-rates'
 import type { Currency } from './currency'
-import type { AttachedFile, DepositPart, Reservation, RoomCounts, RoomType } from './types'
+import { validStage } from './release-terms'
+import type { AttachedFile, DepositPart, PenaltyStage, Reservation, RoomCounts, RoomType } from './types'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
@@ -23,6 +24,8 @@ export interface QuoteDraft {
   /** Release days and cancellation terms from the hotel's email: typed with every email. */
   releaseDays?: number
   cancelPolicy?: string
+  /** Penalties past the release, step by step (rows may be half typed). */
+  penaltyStages?: Partial<PenaltyStage>[]
 }
 
 export type QuoteProblem =
@@ -38,6 +41,7 @@ export type QuoteProblem =
   | { code: 'confirmByRange' }
   | { code: 'mailUrl' }
   | { code: 'releaseDays' }
+  | { code: 'penaltyStages' }
   | { code: 'cancelPolicy' }
   | { code: 'confirm' }
 
@@ -78,6 +82,7 @@ export function checkQuote(
   else if (q.confirmBy < today || q.confirmBy > checkIn) problems.push({ code: 'confirmByRange' })
   if (!validReleaseDays(q.releaseDays)) problems.push({ code: 'releaseDays' })
   if ((q.cancelPolicy?.trim().length ?? 0) < 3) problems.push({ code: 'cancelPolicy' })
+  if (!(q.penaltyStages ?? []).every(validStage)) problems.push({ code: 'penaltyStages' })
   if (q.mailUrl?.trim() && !/^https:\/\/\S+$/i.test(q.mailUrl.trim())) problems.push({ code: 'mailUrl' })
   if (!confirmed) problems.push({ code: 'confirm' })
   return problems

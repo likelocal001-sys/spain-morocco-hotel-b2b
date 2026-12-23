@@ -16,7 +16,8 @@ import { useApp } from '@/lib/store'
 import type { CheckRecord, HotelPenalty, Reservation, RoomWorkReply } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CheckItem } from './check-item'
-import { ReleaseTermsFields } from './release-terms-fields'
+import { ReleaseTermsFields, stagesToSave, stagesValid, type StageDraft } from './release-terms-fields'
+import { hotelTermsPatch } from '@/lib/release-terms'
 
 /**
  * The hotel's answer to a room change: yes or no, its email, the release terms written in it, and any penalty.
@@ -30,6 +31,7 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
   const [record, setRecord] = useState<CheckRecord | undefined>()
   const [days, setDays] = useState<number | undefined>()
   const [policy, setPolicy] = useState('')
+  const [stages, setStages] = useState<StageDraft[] | undefined>()
   const [hasPenalty, setHasPenalty] = useState(false)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -42,6 +44,7 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
     record: !record?.evidence,
     days: !validReleaseDays(days),
     policy: policy.trim().length < 3,
+    stages: !stagesValid(stages),
     amount: hasPenalty && !(penaltyAmount > 0),
     reason: hasPenalty && reason.trim().length < 3,
   }
@@ -55,7 +58,7 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
     const reply: RoomWorkReply = {
       result: result!,
       record: record!,
-      release: { days: days!, policy: policy.trim(), at, byName },
+      release: { days: days!, policy: policy.trim(), ...(stagesToSave(stages) ? { stages: stagesToSave(stages) } : {}), at, byName },
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(hasPenalty ? { penalty: { amount: penaltyAmount, reason: reason.trim() } } : {}),
     }
@@ -82,8 +85,9 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
       roomWork: { changeAt: r.roomChange.requestedAt, hotels },
       ...(penalty ? { penalties: [...(r.penalties ?? []), penalty] } : {}),
     })
-    // The hotel's record follows its latest email.
-    if (hotel.releaseDays !== days || hotel.cancellationPolicy !== policy.trim()) saveHotel({ ...hotel, releaseDays: days, cancellationPolicy: policy.trim() })
+    // The hotel's record follows its latest email, keeping its season table and full terms sheet.
+    const patch = hotelTermsPatch(hotel, days!, policy.trim())
+    if (patch) saveHotel({ ...hotel, ...patch })
     toast.success(penalty ? t.rwPenaltySent : t.rwReplySaved)
     onClose()
   }
@@ -114,13 +118,16 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
           <ReleaseTermsFields
             id="rw-release"
             hotel={hotel}
+            checkIn={group.stays[0].checkIn}
             days={days}
             policy={policy}
+            stages={stages}
             invalidDays={tried && problems.days}
             invalidPolicy={tried && problems.policy}
             onChange={(v) => {
               setDays(v.days)
               setPolicy(v.policy ?? '')
+              setStages(v.stages)
             }}
           />
 

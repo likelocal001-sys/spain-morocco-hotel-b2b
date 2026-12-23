@@ -26,6 +26,7 @@ import { canonicalCity, cityNeedsReview } from '@/lib/city-match'
 import { ChoiceButtons } from '@/components/choice-buttons'
 import { HOTEL_MANAGERS } from '@/lib/hotel-managed'
 import { downloadAttachment, uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { HotelReleaseSeasons, seasonsToSave, type SeasonDraft } from './hotel-release-seasons'
 import { BAN_BRANDS, banChanges, parseCodes } from '@/lib/hotel-bans'
 import { checkRates, cityTaxMode, hasRates, rateTermsChanged, termsKey, type RateProblem } from '@/lib/hotel-rates'
 
@@ -184,13 +185,15 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
   }
   const evidenceRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
-  async function attachEvidence(file: File | undefined) {
+  const termsRef = useRef<HTMLInputElement>(null)
+  const [seasons, setSeasons] = useState<SeasonDraft[]>(() => hotel?.releaseSeasons ?? [])
+  async function attachEvidence(file: File | undefined, key: 'ratesEvidence' | 'termsEvidence' = 'ratesEvidence') {
     if (!file) return
     const problem = validateAttachment(file, 'evidence')
     if (problem) return void toast.error(problem === 'type' ? t.evidenceFileError : t.errFileSize)
     setUploading(true)
     try {
-      set('ratesEvidence', await uploadAttachment(file, 'evidence'))
+      set(key, await uploadAttachment(file, 'evidence'))
       toast.success(t.rtEvidenceAttached)
     } catch {
       toast.error(t.uploadFailed)
@@ -263,6 +266,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
       ratesMailUrl: form.ratesMailUrl?.trim() || undefined,
       ...(ratesInPlay ? { ratesUpdatedAt: new Date().toISOString(), ratesUpdatedBy: profile.fullName || profile.email } : {}),
       releaseDays: form.releaseDays == null ? undefined : Math.max(0, Math.round(form.releaseDays)),
+      releaseSeasons: seasonsToSave(seasons),
+      depositPercent: form.depositPercent != null && form.depositPercent > 0 && form.depositPercent <= 100 ? form.depositPercent : undefined,
       cancellationPolicy: form.cancellationPolicy?.trim() || undefined,
       // 0 = this city has no tax: stored, so the sheet counts as filled in.
       cityTax: form.cityTax?.amount != null && form.cityTax.amount >= 0
@@ -960,7 +965,7 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
             <legend className="px-1 text-sm font-medium">{t.termsSection}</legend>
             <div className="flex flex-col gap-1">
               <Label htmlFor="h-release" className="text-xs">
-                {t.releaseDays}
+                {t.hsUsualRelease}
               </Label>
               <div className="flex items-center gap-2">
                 <Input
@@ -980,18 +985,65 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 {t.releaseDaysHint}
               </p>
             </div>
+            <HotelReleaseSeasons rows={seasons} onChange={setSeasons} />
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="h-deposit" className="text-xs">
+                {t.hsDeposit}
+              </Label>
+              <div className="flex items-center gap-1 text-xs">
+                <Input
+                  id="h-deposit"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={100}
+                  value={form.depositPercent ?? ''}
+                  onChange={(e) => set('depositPercent', numOrUndef(e.target.value))}
+                  className="w-20 font-mono"
+                />
+                %
+              </div>
+            </div>
             <div className="flex flex-col gap-1">
               <Label htmlFor="h-cancel-policy" className="text-xs">
                 {t.cancellationPolicy}
               </Label>
               <Textarea
                 id="h-cancel-policy"
-                rows={2}
+                rows={5}
                 value={form.cancellationPolicy ?? ''}
-                placeholder={t.cancellationPolicyPh}
+                placeholder={t.hsTermsPh}
                 onChange={(e) => set('cancellationPolicy', e.target.value)}
-                className="text-sm"
+                className="max-h-80 min-h-28 overflow-y-auto text-sm"
               />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium">{t.hsTermsFile}</span>
+              <input
+                ref={termsRef}
+                type="file"
+                accept="application/pdf,image/*"
+                className="sr-only"
+                aria-label={t.hsTermsFile}
+                onChange={(e) => {
+                  void attachEvidence(e.target.files?.[0], 'termsEvidence')
+                  e.target.value = ''
+                }}
+              />
+              <Button type="button" size="xs" variant="outline" disabled={uploading} onClick={() => termsRef.current?.click()}>
+                <Paperclip aria-hidden="true" />
+                {t.hsTermsAttach}
+              </Button>
+              {form.termsEvidence && (
+                <button
+                  type="button"
+                  onClick={() => form.termsEvidence && void downloadAttachment(form.termsEvidence)}
+                  className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+                >
+                  <FileCheck2 className="size-3.5" aria-hidden="true" />
+                  {form.termsEvidence.name}
+                </button>
+              )}
             </div>
             <div className="flex flex-col gap-1">
               <span className="text-xs font-medium">{t.foc}</span>

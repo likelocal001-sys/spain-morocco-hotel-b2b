@@ -1,5 +1,7 @@
 'use client'
 
+import { penaltyNow, releaseDaysFor } from '@/lib/release-terms'
+import { stageText } from './release-terms-fields'
 import { AlertTriangle, Bus, Clock, Coffee, Gift, Landmark, ScrollText } from 'lucide-react'
 import { nightsBetween } from '@/lib/format'
 import { formatMoney, hotelCurrency } from '@/lib/currency'
@@ -18,7 +20,7 @@ import {
   rateBoard,
 } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
-import type { BusAccess, Hotel, RoomCounts, Stay } from '@/lib/types'
+import type { BusAccess, Hotel, RoomCounts, Stay, ReleaseTerms } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 function Warn({ children }: { children: React.ReactNode }) {
@@ -46,11 +48,14 @@ export function HotelTermsPanel({
   stay,
   rooms,
   breakfast,
+  terms,
 }: {
   hotel: Hotel
   stay: Stay
   rooms: RoomCounts
   breakfast: boolean
+  /** This booking's own terms (typed from the hotel's email), over the hotel's usual ones. */
+  terms?: ReleaseTerms
 }) {
   const { t, lang } = useApp()
   const cur = hotelCurrency(hotel)
@@ -61,7 +66,9 @@ export function HotelTermsPanel({
   const meal = breakfastMismatch(hotel, breakfast, rooms, nights)
   const tax = cityTaxTotal(hotel, rooms, stay.checkIn, stay.checkOut)
   const foc = focRooms(hotel, rooms)
-  const release = daysToRelease(hotel, stay.checkIn)
+  const release = daysToRelease(hotel, stay.checkIn, undefined, terms?.days)
+  const releaseDays = terms?.days ?? releaseDaysFor(hotel, stay.checkIn)
+  const now = terms ? penaltyNow(terms, stay.checkIn) : undefined
   const bus = busAccessOf(hotel)
   const busLabel: Record<BusAccess, string> = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
   const badIban = Boolean(hotel.bank?.iban) && !ibanValid(hotel.bank!.iban)
@@ -111,9 +118,15 @@ export function HotelTermsPanel({
         {release != null && (
           <Row icon={ScrollText} label={t.releaseInfo}>
             <span className={cn('font-mono', release < 0 ? 'font-semibold text-destructive' : release <= 3 && 'font-semibold text-warning-foreground')}>
-              D-{hotel.releaseDays} · {release < 0 ? t.releasePast : `${release}${t.releaseLeft}`}
+              D-{releaseDays} · {release < 0 ? t.releasePast : `${release}${t.releaseLeft}`}
             </span>
-            {hotel.cancellationPolicy && ` · ${hotel.cancellationPolicy}`}
+            {now?.state === 'penalty' && now.stage && <b className="text-destructive"> · {t.rtPenaltyNow(stageText(now.stage, t, cur))}</b>}
+            {terms?.stages?.length ? ` · ${terms.stages.map((s) => stageText(s, t, cur)).join(' · ')}` : ''}
+            {(terms?.policy || hotel.cancellationPolicy) && (
+              <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap text-muted-foreground" title={terms?.policy || hotel.cancellationPolicy}>
+                {terms?.policy || hotel.cancellationPolicy}
+              </span>
+            )}
           </Row>
         )}
         {release == null && hotel.cancellationPolicy && (
@@ -145,14 +158,18 @@ export function HotelTermsPanel({
 }
 
 /** Red box for room reductions / cancellations once the hotel's release date has passed. */
-export function ReleaseWarning({ hotel, checkIn, className }: { hotel?: Hotel; checkIn: string; className?: string }) {
+/** Past the release: reducing or cancelling now costs, and how much when the booking's steps say so. */
+export function ReleaseWarning({ hotel, checkIn, terms, className }: { hotel?: Hotel; checkIn: string; terms?: ReleaseTerms; className?: string }) {
   const { t } = useApp()
-  if (!hotel || !pastRelease(hotel, checkIn)) return null
+  if (!hotel || !pastRelease(hotel, checkIn, undefined, terms?.days)) return null
+  const now = terms ? penaltyNow(terms, checkIn) : undefined
+  const cur = hotelCurrency(hotel)
   return (
     <div className={className}>
       <Warn>
-        {t.releasePastWarn} (D-{hotel.releaseDays})
-        {hotel.cancellationPolicy && ` · ${t.cancellationPolicy}: ${hotel.cancellationPolicy}`}
+        {t.releasePastWarn} (D-{terms?.days ?? releaseDaysFor(hotel, checkIn)})
+        {now?.state === 'penalty' && now.stage && <b> · {t.rtPenaltyNow(stageText(now.stage, t, cur))}</b>}
+        {!(now?.state === 'penalty' && now.stage) && (terms?.policy || hotel.cancellationPolicy) && ` · ${t.cancellationPolicy}: ${terms?.policy || hotel.cancellationPolicy}`}
       </Warn>
     </div>
   )

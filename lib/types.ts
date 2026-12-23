@@ -119,9 +119,27 @@ export interface DepositPart {
 export interface ReleaseTerms {
   /** Rooms can be reduced or cancelled without penalty up to this many days before arrival. */
   days: number
+  /** The hotel's own wording, pasted whole. */
   policy: string
+  /** The penalties after the release date, step by step, as the system reads them. */
+  stages?: PenaltyStage[]
   at: string
   byName: string
+}
+
+/** What the hotel charges for rooms cancelled or reduced within `daysBefore` days of arrival. */
+export interface PenaltyStage {
+  daysBefore: number
+  kind: 'percent' | 'nights' | 'amount'
+  value: number
+}
+
+/** A hotel's release for arrivals between two dates (seasons, holidays): the longest one that applies wins. */
+export interface ReleaseSeason {
+  from: string
+  to: string
+  days: number
+  label?: string
 }
 
 export interface StayNegotiation {
@@ -555,9 +573,16 @@ export interface Hotel {
   banHistory?: HotelBanChange[]
   /** Breakfast per person per night when it is not included. */
   breakfastPrice?: number
-  /** Rooms can be released without penalty up to this many days before arrival. */
+  /** Rooms can be released without penalty up to this many days before arrival (outside any season below). */
   releaseDays?: number
+  /** Releases that differ by arrival date (high season, holidays…). */
+  releaseSeasons?: ReleaseSeason[]
+  /** The hotel's terms as written (release, cancellation, deposit), pasted whole. */
   cancellationPolicy?: string
+  /** The hotel's terms sheet (PDF or capture). */
+  termsEvidence?: AttachedFile
+  /** Deposit asked to confirm the group, in % of the stay. */
+  depositPercent?: number
   cityTax?: CityTax
   foc?: FocRule
   busAccess?: BusAccess

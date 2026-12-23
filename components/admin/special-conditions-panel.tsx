@@ -1,6 +1,6 @@
 'use client'
 
-import { CheckCircle2, ShieldAlert } from 'lucide-react'
+import { ShieldAlert } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import {
@@ -32,27 +32,6 @@ export function ConditionStateChip({ state }: { state: ConditionState }) {
     >
       {t[`condState_${state}`]}
     </span>
-  )
-}
-
-/** Pipeline badge: how many special conditions are still open. Renders nothing without conditions. */
-export function ConditionsBadge({ reservation, onClick }: { reservation: Reservation; onClick?: () => void }) {
-  const { t, hotelById } = useApp()
-  const total = reservation.specialConditions?.length ?? 0
-  if (!total) return null
-  const open = openConditions(reservation, hotelById).length
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'mt-1 flex w-fit items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-        open ? 'bg-destructive text-white' : 'bg-success/15 text-success',
-      )}
-    >
-      {open ? <ShieldAlert className="size-3" aria-hidden="true" /> : <CheckCircle2 className="size-3" aria-hidden="true" />}
-      {open ? `${t.conditionsOpen} ${open}/${total}` : `${t.conditionsDone} ${total}`}
-    </button>
   )
 }
 

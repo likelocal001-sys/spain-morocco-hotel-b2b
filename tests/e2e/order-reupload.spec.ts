@@ -118,11 +118,12 @@ test('uploading the order again updates the booking already placed; the sheet op
   await expect(viewer).toContainText('125%')
   await context.close()
 
-  // Operations open the same sheet from the pipeline.
+  // Operations open the same sheet from the booking's workspace.
   const ops = await browser.newContext({ viewport: { width: 1400, height: 1000 } })
   await signIn(ops, 'admin')
   const opsPage = await ops.newPage()
   await opsPage.goto('/')
+  await opsPage.getByRole('row').filter({ hasText: 'TON 1002 57 TW' }).getByRole('button', { name: 'TON 1002 57 TW' }).click()
   await opsPage.getByRole('button', { name: '수배서 · 시트 1002' }).click()
   await expect(opsPage.getByRole('dialog').getByRole('table', { name: '1002' })).toContainText('HOTEL')
   await ops.close()

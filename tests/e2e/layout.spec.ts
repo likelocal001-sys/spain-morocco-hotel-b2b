@@ -68,10 +68,12 @@ for (const lang of ['ko', 'es']) {
       await page.waitForTimeout(500)
       expect(await page.evaluate(cutOff), await tabs.nth(i).innerText()).toEqual([])
     }
-    // The order schedule opened under a booking.
+    // The order schedule, opened in the booking's workspace.
     await page.getByRole('tab', { name: /예약 파이프라인|Pipeline de reservas/ }).click()
-    await page.getByRole('button', { name: /수배서 일정|Itinerario/ }).first().click()
-    await expect(page.getByRole('region').filter({ hasText: 'DAY 7' }).or(page.getByRole('region').filter({ hasText: 'DÍA 7' }))).toBeVisible()
+    await page.getByRole('row').filter({ hasText: 'Proof Group' }).getByRole('button', { name: 'Proof Group' }).click()
+    const ws = page.getByRole('dialog', { name: 'Proof Group' })
+    await ws.getByRole('button', { name: /수배서 일정|Itinerario/ }).click()
+    await expect(ws.getByRole('region').filter({ hasText: 'DAY 7' }).or(ws.getByRole('region').filter({ hasText: 'DÍA 7' }))).toBeVisible()
     expect(await page.evaluate(cutOff), 'schedule').toEqual([])
   })
 

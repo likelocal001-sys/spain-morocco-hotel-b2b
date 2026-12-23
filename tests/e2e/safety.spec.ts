@@ -597,6 +597,8 @@ test.describe('special requests on the lists', () => {
       await signIn(context, who)
       const page = await context.newPage()
       await page.goto('/')
+      // Operations read it in the booking's workspace.
+      if (who === 'admin') await page.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Claim Group' }).click()
       const box = page.getByRole('note', { name: '특별 요청 · 꼭 확인' })
       await expect(box).toBeVisible()
       await expect(box).toContainText('특별 요청 · 꼭 확인 3')
@@ -624,6 +626,7 @@ test.describe('special requests on the lists', () => {
       await signIn(context, who)
       const page = await context.newPage()
       await page.goto('/')
+      if (who === 'admin') await page.getByRole('row').filter({ hasText: 'Claim Group' }).getByRole('button', { name: 'Claim Group' }).click()
       const box = page.getByRole('note', { name: 'Peticiones especiales · revisar' })
       await expect(box).toBeVisible()
       const size = (await box.boundingBox())!
@@ -656,9 +659,10 @@ test.describe('cancelling a confirmed booking', () => {
     const ops = await opsContext.newPage()
     await ops.goto('/')
     const opsRow = ops.getByRole('row').filter({ hasText: 'Claim Group' })
-    // The action button stays locked for anyone but the assignee; the flashing badge opens it for all.
+    // The action button stays locked for anyone but the assignee; the task list opens it.
     await expect(opsRow.getByRole('button', { name: '취소 요청 처리' })).toBeVisible()
-    await opsRow.getByRole('button', { name: /^취소 요청 ·/ }).click()
+    await ops.getByRole('tab', { name: /^내 할 일/ }).click()
+    await ops.getByRole('region', { name: /할 일/ }).getByRole('listitem').filter({ hasText: 'Claim Group' }).filter({ hasText: '여행사 취소 요청 처리' }).getByRole('button', { name: '취소 요청 처리' }).click()
     await expect(ops.getByRole('dialog')).toContainText('고객사 취소 요청')
     await expect(ops.getByRole('dialog')).toContainText('모객 미달로 출발 취소')
     await opsContext.close()
@@ -902,11 +906,11 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await signIn(opsContext, 'admin')
     const ops = await opsContext.newPage()
     await ops.goto('/')
-    // The new room change raises its window for the manager (a city nobody owns): lowered to read the list.
-    await ops.getByRole('dialog', { name: /^객실 변경 1건/ }).getByRole('button', { name: /아래로 내리기/ }).click()
     const opsRow = ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
-    await expect(opsRow).toContainText('출발 확정 · 디파짓 가능')
     await expect(opsRow).toContainText('현재 인원7명')
+    await opsRow.getByRole('button', { name: 'TON 0119 96 OZR' }).click()
+    await expect(ops.getByRole('dialog', { name: 'TON 0119 96 OZR' })).toContainText('출발 확정 · 디파짓 가능')
+    await ops.keyboard.press('Escape')
     await expect(ops.getByRole('row').filter({ hasText: 'TON 0117 25 OZR' })).toContainText('▼ -2')
     await opsContext.close()
   })
@@ -972,7 +976,6 @@ test.describe('D-30 출확 check', () => {
     await expect(panel).toContainText('D-25')
     // Groups further out are not in the list.
     await expect(panel).not.toContainText('E2E-1')
-    await expect(ops.getByRole('row').filter({ hasText: 'TON 0103 77 Soon' })).toContainText('출확 확인 D-25')
     await panel.getByRole('button', { name: '고객사에 확인 요청' }).click()
     await expect(panel).toContainText('확인 요청함')
     await expect
@@ -1019,7 +1022,8 @@ test.describe('order file and the block rule from the first day', () => {
     await signIn(opsContext, 'admin')
     const ops = await opsContext.newPage()
     await ops.goto('/')
-    await expect(ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' }).getByRole('button', { name: /수배서 · 시트 0119/ })).toBeVisible()
+    await ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' }).getByRole('button', { name: 'TON 0119 96 OZR' }).click()
+    await expect(ops.getByRole('dialog', { name: 'TON 0119 96 OZR' }).getByRole('button', { name: /수배서 · 시트 0119/ })).toBeVisible()
     await opsContext.close()
 
     const context = await browser.newContext({ deviceScaleFactor: 1 })
@@ -1574,6 +1578,8 @@ test.describe('agency approval of booked hotels', () => {
     await signIn(opsCtx, 'admin')
     const ops = await opsCtx.newPage()
     await ops.goto('/')
+    // The agency's news heads the task list.
+    await ops.getByRole('tab', { name: /^내 할 일/ }).click()
     const decided = ops.getByRole('alertdialog', { name: '거부 1건' })
     await expect(decided).toContainText('조식이 없어서 안 됩니다')
     await decided.getByRole('button', { name: '대화' }).click()
@@ -1712,7 +1718,8 @@ test.describe('agency approval of booked hotels', () => {
     await opsPage.getByRole('tab', { name: '호텔 문의' }).click()
     await expect(opsPage.getByRole('heading', { name: /고객사 확정 대기 · 거부/ })).toBeVisible()
     await expect(opsPage.getByText('고객사 거부: 시내에서 너무 멉니다')).toBeVisible()
-    // A popup at the bottom right tells operations, with the agency's reason, until they mark it seen.
+    // The task list tells operations, with the agency's reason, until they mark it seen.
+    await opsPage.getByRole('tab', { name: /^내 할 일/ }).click()
     const decided = opsPage.getByRole('alertdialog', { name: '고객사 확정 2건 · 거부 1건' })
     await expect(decided).toBeVisible()
     await expect(decided).toContainText('시내에서 너무 멉니다')
@@ -1783,7 +1790,9 @@ test.describe('special dates', () => {
     await page.getByRole('button', { name: '추가', exact: true }).click()
     await expect(page.getByText('국왕컵 결승 테스트').first()).toBeVisible()
     await page.getByRole('tab', { name: /예약 관리|파이프라인/ }).first().click()
-    await expect(rowOf(page, 'E2E-1')).toContainText('국왕컵 결승 테스트')
+    // Shown in the booking's workspace.
+    await page.getByRole('button', { name: 'Proof Group' }).click()
+    await expect(page.getByRole('dialog', { name: 'Proof Group' })).toContainText('국왕컵 결승 테스트')
   })
 })
 
@@ -2612,6 +2621,7 @@ test.describe('Moroccan hotels are checked inside', () => {
     await signIn(opsCtx, 'admin')
     const ops = await opsCtx.newPage()
     await ops.goto('/')
+    await ops.getByRole('tab', { name: /^내 할 일/ }).click()
     const popup = ops.getByRole('alertdialog', { name: /모로코 호텔 확인 1건/ })
     await expect(popup).toContainText('모로코 호텔 확인을 요청드립니다')
     await popup.getByRole('button', { name: '호텔 확인하기' }).click()

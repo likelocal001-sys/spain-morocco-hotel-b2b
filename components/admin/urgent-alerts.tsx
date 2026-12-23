@@ -1,9 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BedDouble, BellRing, PencilLine, Siren, UserRound } from 'lucide-react'
+import { Siren } from 'lucide-react'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
 import { unassignedSoon } from '@/lib/assignee'
 import { unseenRevisions } from '@/lib/format'
 import { URGENT_TOAST_ID, useApp } from '@/lib/store'
@@ -162,74 +161,6 @@ export function useUrgentWatcher(onOpen: (focus: UrgentFocus) => void) {
       document.title = document.title.replace(/^🔴 \(\d+\) /, '')
     }
   }, [total])
-}
-
-/** Sticky red banner on every operations tab while anything urgent is open. */
-export function UrgentBanner({ onOpen }: { onOpen: (focus: UrgentFocus) => void }) {
-  const { t } = useApp()
-  const { cancel, revision, room, soon, unassigned, total } = useUrgentItems()
-  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default')
-
-  useEffect(() => {
-    setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
-  }, [])
-
-  if (!total) return null
-  return (
-    <div
-      role="alert"
-      className="sticky top-2 z-30 flex flex-col gap-3 rounded-lg border-2 border-destructive bg-destructive px-4 py-3 text-white shadow-lg sm:flex-row sm:items-center"
-    >
-      <span className="flex items-center gap-2.5">
-        <Siren className="size-6 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-        <span className="flex flex-col">
-          <span className="text-base font-bold">{t.urgentTitle}</span>
-          <span className="text-xs text-white/85">{t.urgentDesc}</span>
-          {soon.length > 0 && (
-            <span className="mt-1 w-fit rounded-sm bg-white px-2 py-0.5 text-xs font-bold text-destructive">
-              {t.urgentSoon} {soon.length}
-            </span>
-          )}
-        </span>
-      </span>
-      <span className="flex flex-wrap gap-2 sm:ml-auto">
-        {cancel.length > 0 && (
-          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('cancel')}>
-            <BellRing aria-hidden="true" />
-            {t.cancelRequested} {cancel.length}
-          </Button>
-        )}
-        {room.length > 0 && (
-          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('room')}>
-            <BedDouble aria-hidden="true" />
-            {t.roomChangeBadge} {room.length}
-          </Button>
-        )}
-        {revision.length > 0 && (
-          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('revision')}>
-            <PencilLine aria-hidden="true" />
-            {t.urgentRevision} {revision.length}
-          </Button>
-        )}
-        {unassigned.length > 0 && (
-          <Button size="sm" className="bg-white font-bold text-destructive hover:bg-white/90" onClick={() => onOpen('unassigned')}>
-            <UserRound aria-hidden="true" />
-            {t.urgentUnassigned} {unassigned.length}
-          </Button>
-        )}
-        {permission === 'default' && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="border-white/60 bg-transparent text-white hover:bg-white/10 hover:text-white"
-            onClick={async () => setPermission(await Notification.requestPermission())}
-          >
-            {t.urgentEnableNotify}
-          </Button>
-        )}
-      </span>
-    </div>
-  )
 }
 
 /** "긴급 D-3" next to an open change when check-in is 7 days away or less. */

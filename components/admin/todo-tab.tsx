@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { CancelRequestDialog } from './cancel-request-dialog'
 import { ConfirmDialog } from './confirm-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
+import { ReleaseTermsDialog, type MissingTerms } from './release-terms-dialog'
 import { RoomChangeDialog } from './room-change-dialog'
 import { SpanishEmailDialog } from './spanish-email-dialog'
 
@@ -47,6 +48,7 @@ export function TodoTab() {
   const [viewing, setViewing] = useState<string | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
+  const [terms, setTerms] = useState<MissingTerms | null>(null)
   const [roomChangeId, setRoomChangeId] = useState<string | null>(null)
   const [cancelReqId, setCancelReqId] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<Reservation | null>(null)
@@ -173,6 +175,7 @@ export function TodoTab() {
                 onOpen={() => {
                   if (x.kind === 'roomRequest' || x.kind === 'roomReply') setRoomChangeId(x.r.id)
                   else if (x.kind === 'cancelRequest') setCancelReqId(x.r.id)
+                  else if (x.kind === 'releaseTerms' && x.stay && x.hotel) setTerms({ r: x.r, stay: x.stay, hotel: x.hotel })
                   else setWorkspaceId(x.r.id)
                 }}
               />
@@ -196,6 +199,7 @@ export function TodoTab() {
           }}
         />
       )}
+      {terms && <ReleaseTermsDialog item={terms} onClose={() => setTerms(null)} />}
       {confirming && <ConfirmDialog reservation={confirming} onClose={() => setConfirming(null)} />}
       {emailing && <SpanishEmailDialog reservation={emailing} onClose={() => setEmailing(null)} />}
       {roomChangeId && <RoomChangeDialog reservationId={roomChangeId} onClose={() => setRoomChangeId(null)} />}

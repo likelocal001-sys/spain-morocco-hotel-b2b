@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, BellRing, Check, Copy, X } from 'lucide-react'
+import { AlertTriangle, BellRing, Check, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -38,7 +38,7 @@ function formatTimestamp(iso: string, lang: Lang) {
   }).format(new Date(iso))
 }
 
-export function RevisionPanel({ reservation }: { reservation: Reservation }) {
+export function RevisionPanel({ reservation, canAct = true }: { reservation: Reservation; canAct?: boolean }) {
   const { t, lang, acknowledgeRevisions } = useApp()
   const revisions = reservation.revisions ?? []
   if (revisions.length === 0) return null
@@ -66,7 +66,7 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
             </span>
           )}
         </h3>
-        {unseen.length > 0 && (
+        {canAct && unseen.length > 0 && (
           <Button
             size="sm"
             onClick={() => {
@@ -81,7 +81,7 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
       </div>
 
       {pending.map((rev) => (
-        <ProposalCard key={rev.id} reservation={reservation} revision={rev}>
+        <ProposalCard key={rev.id} reservation={reservation} revision={rev} canAct={canAct}>
           {revisionDiff(rev)}
         </ProposalCard>
       ))}
@@ -105,10 +105,6 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
   // every render, rebuilt each time (every 30 s refresh), and the text being selected would be lost.
   function revisionDiff(revision: Revision, muted = false) {
     const changes = diffSnapshots(revision.before, revision.after)
-    const text = [
-      formatTimestamp(revision.at, lang),
-      ...changes.map((c) => `${c.label}\n${t.beforeLabel}: ${c.before.join(' / ')}\n${t.afterLabel}: ${c.after.join(' / ')}`),
-    ].join('\n')
     return (
       <div key={revision.id} className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3 select-text', muted && 'opacity-80')}>
         <span className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
@@ -121,19 +117,6 @@ export function RevisionPanel({ reservation }: { reservation: Reservation }) {
             </span>
           )}
           {revision.decidedBy && <span>· {revision.decidedBy}</span>}
-          <button
-            type="button"
-            onClick={() =>
-              navigator.clipboard.writeText(text).then(
-                () => toast.success(t.copied),
-                () => toast.error(t.copyFailed),
-              )
-            }
-            className="ml-auto flex items-center gap-1 rounded-sm border px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground hover:text-foreground"
-          >
-            <Copy className="size-3" aria-hidden="true" />
-            {t.copy}
-          </button>
         </span>
         <dl className="flex flex-col gap-2">
           {changes.map((c) => (
@@ -223,10 +206,13 @@ function ProposalCard({
   reservation: r,
   revision: rev,
   children,
+  canAct,
 }: {
   reservation: Reservation
   revision: Revision
   children: React.ReactNode
+  /** Only the booking's assignee confirms hotels and approves; others read and copy. */
+  canAct: boolean
 }) {
   const { t, lang, profile, hotelById, updateReservation } = useApp()
   const [rejecting, setRejecting] = useState(false)
@@ -259,6 +245,7 @@ function ProposalCard({
 
       {children}
 
+      <div inert={!canAct} className="contents">
       <section className="flex flex-col gap-2">
         <h4 className="text-xs font-semibold">
           {t.proposalHotels} ({hotels.length})
@@ -335,6 +322,7 @@ function ProposalCard({
           </div>
         </ConfirmAction>
       )}
+      </div>
     </div>
   )
 }

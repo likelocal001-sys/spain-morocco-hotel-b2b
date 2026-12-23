@@ -270,6 +270,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
           </div>
         )}
         <HandleGuard reservation={r} allow={canWork(r, profile)}>
+        {/* Readable and copyable by everyone on the booking; only its assignee approves or marks it seen. */}
+        <RevisionPanel reservation={r} canAct={canHandle(r, profile)} />
         <div inert={!canHandle(r, profile)} className="contents">
 
         {!canHandle(r, profile) && (
@@ -277,7 +279,6 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             {t.cityOwnerScope(r.assignee?.name ?? t.assigneeNone)}
           </p>
         )}
-        <RevisionPanel reservation={r} />
 
         <SpecialConditionsPanel reservation={r} onSave={(patch) => save(patch, true)} />
 

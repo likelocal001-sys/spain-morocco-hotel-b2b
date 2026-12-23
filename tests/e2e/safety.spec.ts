@@ -1896,6 +1896,36 @@ test.describe('step 4 with a quote already saved', () => {
 })
 
 test.describe('agency changes', () => {
+  test('a city owner who is not the assignee can select and copy the change, without approving it', async ({ page, context }) => {
+    const ops = { id: ADMIN_ID, name: 'Ops Uno' }
+    const said = { id: USERS.staff.id, name: 'Said' }
+    const snap = (twin: number) => ({ rooms: { single: 3, twin, triple: 0 }, stays: [{ id: 'E2E-2-s1', city: 'Madrid', stars: 4, checkIn: '2027-03-10', checkOut: '2027-03-12', requestTags: [] }], requests: '', breakfast: true, groupName: 'Claim Group', specialConditions: [] })
+    await mock('/__edit', {
+      id: 'E2E-2',
+      patch: {
+        status: 'in_progress',
+        assignee: ops,
+        stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: said }],
+        revisions: [{ id: 'r1', at: '2026-12-09T11:45:20.990Z', seen: false, before: snap(15), after: snap(13) }],
+      },
+    })
+    await signIn(context, 'staff')
+    await page.goto('/')
+    const attendance = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다' }).getByRole('button', { name: /나중에/ })
+    await attendance.click()
+    await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
+    const panel = page.getByRole('dialog').locator('section[aria-labelledby="revision-title"]')
+    // Not inert: the text can be selected by dragging and copied.
+    const after = panel.getByText('Single 3 · Twin 13 · Triple 0')
+    await expect(after).toBeVisible()
+    expect(await after.evaluate((el) => el.closest('[inert]') === null)).toBe(true)
+    await after.selectText()
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('Twin 13')
+    await expect(panel.getByRole('button', { name: '복사', exact: true })).toHaveCount(0)
+    // Marking it seen stays with the assignee.
+    await expect(panel.getByRole('button', { name: '확인 완료', exact: true })).toHaveCount(0)
+  })
+
   test('"확인 완료" is saved even when the booking was saved elsewhere meanwhile; memo typing saves once per pause', async ({ page, context }) => {
     const me = { id: ADMIN_ID, name: 'Ops Uno' }
     const snap = (twin: number) => ({ rooms: { single: 3, twin, triple: 0 }, stays: [{ id: 'E2E-2-s1', city: 'Madrid', stars: 4, checkIn: '2027-03-10', checkOut: '2027-03-12', requestTags: [] }], requests: '', breakfast: true, groupName: 'Claim Group', specialConditions: [] })
@@ -1914,12 +1944,11 @@ test.describe('agency changes', () => {
     const dialog = page.getByRole('dialog')
     const row = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
 
-    // The change can be copied as text.
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-    await dialog.locator('section[aria-labelledby="revision-title"]').getByRole('button', { name: '복사', exact: true }).click()
-    await expect(page.getByText('클립보드에 복사되었습니다')).toBeVisible()
-    const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied).toContain('변경 전: Single')
+    // The change is copied by dragging over it (no copy button).
+    const changes = dialog.locator('section[aria-labelledby="revision-title"]')
+    await expect(changes.getByRole('button', { name: '복사', exact: true })).toHaveCount(0)
+    await changes.locator('dl').first().selectText()
+    const copied = await page.evaluate(() => window.getSelection()?.toString() ?? '')
     expect(copied).toContain('Twin 15')
     expect(copied).toContain('Twin 7')
 

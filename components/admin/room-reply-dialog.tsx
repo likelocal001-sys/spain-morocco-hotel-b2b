@@ -74,7 +74,11 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
           reason: reason.trim(),
         }
       : null
+    // The terms of this email are the stays' terms from now on.
+    const negotiation = { ...r.negotiation }
+    for (const st of group.stays) if (negotiation[st.id]) negotiation[st.id] = { ...negotiation[st.id], release: reply.release }
     updateReservation(r.id, {
+      negotiation,
       roomWork: { changeAt: r.roomChange.requestedAt, hotels },
       ...(penalty ? { penalties: [...(r.penalties ?? []), penalty] } : {}),
     })

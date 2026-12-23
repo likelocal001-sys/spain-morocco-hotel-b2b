@@ -235,7 +235,7 @@ test('agency billing details: a Spanish company gives its CIF (or NIF/NIE), chec
 })
 
 test('hotel emails: on behalf of TON TOUR, fixed payment lines with the invoicing details, Outlook signature after', async () => {
-  const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, requestSignature } = await import(
+  const { buildSpanishEmail, buildCancellationEmail, buildRoomChangeEmail, buildTransferEmail, buildInvoiceRequestEmail, requestSignature } = await import(
     '@/lib/hotel-emails'
   )
   const { buildInquiryEmail, buildReleaseEmail } = await import('@/lib/inquiries')
@@ -248,6 +248,7 @@ test('hotel emails: on behalf of TON TOUR, fixed payment lines with the invoicin
     buildRoomChangeEmail(r, group, r.rooms, { ...r.rooms, twin: 12 }, billing),
     buildTransferEmail(r, group, booking({ id: 'SPM-2611-200', groupName: 'KCT 0108 LM' }), r.stays![0], [], billing),
     buildInquiryEmail(completeHotel as Hotel, [{ r, stay: r.stays![0] }], billing),
+    buildInvoiceRequestEmail(r, group, billing),
   ]
   const fixed = 'Facturación y pago: directamente TON TOUR, como siempre.\nTarifas netas, sin comisión para Like Local.\n\nDatos de facturación de la agencia:\n• Razón social: TON EURASIA'
   for (const mail of mails) {
@@ -260,6 +261,11 @@ test('hotel emails: on behalf of TON TOUR, fixed payment lines with the invoicin
     assert.doesNotMatch(all, /Marruecos|Maroc|SPAIN HOTEL DESK/, 'the body never mentions Morocco')
   }
   const [request, , , transfer] = mails
+  // The invoice request asks, set apart, for an invoice without the city tax; the other emails do not.
+  const invoice = mails[5]
+  assert.match(invoice.subject, /\/ FACTURA$/)
+  assert.match(invoice.body, /\n\n\*\*\* IMPORTANTE – FACTURA SIN TASA TURÍSTICA \*\*\*\nPor favor, emitan la factura SIN incluir la tasa turística \(city tax\)/)
+  assert.doesNotMatch(request.body, /TASA TURÍSTICA/)
   assert.equal(request.subject, `${r.stays![0].city} / ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(r.stays![0].checkIn.slice(5, 7)) - 1]} / ${completeHotel.nameEs} / TON 1001 13 ML`)
   assert.match(request.body, /^Estimados:\n\nDe parte de TON TOUR, les solicitamos cotización para el siguiente grupo:/)
   assert.match(request.body, /TON 1001 13 ML {5}IN: \d\d\/[A-Z][a-z]{2} {5}OUT: \d\d\/[A-Z][a-z]{2} {5}REG: (AD|SA) {5}PAX: /)

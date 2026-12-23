@@ -2507,6 +2507,9 @@ test.describe('Moroccan hotels are checked inside', () => {
     await dialog.getByRole('button', { name: '확인 · 확정' }).click()
     await expect(ops.getByText('모로코 호텔을 확정했습니다')).toBeVisible()
     await expect(dialog.getByText('관리자 확정 · Ops Uno')).toBeVisible()
+    // Confirmed: the invoice can be asked for (without the city tax).
+    await expect(dialog.getByRole('button', { name: '인보이스 요청 메일 (스페인어)' })).toBeVisible()
+    await expect(dialog.getByText('도시세(시티택스)를 뺀 인보이스')).toBeVisible()
     const after = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
     expect(after.data.hotelApprovals['E2E-2-s2']).toMatchObject({ hotelId: 'h-ma', single: 700, twin: 900, deposit: 20, internal: true })
     await expect.poll(async () => (await mock('/__state')).notifications.find((n: { id: number }) => n.id === 90).read_at).not.toBeNull()

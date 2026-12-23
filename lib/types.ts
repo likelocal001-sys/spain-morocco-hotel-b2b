@@ -59,6 +59,17 @@ export interface CheckRecord {
   evidence?: AttachedFile
   /** More captures of the same email, in order. */
   extra?: AttachedFile[]
+  /** Step 5: the invoice's total as typed, checked against what the system expects. */
+  invoice?: InvoiceCheck
+}
+
+export interface InvoiceCheck {
+  /** The invoice's total (VAT included), in the stay's currency. */
+  total: number
+  /** What the system expected when it was checked (rates, free rooms, VAT). */
+  expected?: number
+  /** The totals differed: only the manager may accept it, with the reason. */
+  mismatch?: { reason: string; byId: string; byName: string }
 }
 
 /** What a hotel answered to one request of a stay. */
@@ -156,6 +167,8 @@ export interface StayNegotiation {
   rates?: Partial<Record<RoomType, number>>
   /** 'candidate': the rates are the ones the hotel gave for this group, chosen from the candidate list (lib/stay-quotes.ts). */
   ratesSource?: 'candidate'
+  /** The quote's rates include VAT (true) or have it added (false), as the hotel's email says. */
+  vatIncluded?: boolean
   /** Deposit the hotel asks for this booking, % of the total (0 = none). */
   deposit?: number
   /**
@@ -614,10 +627,14 @@ export interface CityTax {
   included?: boolean
 }
 
-/** e.g. 1 free room for every 20 paid. */
+/** e.g. 1 free room for every 20 rooms (or 20 guests) of the group. */
 export interface FocRule {
   every: number
   free: number
+  /** What `every` counts: the group's rooms (default) or its guests ("1 cada 20 personas"). */
+  basis?: 'rooms' | 'persons'
+  /** The room given free (the guide's or driver's): a single unless the hotel says otherwise. */
+  roomType?: RoomType
   note?: string
 }
 

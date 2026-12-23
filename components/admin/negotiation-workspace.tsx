@@ -34,8 +34,8 @@ import {
   OPTIONAL_STEPS,
   cityLabel,
 } from '@/lib/i18n'
-import { cityCurrency, currencyLabel, formatMoney } from '@/lib/currency'
-import { Money } from '@/components/money'
+import { cityCurrency, currencyLabel, formatMoney, type Currency } from '@/lib/currency'
+import { Money, useMoneyText } from '@/components/money'
 import { HotelMapButton, HotelMapEmbed, RouteLink } from '@/components/hotel-map'
 import { hasLocation } from '@/lib/maps'
 import { useApp } from '@/lib/store'
@@ -70,6 +70,7 @@ import { approvalState, confirmDeadline, daysToConfirm, internalCheck, recordFil
 import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
+import { InvoiceCheckDialog } from './invoice-check-dialog'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 import { StayQuotesPanel } from './stay-quotes'
 import { chooseQuotePatch, STAY_QUOTES_ENABLED, type StayQuote } from '@/lib/stay-quotes'
@@ -536,6 +537,8 @@ function StayCard({
   const breaks = hotel && !secured ? securingBreaks(reservation, hotelById, { [stay.id]: hotel.id }) : []
   const breaksText = breaks.length ? t.condBreaks(breaks.map((c) => gradeNeed(c, t, lang)).join(', ')) : ''
   const [quoting, setQuoting] = useState(false)
+  // Step 5: the invoice just attached (or the one there), waiting for its total to be checked.
+  const [invoicing, setInvoicing] = useState<CheckRecord | null>(null)
   const [blocking, setBlocking] = useState<Partial<StayNegotiation> | null>(null)
   const hotelRates = hotel?.rates ?? {}
   const isDefault = (type: RoomType) => hotelRates[type] != null && rateFor(type) === hotelRates[type]
@@ -882,12 +885,38 @@ function StayCard({
                     if (step === 'optionHeld' && on && breaksText) return void toast.error(breaksText, { duration: 12000 })
                     // Step 4 always goes through the quote: the email just attached is what the agency sees.
                     if (step === 'optionHeld' && on) setBlocking(patch)
+                    // The invoice counts only once its total is checked against the system.
+                    else if (step === 'invoiceReceived' && on && record) setInvoicing(record)
                     else onPatch(patch, true)
                   }}
                 />
               )
             })}
           </fieldset>
+
+          {hotel && negotiation.steps.includes('invoiceReceived') && negotiation.checks?.invoiceReceived && (
+            <InvoiceCheckLine record={negotiation.checks.invoiceReceived} currency={cur} onEdit={() => setInvoicing(negotiation.checks!.invoiceReceived!)} />
+          )}
+          {invoicing && hotel && (
+            <InvoiceCheckDialog
+              reservation={reservation}
+              stay={stay}
+              hotel={hotel}
+              initial={invoicing.invoice}
+              onClose={() => setInvoicing(null)}
+              onSave={(invoice) => {
+                onPatch(
+                  {
+                    steps: toggle<NegotiationStep>(negotiation.steps, 'invoiceReceived', true),
+                    checks: withRecord(negotiation.checks, 'invoiceReceived', { ...invoicing, invoice }),
+                  },
+                  true,
+                )
+                setInvoicing(null)
+                toast.success(t.ic.saved)
+              }}
+            />
+          )}
 
           {/* Once the hotel is confirmed, its invoice is asked for: without the city tax, to the agency's details. */}
           {hotel && approval === 'approved' && !negotiation.steps.includes('invoiceReceived') && (
@@ -965,5 +994,32 @@ function StayCard({
       </div>
       )}
     </li>
+  )
+}
+
+/** Under step 5: the invoice's total against the system's, or a warning that it was never checked. */
+function InvoiceCheckLine({ record, currency, onEdit }: { record: CheckRecord; currency: Currency; onEdit: () => void }) {
+  const { t, lang } = useApp()
+  const money = useMoneyText()
+  const check = record.invoice
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 text-[11px]',
+        !check || check.mismatch ? 'border-destructive/50 bg-destructive/10' : 'border-success/40 bg-success/10',
+      )}
+    >
+      {check ? (
+        <span className="font-mono font-medium">
+          {t.ic.shown(money(check.total, currency, lang), check.expected != null ? money(check.expected, currency, lang) : '—')}
+        </span>
+      ) : (
+        <span className="font-medium text-destructive">{t.ic.title}</span>
+      )}
+      {check?.mismatch && <span className="font-medium text-destructive">{t.ic.accepted(check.mismatch.byName, check.mismatch.reason)}</span>}
+      <Button type="button" variant="outline" size="xs" onClick={onEdit}>
+        {t.ic.edit}
+      </Button>
+    </div>
   )
 }

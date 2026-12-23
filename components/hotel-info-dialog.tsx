@@ -266,7 +266,7 @@ function HotelDetails({ hotel }: { hotel: Hotel }) {
         )}
         {hotel.foc && (
           <Item label={t.focInfo}>
-            {hotel.foc.every}:{hotel.foc.free}
+            {t.focRuleText(hotel.foc.every, hotel.foc.free, hotel.foc.basis === 'persons')} · {t.rtRoom[hotel.foc.roomType ?? 'single']}
             {hotel.foc.note && ` · ${hotel.foc.note}`}
           </Item>
         )}
@@ -299,7 +299,7 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
         {t.hotelBillTitle} <span className="font-normal text-muted-foreground">· {reservation.groupName}</span>
       </h3>
       <div className="flex flex-col gap-3">
-        {bill.stays.map(({ stay, nights, lines, total, complete }) => (
+        {bill.stays.map(({ stay, nights, lines, foc, vatAdded, total, complete }) => (
           <div key={stay.id}>
             <p className="mb-1 font-mono text-xs text-muted-foreground">
               {formatShortDate(stay.checkIn, lang)} → {formatShortDate(stay.checkOut, lang)} · {nights}
@@ -331,6 +331,26 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
                     </td>
                   </tr>
                 ))}
+                {foc && (
+                  <tr className="border-t text-success">
+                    <td className="py-1" colSpan={3}>
+                      {t.sq.focLine(foc.rooms, t.rtRoom[foc.type])}
+                    </td>
+                    <td className="py-1 text-right font-mono">
+                      − <Money amount={foc.amount} currency={cur} lang={lang} />
+                    </td>
+                  </tr>
+                )}
+                {vatAdded && (
+                  <tr className="border-t">
+                    <td className="py-1" colSpan={3}>
+                      {t.sq.vatLine(vatAdded.percent)}
+                    </td>
+                    <td className="py-1 text-right font-mono">
+                      + <Money amount={vatAdded.amount} currency={cur} lang={lang} />
+                    </td>
+                  </tr>
+                )}
                 {bill.stays.length > 1 && (
                   <tr className="border-t font-semibold">
                     <td className="py-1" colSpan={3}>

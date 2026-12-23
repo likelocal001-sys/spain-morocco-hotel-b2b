@@ -100,7 +100,7 @@ export function DepositList({
                         {l.amount !== undefined ? (
                           <>
                             <span className="block font-bold text-foreground">{money(l.amount, l.currency, lang)}</span>
-                            <span className="text-[10px] text-muted-foreground">{t.fin.depOfTotal(money(l.total, l.currency, lang))}</span>
+                            <span className="text-[10px] text-muted-foreground">{(l.invoiced ? t.fin.depOfInvoice : t.fin.depOfTotal)(money(l.total, l.currency, lang))}</span>
                           </>
                         ) : (
                           <span className="text-muted-foreground">{t.fin.depNoAmount}</span>

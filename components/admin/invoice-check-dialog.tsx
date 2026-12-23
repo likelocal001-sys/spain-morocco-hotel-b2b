@@ -1,0 +1,148 @@
+'use client'
+
+// Step 5: the hotel's invoice is only ticked once its total is typed and matches what the system expects (rates,
+// free rooms, VAT). A difference blocks operations; only the manager may accept one, with the reason.
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Money, useMoneyText } from '@/components/money'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { staffRef } from '@/lib/assignee'
+import { cityCurrency } from '@/lib/currency'
+import { expectedInvoice } from '@/lib/hotel-approval'
+import { invoiceMatches } from '@/lib/stay-bill'
+import { useApp } from '@/lib/store'
+import type { Hotel, InvoiceCheck, Reservation, Stay } from '@/lib/types'
+
+export function InvoiceCheckDialog({
+  reservation,
+  stay,
+  hotel,
+  initial,
+  onSave,
+  onClose,
+}: {
+  reservation: Reservation
+  stay: Stay
+  hotel: Hotel
+  initial?: InvoiceCheck
+  onSave: (check: InvoiceCheck) => void
+  onClose: () => void
+}) {
+  const { t, lang, profile } = useApp()
+  const cur = cityCurrency(stay.city)
+  const money = useMoneyText()
+  const bill = expectedInvoice(reservation, stay, hotel)
+  const expected = bill?.total
+  const [text, setText] = useState(initial?.total != null ? String(initial.total) : '')
+  const [reason, setReason] = useState(initial?.mismatch?.reason ?? '')
+  const value = text.trim() === '' ? undefined : Number(text.replace(',', '.'))
+  const typed = value !== undefined && Number.isFinite(value) && value > 0
+  const matches = typed && invoiceMatches(value, expected)
+  const admin = profile.role === 'admin'
+  const canAccept = typed && !matches && admin && reason.trim().length >= 3
+
+  function save(accept: boolean) {
+    if (!typed) return
+    const by = staffRef(profile)
+    onSave({
+      total: Math.round(value * 100) / 100,
+      ...(expected !== undefined ? { expected } : {}),
+      ...(accept ? { mismatch: { reason: reason.trim(), byId: by.id, byName: by.name } } : {}),
+    })
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t.ic.title}</DialogTitle>
+          <DialogDescription>{t.ic.intro(hotel.nameEs)}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 text-xs">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="ic-total" className="text-xs font-semibold">
+              {t.ic.total}
+            </Label>
+            <Input
+              id="ic-total"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              className="h-9 w-44 font-mono"
+            />
+          </div>
+          <p>
+            {t.ic.expected}:{' '}
+            {expected !== undefined ? <Money amount={expected} currency={cur} lang={lang} className="font-mono font-semibold" /> : '—'}
+            {bill && (bill.foc || bill.vatAdded) && (
+              <span className="block text-[11px] text-muted-foreground">
+                {t.sq.gross} {money(bill.gross, cur, lang)}
+                {bill.foc && ` · ${t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} −${money(bill.foc.amount, cur, lang)}`}
+                {bill.vatAdded && ` · ${t.sq.vatLine(bill.vatAdded.percent)} +${money(bill.vatAdded.amount, cur, lang)}`}
+              </span>
+            )}
+          </p>
+
+          {expected === undefined && (
+            <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-2 font-medium text-destructive">
+              {t.ic.noExpected}
+            </p>
+          )}
+          {matches && (
+            <p role="status" className="flex items-center gap-1.5 rounded-md border border-success/50 bg-success/10 p-2 font-medium text-success">
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              {t.ic.match}
+            </p>
+          )}
+          {typed && !matches && (
+            <div role="alert" className="flex flex-col gap-1.5 rounded-md border border-destructive/50 bg-destructive/10 p-2">
+              {expected !== undefined && (
+                <p className="flex items-center gap-1.5 font-semibold text-destructive">
+                  <AlertTriangle className="size-4" aria-hidden="true" />
+                  {t.ic.mismatch(money(Math.abs(Math.round((value - expected) * 100) / 100), cur, lang))}
+                </p>
+              )}
+              <ul className="list-disc pl-5">
+                {t.ic.causes.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+              <p className="font-medium">{t.ic.opsBlocked}</p>
+            </div>
+          )}
+          {typed && !matches && admin && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="ic-reason" className="text-xs font-semibold">
+                {t.ic.reason}
+              </Label>
+              <Textarea id="ic-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className="text-xs" />
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              {t.cancel}
+            </Button>
+            {typed && !matches && admin ? (
+              <Button type="button" variant="destructive" size="sm" disabled={!canAccept} onClick={() => save(true)}>
+                {t.ic.accept}
+              </Button>
+            ) : (
+              <Button type="button" size="sm" disabled={!matches} onClick={() => save(false)}>
+                {t.sq.save}
+              </Button>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

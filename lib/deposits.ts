@@ -1,10 +1,8 @@
 // The deposits an agency has to pay hotels ahead of the stay: one line per booked stay whose hotel asks for one,
 // with the %, the amount, the date to pay by, the hotel's invoice and what was already transferred.
 import { cityCurrency, type Currency } from './currency'
-import { nightsBetween } from './format'
-import { confirmDeadline, internalCheck, recordFiles, stayRates } from './hotel-approval'
+import { confirmDeadline, expectedInvoice, internalCheck, recordFiles } from './hotel-approval'
 import type { LedgerEntry } from './ledger'
-import { stayTotal } from './stay-quote'
 import type { AttachedFile, Hotel, Reservation, Stay } from './types'
 
 export interface DepositLine {
@@ -16,8 +14,13 @@ export interface DepositLine {
   part?: { n: number; of: number }
   /** % of the stay's total (this payment's). */
   percent: number
-  /** The stay's total at the rates the agency confirmed (else the quoted rates); undefined when a rate is missing. */
+  /**
+   * The stay's total: the hotel's invoice once checked, else the rates the agency confirmed (else the quoted
+   * rates) less free rooms, plus VAT when the rates had none; undefined when a rate is missing.
+   */
   total?: number
+  /** `total` is the hotel's invoice. */
+  invoiced?: boolean
   /** percent × total (this payment's). */
   amount?: number
   currency: Currency
@@ -59,13 +62,9 @@ export function depositLines(
     const approved = approval?.hotelId === hotelId ? approval : undefined
     const percent = approved?.deposit ?? n?.deposit ?? 0
     if (!(percent > 0)) continue
-    const quoted = stayRates(r, stay, hotelById(hotelId))
-    const rates = {
-      single: approved?.single ?? quoted.single,
-      twin: approved?.twin ?? quoted.twin,
-      triple: n?.rates?.triple ?? n?.rate ?? hotelById(hotelId)?.rates?.triple,
-    }
-    const total = stayTotal(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut))
+    // The hotel's invoice, once checked at step 5, is what is paid; until then what the system expects it to be.
+    const invoiced = n?.steps.includes('invoiceReceived') ? n.checks?.invoiceReceived?.invoice?.total : undefined
+    const total = invoiced ?? expectedInvoice(r, stay, hotelById(hotelId))?.total
     const amount = total === undefined ? undefined : cents((total * percent) / 100)
     const set = n?.paymentLimit ?? r.paymentLimit
     const confirmBy = confirmDeadline(r, stay.id)?.date
@@ -93,6 +92,7 @@ export function depositLines(
         part: parts.length > 1 ? { n: i + 1, of: parts.length } : undefined,
         percent: p.percent,
         total,
+        invoiced: invoiced !== undefined,
         amount: partAmount,
         currency: cityCurrency(stay.city),
         deadline: p.due,

@@ -2,7 +2,7 @@ import { daysUntil, nightsBetween, totalRooms } from './format'
 import { releaseDaysFor } from './release-terms'
 import type { Dict } from './i18n'
 import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
-import type { BusAccess, Hotel, HotelBank, Lang, RoomCounts } from './types'
+import type { BusAccess, FocRule, Hotel, HotelBank, Lang, RoomCounts } from './types'
 
 const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
 
@@ -107,12 +107,15 @@ export function cityTaxTotal(hotel: Hotel, rooms: RoomCounts, checkIn: string, c
   return { total: tax.amount * personsIn(rooms) * charged, persons: personsIn(rooms), nights: charged, included: Boolean(tax.included) }
 }
 
-/** Free rooms the hotel owes for the block under its FOC rule. */
-export function focRooms(hotel: Hotel, rooms: RoomCounts) {
-  const rule = hotel.foc
+/** Free rooms a FOC rule gives the group: per so many rooms, or per so many guests. */
+export function focCount(rule: FocRule | undefined, rooms: RoomCounts) {
   if (!rule?.every || !rule.free) return 0
-  return Math.floor(totalRooms(rooms) / rule.every) * rule.free
+  const base = rule.basis === 'persons' ? personsIn(rooms) : totalRooms(rooms)
+  return Math.floor(base / rule.every) * rule.free
 }
+
+/** Free rooms the hotel owes for the block under its FOC rule. */
+export const focRooms = (hotel: Hotel, rooms: RoomCounts) => focCount(hotel.foc, rooms)
 
 /**
  * Days left before the release date (negative once past it), or null when there is no release rule: the

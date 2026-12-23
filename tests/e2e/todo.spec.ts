@@ -64,8 +64,10 @@ test('staff start on their own tasks; the manager sees who is late', async ({ br
   const lower = async () => page.getByRole('dialog', { name: /^객실 변경 \d+건/ }).getByRole('button', { name: /아래로 내리기/ }).click()
   await lower()
   await later(page)
-  const late = list.getByRole('list', { name: '기한 지남' })
-  const reduce = late.getByRole('listitem').filter({ hasText: 'Claim Group' })
+  const items = list.getByRole('list', { name: '전체' }).getByRole('listitem')
+  // Nearest departure first: Claim Group (03.10) before Conflict Group (03.20).
+  await expect(items.first()).toContainText('Claim Group')
+  const reduce = items.filter({ hasText: 'Claim Group' })
   await expect(reduce).toContainText(/감실 메일 보내기\s*· 3S \/ 15D → 3S \/ 12D/)
   await expect(reduce).toContainText('Hotel Prueba')
   await expect(reduce).toContainText(/\d+(일|시간) 지남/)

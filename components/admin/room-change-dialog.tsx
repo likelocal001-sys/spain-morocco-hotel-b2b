@@ -21,7 +21,7 @@ import { ReleaseWarning } from './hotel-terms'
 import { hotelMailRecipients } from '@/lib/hotel-managed'
 import type { HotelGroup } from '@/lib/hotel-emails'
 import { allHotelsAccepted, hotelTasks, workOf } from '@/lib/room-work'
-import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
+import { canWork, ownsCityStay } from '@/lib/assignee'
 import { cityCurrency } from '@/lib/currency'
 import { RoomReplyDialog } from './room-reply-dialog'
 
@@ -54,8 +54,15 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
   const tasks = new Map(hotelTasks(r, groups).map((x) => [x.key, x]))
   // A hotel counts once it answered yes with its email; a refusal needs another hotel first.
   const allUpdated = allHotelsAccepted(r, groups)
-  // The city owner of a stay handles its hotel; the booking's assignee everything else.
-  const mine = (g: HotelGroup) => g.stays.some((s) => canHandleStay(r, s, profile)) || canHandle(r, profile)
+  // The city owner of a stay handles its hotel; the booking's assignee only stays with no city owner, the
+  // manager any.
+  const mine = (g: HotelGroup) => profile.role === 'admin' || g.stays.some((s) => ownsCityStay(s, profile))
+  const myGroups = groups.filter((g) => g.stays.some((s) => ownsCityStay(s, profile)))
+  const myDone = myGroups.length > 0 && myGroups.every((g) => tasks.get(g.key)?.step !== 'todo')
+  const othersLeft = groups
+    .filter((g) => !myGroups.includes(g) && tasks.get(g.key)?.step !== 'accepted')
+    .map((g) => `${g.hotel?.nameEs} (${g.stays.find((s) => s.owner)?.owner?.name ?? t.rwNoOwner})`)
+    .join(', ')
   const urgent = urgentChangeDays(r) != null
   const diff = roomDiff(change.from, change.to)
   const reduces = diff.some((d) => d.delta < 0)
@@ -251,19 +258,31 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           </section>
         )}
 
-        {!allUpdated && <p className="text-xs font-medium text-destructive">{t.roomChangeAllFirst}</p>}
+        {/* My hotels asked (or answered): I can leave; the others are listed with who still has to act. */}
+        {!allUpdated && myDone && (
+          <p role="status" className="rounded-md border border-success/40 bg-success/5 px-3 py-2 text-xs font-medium text-success">
+            {t.rwMineDone(othersLeft)}
+          </p>
+        )}
+        {!allUpdated && !myDone && <p className="text-xs font-medium text-destructive">{t.roomChangeAllFirst}</p>}
 
         <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
-          <Button
-            variant="outline"
-            onClick={() => {
-              updateReservation(r.id, { roomChange: undefined })
-              toast(t.roomChangeDismissed, { description: r.id })
-              onClose()
-            }}
-          >
-            {t.roomChangeDismiss}
+          <Button variant="ghost" onClick={onClose}>
+            {t.rwCloseWindow}
           </Button>
+          {/* Dropping the whole request would drop the other people's hotels too: the manager only. */}
+          {profile.role === 'admin' && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                updateReservation(r.id, { roomChange: undefined })
+                toast(t.roomChangeDismissed, { description: r.id })
+                onClose()
+              }}
+            >
+              {t.roomChangeDismiss}
+            </Button>
+          )}
           <Button
             disabled={!allUpdated}
             onClick={() => {

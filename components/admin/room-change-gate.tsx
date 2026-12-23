@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { AlarmClock, BedDouble } from 'lucide-react'
+import { AlarmClock, BedDouble, ChevronDown, ChevronUp } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { canHandle, canHandleStay } from '@/lib/assignee'
+import { ownsCityStay } from '@/lib/assignee'
 import { daysUntil, getStays } from '@/lib/format'
 import { groupStaysByHotel, type HotelGroup } from '@/lib/hotel-emails'
 import { cityLabel } from '@/lib/i18n'
@@ -24,7 +25,7 @@ interface Item {
 
 /** Every hotel of an urgent (D-30) room change still to be asked, or whose answer is overdue. */
 function useRoomItems(now: Date) {
-  const { reservations, hotelById } = useApp()
+  const { reservations, hotelById, t } = useApp()
   return useMemo(() => {
     const out: Item[] = []
     for (const r of reservations) {
@@ -33,13 +34,13 @@ function useRoomItems(now: Date) {
       for (const task of hotelTasks(r, groups, now)) {
         if (task.step !== 'todo' && !(task.step === 'requested' && task.overdue)) continue
         const group = groups.find((g) => g.key === task.key)!
-        const owner = group.stays.find((s) => s.owner)?.owner ?? r.assignee
-        out.push({ r, group, task, who: owner?.name ?? '-' })
+        const owner = group.stays.find((s) => s.owner)?.owner
+        out.push({ r, group, task, who: owner?.name ?? t.rwNoOwner })
       }
     }
     // Rooms missing first, then the nearest departure.
     return out.sort((a, b) => Number(roomChangeKind(b.r) === 'increase') - Number(roomChangeKind(a.r) === 'increase') || a.r.checkIn.localeCompare(b.r.checkIn))
-  }, [reservations, hotelById, now])
+  }, [reservations, hotelById, now, t])
 }
 
 /**
@@ -57,7 +58,21 @@ export function RoomChangeGate() {
   }, [])
   const items = useRoomItems(now)
   const [open, setOpen] = useState<string | null>(null)
-  const mineItems = items.filter((x) => x.group.stays.some((s) => canHandleStay(x.r, s, profile)) || (!x.group.stays.some((s) => s.owner) && canHandle(x.r, profile)))
+  // Only the hotels this person handles: once theirs are done the warning goes, whatever others still have to do.
+  const mineItems = items.filter((x) => x.group.stays.some((s) => ownsCityStay(s, profile)))
+  // Lowered to the bottom-right corner to get on with other work; it comes back up by itself every half hour
+  // and whenever a new urgent hotel appears.
+  const [lowered, setLowered] = useState(false)
+  const [loweredCount, setLoweredCount] = useState(0)
+  useEffect(() => {
+    if (!lowered) return
+    const id = setTimeout(() => setLowered(false), 30 * 60_000)
+    return () => clearTimeout(id)
+  }, [lowered])
+  // One handled while lowered: the next new one still brings the warning back up.
+  useEffect(() => {
+    if (lowered && mineItems.length < loweredCount) setLoweredCount(mineItems.length)
+  }, [lowered, mineItems.length, loweredCount])
   const late = items.filter((x) => x.task.overdue)
 
   const line = (x: Item) => (
@@ -102,7 +117,20 @@ export function RoomChangeGate() {
           <ul className="divide-y">{late.map(line)}</ul>
         </section>
       )}
-      {mineItems.length > 0 && !open && (
+      {mineItems.length > 0 && lowered && mineItems.length <= loweredCount && (
+        <GateCorner>
+          <button
+            type="button"
+            onClick={() => setLowered(false)}
+            className="flex animate-pulse items-center gap-2 rounded-full border-2 border-white bg-destructive px-4 py-2.5 text-sm font-bold text-white shadow-2xl ring-4 ring-destructive/30 hover:bg-destructive/90 motion-reduce:animate-none"
+          >
+            <AlarmClock className="size-4" aria-hidden="true" />
+            {t.rwGateCorner(mineItems.length)}
+            <ChevronUp className="size-4" aria-hidden="true" />
+          </button>
+        </GateCorner>
+      )}
+      {mineItems.length > 0 && !open && !(lowered && mineItems.length <= loweredCount) && (
         <Dialog open onOpenChange={() => {}} disablePointerDismissal>
           <DialogContent showCloseButton={false} className="border-4 border-destructive sm:max-w-xl">
             <DialogHeader>
@@ -113,10 +141,30 @@ export function RoomChangeGate() {
               <DialogDescription>{t.rwGateDesc}</DialogDescription>
             </DialogHeader>
             <ul className="-mx-4 max-h-[60vh] divide-y overflow-y-auto border-y">{mineItems.map(line)}</ul>
+            <div className="flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setLoweredCount(mineItems.length)
+                  setLowered(true)
+                }}
+              >
+                <ChevronDown aria-hidden="true" />
+                {t.rwGateLower}
+              </Button>
+            </div>
           </DialogContent>
         </Dialog>
       )}
       {open && <RoomChangeDialog reservationId={open} onClose={() => setOpen(null)} />}
     </>
   )
+}
+
+/** The bottom-right stack shared with the agency-news popup (#ops-corner), so neither covers the other. */
+function GateCorner({ children }: { children: React.ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  useEffect(() => setEl(document.getElementById('ops-corner')), [])
+  return el ? createPortal(<div className="pointer-events-auto self-end">{children}</div>, el) : null
 }

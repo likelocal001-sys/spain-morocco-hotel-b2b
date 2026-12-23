@@ -153,7 +153,13 @@ function Backoffice() {
       <UrgentBanner onOpen={open} />
       <RoomChangeGate />
       <ReleaseTermsBanner />
-      <AgencyDecisionPopup />
+      {/* Bottom right: the lowered urgent warning (room-change-gate portals into it), then the agency's news. */}
+      <div
+        id="ops-corner"
+        className="pointer-events-none fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px] [&>*]:pointer-events-auto"
+      >
+        <AgencyDecisionPopup stacked />
+      </div>
       <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
           <TabsTrigger value="pipeline" className="flex-none px-0.5">

@@ -47,7 +47,9 @@ function writeSeen(key: string, ids: number[]) {
  * New ones also raise a Windows notification that stays until clicked. `embedded` places it in the agency's
  * popup stack instead of fixing it itself.
  */
-export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }) {
+export function AgencyDecisionPopup({ embedded = false, stacked = false }: { embedded?: boolean; stacked?: boolean }) {
+  // `stacked`: placed by the caller in the bottom-right stack (operations), otherwise as usual.
+  const placed = embedded || stacked
   const { t, lang, role, notifications, reservations, markNotificationsRead, markNotificationsUnread, reopenRejectedHotel } = useApp()
   const money = useMoneyText()
   const agency = role === 'client'
@@ -164,7 +166,7 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
           onClick={() => setFolded(false)}
           className={cn(
             'flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-lg hover:opacity-90',
-            !embedded && 'fixed right-4 bottom-4 z-40',
+            !placed && 'fixed right-4 bottom-4 z-40',
             tone,
           )}
         >
@@ -182,7 +184,7 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
         aria-labelledby={`talk-popup-title-${role}`}
         className={cn(
           'flex max-h-[60dvh] flex-col overflow-hidden rounded-lg border-2 bg-card shadow-2xl',
-          embedded ? 'w-full' : 'fixed right-4 bottom-4 left-4 z-40 sm:left-auto sm:w-[400px]',
+          placed ? 'w-full' : 'fixed right-4 bottom-4 left-4 z-40 sm:left-auto sm:w-[400px]',
           border,
         )}
       >

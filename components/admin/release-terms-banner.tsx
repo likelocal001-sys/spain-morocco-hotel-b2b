@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { canHandleStay } from '@/lib/assignee'
+import { ownsCityStay } from '@/lib/assignee'
 import { daysUntil, formatShortDate, getStays } from '@/lib/format'
 import { recordFiles } from '@/lib/hotel-approval'
 import { cityLabel } from '@/lib/i18n'
@@ -46,7 +46,7 @@ export function ReleaseTermsBanner() {
     for (const r of reservations)
       for (const stay of getStays(r)) {
         const hotel = hotelById(stay.hotelId)
-        if (hotel && missingReleaseTerms(r, stay) && (role === 'admin' || canHandleStay(r, stay, profile))) out.push({ r, stay, hotel })
+        if (hotel && missingReleaseTerms(r, stay) && (role === 'admin' || ownsCityStay(stay, profile))) out.push({ r, stay, hotel })
       }
     return out.sort((a, b) => a.stay.checkIn.localeCompare(b.stay.checkIn))
   }, [reservations, hotelById, role, profile])
@@ -69,8 +69,8 @@ export function ReleaseTermsBanner() {
       {shown && (
       <ul className="max-h-72 divide-y overflow-y-auto">
         {items.map((x) => {
-          const who = x.stay.owner?.name ?? x.r.assignee?.name ?? '-'
-          const mine = canHandleStay(x.r, x.stay, profile)
+          const who = x.stay.owner?.name ?? t.rwNoOwner
+          const mine = ownsCityStay(x.stay, profile)
           return (
             <li key={`${x.r.id}-${x.stay.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
               <span className="flex min-w-0 flex-col">

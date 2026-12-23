@@ -144,3 +144,38 @@ test("a Moroccan hotel's penalty is the manager's alone", async ({ browser }) =>
   expect(body).not.toContain('900')
   await agencyCtx.close()
 })
+
+test('a block secured without release terms asks its owner to type them from the hotel email', async ({ browser }) => {
+  const said = { id: USERS.staff.id, name: 'Said' }
+  const proof = { at: '2026-12-02T10:00:00Z', byId: said.id, byName: 'Said', evidence: { name: 'bloqueo.png', size: 3, path: 'evidence/b.png' } }
+  await mock('/__edit', {
+    id: 'E2E-3',
+    patch: {
+      status: 'in_progress',
+      stays: [{ id: 'E2E-3-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, hotelId: 'h-e2e', owner: said }],
+      negotiation: { 'E2E-3-s1': { steps: ['quoteRequested', 'optionHeld'], checks: { optionHeld: proof } } },
+    },
+  })
+  const ctx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(ctx, 'staff')
+  const page = await ctx.newPage()
+  await page.goto('/')
+  const attendance = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다' })
+  await attendance.getByRole('button', { name: /나중에/ }).click()
+  const banner = page.getByRole('region', { name: '릴리스 기한·취소 규정 미입력 블록 1건' })
+  await expect(banner).toContainText('Conflict Group')
+  await banner.getByRole('button', { name: '조건 입력' }).click()
+  const dialog = page.getByRole('dialog', { name: /릴리스 기한 · 취소 규정/ })
+  await expect(dialog.getByRole('button', { name: '이 구간의 호텔 메일' })).toBeVisible()
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('릴리스 기한', { exact: true }).fill('21')
+  await dialog.getByLabel('취소 · 위약금 규정', { exact: true }).fill('21 días antes sin gastos')
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(banner).toBeHidden()
+  await expect
+    .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation['E2E-3-s1'].release)
+    .toMatchObject({ days: 21, policy: '21 días antes sin gastos', byName: 'Said' })
+  expect((await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data.releaseDays).toBe(21)
+  await ctx.close()
+})

@@ -348,13 +348,22 @@ function TalkFiles({ files }: { files: AttachedFile[] }) {
 }
 
 function TalkImage({ file, onOpen }: { file: AttachedFile; onOpen: () => void }) {
-  // Signed for 10 minutes; fetched again after that.
-  const { data: src } = useSWR(file.path ? ['talk-image', file.path] : null, () => viewLink(file, 600), { dedupingInterval: 9 * 60_000 })
+  // Signed for 10 minutes: signed again every 9 while shown, and at once if a kept link has run out.
+  const { data: src, mutate } = useSWR(file.path ? ['talk-image', file.path] : null, () => viewLink(file, 600), {
+    dedupingInterval: 9 * 60_000,
+    refreshInterval: 9 * 60_000,
+  })
+  const retried = useRef<string | undefined>(undefined)
   return (
     <button type="button" onClick={onOpen} title={file.name} aria-label={file.name} className="block overflow-hidden rounded-lg">
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={file.name} className="max-h-56 max-w-full object-contain" />
+        <img src={src} alt={file.name} onError={() => {
+            // Once per link, so a file that is really gone does not loop.
+            if (retried.current === src) return
+            retried.current = src
+            void mutate()
+          }} className="max-h-56 max-w-full object-contain" />
       ) : (
         <span className="flex h-24 w-32 items-center justify-center bg-black/5">
           <Loader2 className="size-4 animate-spin text-slate-500" aria-hidden="true" />

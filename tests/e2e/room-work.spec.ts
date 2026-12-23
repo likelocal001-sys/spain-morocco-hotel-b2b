@@ -70,10 +70,12 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   // Lowered to get on with other work, it stays in the bottom-right corner and comes back with one click.
   await gate.getByRole('button', { name: /아래로 내리기/ }).click()
   await expect(gate).toBeHidden()
-  const corner = page.getByRole('button', { name: /긴급 객실 변경 1건 처리 필요/ })
-  await expect(corner).toBeVisible()
+  // Lowered, the same list stays bottom right with the drafted change email and the way back.
+  const corner = page.getByRole('region', { name: /긴급 객실 변경 1건 처리 필요/ })
+  await expect(corner).toContainText('KCT 0108 LM')
+  await expect(corner.getByRole('button', { name: '변경 메일 (스페인어)' })).toBeVisible()
   await page.screenshot({ path: 'test-results/room-gate-lowered.png' })
-  await corner.click()
+  await corner.getByRole('button', { name: '창 다시 올리기' }).click()
   await expect(gate).toBeVisible()
   await gate.getByRole('button', { name: '처리하기' }).click()
 
@@ -231,7 +233,7 @@ test("each person's warning closes once their own hotels are done, whatever othe
   await dialog.getByRole('button', { name: '창 닫기' }).click()
   // Yasmine's Barcelona hotel is still to do, but Said's warning is gone.
   await expect(page.getByRole('dialog', { name: /긴급 객실 변경/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /긴급 객실 변경 .* 처리 필요/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: /긴급 객실 변경 .* 처리 필요/ })).toHaveCount(0)
   await ctx.close()
 })
 

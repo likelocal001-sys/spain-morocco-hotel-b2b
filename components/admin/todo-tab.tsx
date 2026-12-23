@@ -38,7 +38,6 @@ export function useMyTodos() {
 }
 
 type Filter = 'all' | TodoLevel | 'hotel' | 'group'
-const LEVELS: TodoLevel[] = ['overdue', 'today', 'later']
 
 export function TodoTab() {
   const { t, role, profile, members } = useApp()
@@ -161,34 +160,25 @@ export function TodoTab() {
         </div>
 
         {!shown.length && <p className="py-6 text-center text-sm text-muted-foreground">{t.todo.empty}</p>}
-        {LEVELS.map((level) => {
-          const rows = shown.filter((x) => todoLevel(x, now) === level)
-          if (!rows.length) return null
-          return (
-            <div key={level} className="mb-3">
-              <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-bold">
-                <span className={cn('size-2 rounded-full', level === 'overdue' ? 'bg-destructive' : level === 'today' ? 'bg-warning' : 'bg-muted-foreground/40')} aria-hidden="true" />
-                {t.todo[level]} {rows.length}
-              </h3>
-              <ul aria-label={t.todo[level]} className="flex flex-col gap-1.5">
-                {rows.map((x) => (
-                  <TodoRow
-                    key={x.key}
-                    todo={x}
-                    level={level}
-                    now={now}
-                    showOwner={viewing === null && isManager}
-                    onOpen={() => {
-                      if (x.kind === 'roomRequest' || x.kind === 'roomReply') setRoomChangeId(x.r.id)
-                      else if (x.kind === 'cancelRequest') setCancelReqId(x.r.id)
-                      else setWorkspaceId(x.r.id)
-                    }}
-                  />
-                ))}
-              </ul>
-            </div>
-          )
-        })}
+        {/* One list, nearest departure first; the colour tells what is late or due today. */}
+        {shown.length > 0 && (
+          <ul aria-label={t.todo.all} className="flex flex-col gap-1.5">
+            {shown.map((x) => (
+              <TodoRow
+                key={x.key}
+                todo={x}
+                level={todoLevel(x, now)}
+                now={now}
+                showOwner={viewing === null && isManager}
+                onOpen={() => {
+                  if (x.kind === 'roomRequest' || x.kind === 'roomReply') setRoomChangeId(x.r.id)
+                  else if (x.kind === 'cancelRequest') setCancelReqId(x.r.id)
+                  else setWorkspaceId(x.r.id)
+                }}
+              />
+            ))}
+          </ul>
+        )}
         <p className="mt-2 border-t border-dashed pt-2 text-[11px] text-muted-foreground">{t.todo.rule}</p>
       </div>
 

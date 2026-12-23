@@ -49,11 +49,25 @@ test('a room change is one task per hotel, for its city owner (the manager for a
 test('group work goes to the assignee: agency edits, rooming list, a change closed unapplied', () => {
   const r = base({
     checkIn: '2027-01-03',
-    revisions: [{ id: 'v', at: '2026-12-22T08:00:00Z', before: {}, after: {}, seen: false }] as never,
+    // An edit applied at once (no hotel contacted yet) is not work; one to a booking with the hotels is.
+    revisions: [
+      { id: 'v0', at: '2026-12-21T08:00:00Z', before: {}, after: {}, seen: false },
+      { id: 'v', at: '2026-12-22T08:00:00Z', before: {}, after: {}, seen: false, status: 'approved' },
+    ] as never,
     roomHistory: [{ at: '2026-12-22T08:00:00Z', source: 'status', pax: 20, rooms: { single: 3, twin: 12, triple: 0 } }],
   })
-  const kinds = buildTodos([r], hotelById, now).map((x) => [x.kind, x.owner?.id])
-  assert.deepEqual(kinds.sort(), [['revision', 'y'], ['rooming', 'y'], ['ruleDrift', 'y']])
+  const todos = buildTodos([r], hotelById, now)
+  assert.deepEqual(todos.map((x) => [x.kind, x.owner?.id]).sort(), [['revision', 'y'], ['rooming', 'y'], ['ruleDrift', 'y']])
+  assert.equal(todos.find((x) => x.kind === 'revision')?.count, 1)
+  // Nothing at all for edits made before any hotel was contacted.
+  const fresh = base({ revisions: [{ id: 'v0', at: '2026-12-21T08:00:00Z', before: {}, after: {}, seen: false }] as never })
+  assert.deepEqual(buildTodos([fresh], hotelById, now), [])
+})
+
+test('the nearest departure comes first', () => {
+  const far = base({ id: 'FAR', checkIn: '2027-03-01', checkOut: '2027-03-03', cancelRequest: { status: 'open', requestedAt: '2026-12-01T00:00:00Z' } })
+  const near = base({ id: 'NEAR', checkIn: '2027-01-08', cancelRequest: { status: 'open', requestedAt: '2026-12-22T00:00:00Z' } })
+  assert.deepEqual(buildTodos([far, near], hotelById, now).map((x) => x.r.id), ['NEAR', 'FAR'])
 })
 
 test('hotel records missing: release terms, invoice total, price information', () => {

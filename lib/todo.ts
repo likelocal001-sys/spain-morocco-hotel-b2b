@@ -110,7 +110,9 @@ export function buildTodos(reservations: Reservation[], hotelById: (id?: string)
       }
     }
 
-    const unseen = unseenRevisions(r)
+    // Edits made before any hotel was contacted were applied at once: the booking already reads them, so
+    // only edits to a booking already with the hotels are work.
+    const unseen = unseenRevisions(r).filter((rev) => rev.status)
     if (unseen.length) group('revision', at(unseen[0].at, REQUEST_HOURS.increase), { count: unseen.length })
     const proposal = pendingProposal(r)
     if (proposal && !unseen.length) group('proposal', at(proposal.at, REQUEST_HOURS.decrease))
@@ -144,7 +146,8 @@ export function buildTodos(reservations: Reservation[], hotelById: (id?: string)
     // Nobody on a group a month before departure: the manager's.
     if (!r.assignee && d <= 30) out.push({ key: `${r.id}:unassigned`, kind: 'unassigned', scope: 'group', r, due: beforeDate(r.checkIn, 30) })
   }
-  return out.sort((a, b) => a.due.getTime() - b.due.getTime() || a.r.checkIn.localeCompare(b.r.checkIn))
+  // The nearest departure first; within a group, the earliest due.
+  return out.sort((a, b) => a.r.checkIn.localeCompare(b.r.checkIn) || a.due.getTime() - b.due.getTime())
 }
 
 /** The tasks of one person; the manager also gets those with nobody on them. */

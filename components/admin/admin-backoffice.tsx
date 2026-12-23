@@ -23,9 +23,11 @@ import { LedgerTab } from '@/components/finance/ledger-tab'
 import { PipelineTab } from './pipeline-tab'
 import { SpecialDatesTab, useSpecialDatesAutoCollect } from './special-dates'
 import { InquiriesTab } from './inquiries-tab'
+import { TodoTab, useMyTodos } from './todo-tab'
 import { PerformanceTab } from './performance-tab'
 
 const NONE = 'none'
+const TAB_KEY = 'ops-tab'
 
 /** Managers can look at the back office as one of their staff sees it (read only). */
 export function AdminBackoffice() {
@@ -103,7 +105,21 @@ function Backoffice() {
   const pendingCount =
     members.filter((m) => m.role === 'client' && !m.agencyId).length +
     agencies.filter((a) => billingStatus(a) === 'pending').length
-  const [tab, setTab] = useState('pipeline')
+  // Each sign-in starts on the person's own task list; a reload keeps the tab in use.
+  const [tab, setTabState] = useState('todo')
+  const setTab = (next: string) => {
+    setTabState(next)
+    try {
+      sessionStorage.setItem(TAB_KEY, next)
+    } catch {}
+  }
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(TAB_KEY)
+      if (saved) setTabState(saved)
+    } catch {}
+  }, [])
+  const myTodos = useMyTodos()
   const [focus, setFocus] = useState<{ kind: UrgentFocus; nonce: number } | null>(null)
   const urgent = useUrgentItems()
   const open = (kind: UrgentFocus) => {
@@ -151,7 +167,7 @@ function Backoffice() {
         </button>
       </div>
       <UrgentBanner onOpen={open} />
-      <RoomChangeGate />
+      <RoomChangeGate quietCorner={tab === 'todo'} />
       <ReleaseTermsBanner />
       {/* Bottom right: the lowered urgent warning (room-change-gate portals into it), then the agency's news. */}
       <div
@@ -162,6 +178,19 @@ function Backoffice() {
       </div>
       <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
+          <TabsTrigger value="todo" className="flex-none px-0.5 font-bold">
+            {t.tabTodo}
+            {myTodos.mine.length > 0 && (
+              <span
+                className={cn(
+                  'rounded-sm px-1.5 font-mono text-[11px] font-bold',
+                  myTodos.overdue ? 'animate-pulse bg-destructive text-white motion-reduce:animate-none' : 'bg-warning text-warning-foreground',
+                )}
+              >
+                {myTodos.mine.length}
+              </span>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="pipeline" className="flex-none px-0.5">
             {t.tabPipeline}
             {urgent.total > 0 && (
@@ -210,6 +239,9 @@ function Backoffice() {
             </TabsTrigger>
           )}
         </TabsList>
+        <TabsContent value="todo">
+          <TodoTab />
+        </TabsContent>
         <TabsContent value="pipeline">
           <PipelineTab focus={focus} />
         </TabsContent>

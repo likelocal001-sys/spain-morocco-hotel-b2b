@@ -69,7 +69,7 @@ for (const lang of ['ko', 'es']) {
       expect(await page.evaluate(cutOff), await tabs.nth(i).innerText()).toEqual([])
     }
     // The order schedule opened under a booking.
-    await tabs.first().click()
+    await page.getByRole('tab', { name: /예약 파이프라인|Pipeline de reservas/ }).click()
     await page.getByRole('button', { name: /수배서 일정|Itinerario/ }).first().click()
     await expect(page.getByRole('region').filter({ hasText: 'DAY 7' }).or(page.getByRole('region').filter({ hasText: 'DÍA 7' }))).toBeVisible()
     expect(await page.evaluate(cutOff), 'schedule').toEqual([])

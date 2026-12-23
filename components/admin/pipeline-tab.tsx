@@ -51,6 +51,7 @@ import { hasOpenRoomChange } from '@/lib/room-change'
 import { openConditions } from '@/lib/conditions'
 import { emailNeedsAttention } from './spanish-email-dialog'
 import { NegotiationWorkspace } from './negotiation-workspace'
+import { TodoChip } from './todo-chip'
 import { SpecialRequestsSummary } from '@/components/special-requests-summary'
 import { DepartureBadge, PaxBadge } from '@/components/departure-badge'
 import { DepartureCheckChip, DepartureCheckPanel } from '@/components/departure-check'
@@ -339,6 +340,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <DepartureBadge reservation={r} />
                   <DepartureCheckChip reservation={r} />
                   <SpecialRequestsSummary reservation={r} />
+                  <TodoChip reservation={r} />
                   <AssigneeControl reservation={r} className="mt-1" />
                   <AgencyContactControl reservation={r} people={NO_PEOPLE} />
                   <StayOwnersLine reservation={r} />

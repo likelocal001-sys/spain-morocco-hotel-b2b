@@ -10,6 +10,7 @@ import {
   type NagerHoliday,
   type NewSpecialDate,
 } from '@/lib/special-dates'
+import { GEMINI, geminiError, modelsToTry, type GeminiError } from '@/lib/gemini'
 
 /**
  * Fills `special_dates`: public holidays (date.nager.at) and fixed festivals as approved, and big events
@@ -20,50 +21,6 @@ import {
  * Only city names and dates are sent to Gemini, never booking or customer data.
  */
 export const maxDuration = 300
-
-const GEMINI = 'https://generativelanguage.googleapis.com/v1beta'
-
-class GeminiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message)
-  }
-}
-
-/** Google's own reason (e.g. "RESOURCE_EXHAUSTED: quota exceeded"), short, for the run log. */
-async function geminiError(res: Response, what: string) {
-  let reason = ''
-  try {
-    const body = (await res.json()) as { error?: { status?: string; message?: string } }
-    reason = [body.error?.status, body.error?.message?.split('\n')[0]?.slice(0, 160)].filter(Boolean).join(': ')
-  } catch {
-    // No JSON body.
-  }
-  return new GeminiError(res.status, `${what} ${res.status}${reason ? ` ${reason}` : ''}`)
-}
-
-/**
- * Flash models this key can use, best first: GEMINI_MODEL if set, then stable ones newest first, then
- * previews and lite ones. A model that refuses (no free quota, retired) is skipped for the next one.
- */
-async function modelsToTry(key: string) {
-  const res = await fetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } })
-  if (!res.ok) throw await geminiError(res, 'models')
-  const { models = [] } = (await res.json()) as {
-    models?: { name: string; supportedGenerationMethods?: string[] }[]
-  }
-  const names = models
-    .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
-    .map((m) => m.name.replace(/^models\//, ''))
-    .filter((n) => /^gemini-[\d.]+-flash(-lite)?(-latest|-preview[\w-]*)?$/.test(n))
-  const version = (n: string) => Number(n.match(/^gemini-([\d.]+)/)?.[1] ?? 0)
-  const rank = (n: string) => (n.includes('preview') ? 2 : 0) + (n.includes('lite') ? 1 : 0)
-  names.sort((a, b) => rank(a) - rank(b) || version(b) - version(a) || a.length - b.length)
-  const preferred = process.env.GEMINI_MODEL
-  return [...new Set([...(preferred ? [preferred] : []), ...names])].slice(0, 6)
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

@@ -16,13 +16,16 @@ import { expectedInvoice } from '@/lib/hotel-approval'
 import { nightsBetween } from '@/lib/format'
 import { billTerms, expectedCityTax, invoiceCauses, invoiceMatch, type InvoiceCause } from '@/lib/stay-bill'
 import { useApp } from '@/lib/store'
-import type { Hotel, InvoiceCheck, Reservation, Stay } from '@/lib/types'
+import type { AttachedFile, Hotel, InvoiceCheck, Reservation, Stay } from '@/lib/types'
+import { personsIn } from '@/lib/hotel-terms'
+import { InvoiceReadingPanel } from './invoice-reading-panel'
 
 export function InvoiceCheckDialog({
   reservation,
   stay,
   hotel,
   initial,
+  files = [],
   onSave,
   onClose,
 }: {
@@ -30,6 +33,8 @@ export function InvoiceCheckDialog({
   stay: Stay
   hotel: Hotel
   initial?: InvoiceCheck
+  /** The invoice files attached to the step: a PDF can be read by the AI. */
+  files?: AttachedFile[]
   onSave: (check: InvoiceCheck) => void
   onClose: () => void
 }) {
@@ -50,6 +55,18 @@ export function InvoiceCheckDialog({
   const causes = typed && bill && !matches ? invoiceCauses(value, bill, terms, tax?.amount) : []
   const admin = profile.role === 'admin'
   const canAccept = typed && !matches && admin && reason.trim().length >= 3
+
+  const n = reservation.negotiation?.[stay.id]
+  const readingContext = bill
+    ? {
+        bill,
+        terms,
+        rooms: reservation.rooms,
+        rates: Object.fromEntries(bill.lines.map((l) => [l.type, l.rate])),
+        pax: reservation.pax ?? personsIn(reservation.rooms),
+        schedule: n?.depositSchedule?.length ? n.depositSchedule : n?.deposit ? [{ percent: n.deposit, due: '' }] : [],
+      }
+    : undefined
 
   function causeText(c: InvoiceCause) {
     switch (c.kind) {
@@ -82,6 +99,13 @@ export function InvoiceCheckDialog({
           <DialogDescription>{t.ic.intro(hotel.nameEs)}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3 text-xs">
+          <InvoiceReadingPanel
+            files={files}
+            strip={[reservation.groupName, reservation.id]}
+            context={readingContext}
+            currency={cur}
+            onTotal={(v) => setText(String(v))}
+          />
           <div className="flex flex-col gap-1">
             <Label htmlFor="ic-total" className="text-xs font-semibold">
               {t.ic.total}

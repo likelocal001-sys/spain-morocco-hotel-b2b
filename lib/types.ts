@@ -349,6 +349,8 @@ export interface Reservation {
   /** Set when the cancellation came from the agency (directly or through a cancel request). */
   cancelledAt?: string
   cancelledBy?: 'agency'
+  /** Why the agency cancelled it itself (a group entered by mistake…). */
+  cancelReason?: string
   cancelRequest?: CancelRequest
   /** Latest head count from the agency (status sheet or rooming list). */
   pax?: number

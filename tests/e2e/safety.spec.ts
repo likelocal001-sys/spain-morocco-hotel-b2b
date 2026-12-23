@@ -659,6 +659,38 @@ test.describe('cancelling a confirmed booking', () => {
   })
 })
 
+test.describe('cancelling a group entered by mistake', () => {
+  test('in progress with no hotel blocked, the agency cancels it itself with a reason; with a block it can only ask', async ({ browser }) => {
+    await mock('/__edit', { id: 'E2E-2', patch: { status: 'in_progress', negotiation: { 'E2E-2-s1': { steps: ['quoteRequested'] } } } })
+    const agencyContext = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(agencyContext, 'agency')
+    const agency = await agencyContext.newPage()
+    await agency.goto('/')
+    const row = agency.getByRole('row').filter({ hasText: 'Claim Group' })
+    await row.getByRole('button', { name: '취소', exact: true }).click()
+    const dialog = agency.getByRole('dialog')
+    await expect(dialog).toContainText('운영팀이 호텔에 문의 중인 단체입니다')
+    await dialog.getByRole('textbox').fill('잘못 넣은 주문')
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: '예약 취소' }).click()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((x: { id: string }) => x.id === 'E2E-2').data)
+      .toMatchObject({ status: 'cancelled', cancelReason: '잘못 넣은 주문' })
+    await agencyContext.close()
+
+    // A hotel already blocked: the agency can only ask operations to cancel.
+    await mock('/__edit', { id: 'E2E-3', patch: { status: 'in_progress', negotiation: { 'E2E-3-s1': { steps: ['optionHeld'] } } } })
+    const again = await browser.newContext({ deviceScaleFactor: 1 })
+    await signIn(again, 'agency')
+    const page = await again.newPage()
+    await page.goto('/')
+    const blocked = page.getByRole('row').filter({ hasText: 'Conflict Group' })
+    await expect(blocked.getByRole('button', { name: '취소 요청' })).toBeVisible()
+    await expect(blocked.getByRole('button', { name: '취소', exact: true })).toHaveCount(0)
+    await again.close()
+  })
+})
+
 test.describe('weekly status sheet and rooming lists', () => {
   async function xlsx(rows: (string | number | null)[][]) {
     const ExcelJS = (await import('exceljs')).default

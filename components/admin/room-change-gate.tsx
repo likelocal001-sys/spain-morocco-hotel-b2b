@@ -1,7 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { AlarmClock, BedDouble, ChevronDown, ChevronUp } from 'lucide-react'
+import { AlarmClock, BedDouble, ChevronDown, ChevronUp, Mail } from 'lucide-react'
+import { OutlookButton } from '@/components/outlook-button'
+import { buildRoomChangeEmail } from '@/lib/hotel-emails'
+import { hotelMailRecipients } from '@/lib/hotel-managed'
+import { useAgencyRef } from './spanish-email-dialog'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -60,15 +64,11 @@ export function RoomChangeGate() {
   const [open, setOpen] = useState<string | null>(null)
   // Only the hotels this person handles: once theirs are done the warning goes, whatever others still have to do.
   const mineItems = items.filter((x) => x.group.stays.some((s) => ownsCityStay(s, profile)))
-  // Lowered to the bottom-right corner to get on with other work; it comes back up by itself every half hour
-  // and whenever a new urgent hotel appears.
+  // Lowered, the same list stays in the bottom-right corner (like the alarms) to get on with other work; a new
+  // urgent hotel brings the window back up.
   const [lowered, setLowered] = useState(false)
   const [loweredCount, setLoweredCount] = useState(0)
-  useEffect(() => {
-    if (!lowered) return
-    const id = setTimeout(() => setLowered(false), 30 * 60_000)
-    return () => clearTimeout(id)
-  }, [lowered])
+  const agencyRef = useAgencyRef()
   // One handled while lowered: the next new one still brings the warning back up.
   useEffect(() => {
     if (lowered && mineItems.length < loweredCount) setLoweredCount(mineItems.length)
@@ -94,10 +94,27 @@ export function RoomChangeGate() {
           {x.task.due && ` · ${x.task.overdue ? t.rwOverdue : t.rwDue} ${x.task.due.toLocaleString(lang === 'ko' ? 'ko-KR' : 'es-ES', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
         </span>
       </span>
-      <Button size="sm" variant="destructive" onClick={() => setOpen(x.r.id)}>
-        <BedDouble aria-hidden="true" />
-        {t.rwGateOpen}
-      </Button>
+      <span className="flex flex-wrap gap-1">
+        {/* The change email, drafted, straight from the warning. */}
+        {x.task.step === 'todo' && (
+          <OutlookButton
+            size="sm"
+            variant="outline"
+            hotel={x.group.hotel}
+            draft={{
+              to: hotelMailRecipients(x.group.hotel),
+              ...buildRoomChangeEmail(x.r, x.group, x.r.roomChange!.from, x.r.roomChange!.to, agencyRef(x.r.agencyId).billing),
+            }}
+          >
+            <Mail aria-hidden="true" />
+            {t.roomChangeEmail}
+          </OutlookButton>
+        )}
+        <Button size="sm" variant="destructive" onClick={() => setOpen(x.r.id)}>
+          <BedDouble aria-hidden="true" />
+          {t.rwGateOpen}
+        </Button>
+      </span>
     </li>
   )
 
@@ -119,21 +136,40 @@ export function RoomChangeGate() {
       )}
       {mineItems.length > 0 && lowered && mineItems.length <= loweredCount && (
         <GateCorner>
-          <button
-            type="button"
-            onClick={() => setLowered(false)}
-            className="flex animate-pulse items-center gap-2 rounded-full border-2 border-white bg-destructive px-4 py-2.5 text-sm font-bold text-white shadow-2xl ring-4 ring-destructive/30 hover:bg-destructive/90 motion-reduce:animate-none"
+          <section
+            aria-labelledby="rw-corner"
+            className="flex max-h-[50dvh] w-full flex-col overflow-hidden rounded-lg border-2 border-destructive bg-card shadow-2xl"
           >
-            <AlarmClock className="size-4" aria-hidden="true" />
-            {t.rwGateCorner(mineItems.length)}
-            <ChevronUp className="size-4" aria-hidden="true" />
-          </button>
+            <header className="flex items-start gap-2 bg-destructive px-4 py-2.5 text-white">
+              <AlarmClock className="mt-0.5 size-5 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+              <h2 id="rw-corner" className="min-w-0 flex-1 text-sm font-bold">
+                {t.rwGateCorner(mineItems.length)}
+              </h2>
+              <button type="button" onClick={() => setLowered(false)} aria-label={t.rwGateRaise} title={t.rwGateRaise} className="rounded-sm p-1 hover:bg-white/15">
+                <ChevronUp className="size-4" aria-hidden="true" />
+              </button>
+            </header>
+            <ul className="divide-y overflow-y-auto">{mineItems.map(line)}</ul>
+          </section>
         </GateCorner>
       )}
       {mineItems.length > 0 && !open && !(lowered && mineItems.length <= loweredCount) && (
         <Dialog open onOpenChange={() => {}} disablePointerDismissal>
           <DialogContent showCloseButton={false} className="border-4 border-destructive sm:max-w-xl">
             <DialogHeader>
+              <div className="flex justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setLoweredCount(mineItems.length)
+                    setLowered(true)
+                  }}
+                >
+                  <ChevronDown aria-hidden="true" />
+                  {t.rwGateLower}
+                </Button>
+              </div>
               <DialogTitle className="flex items-center gap-2 text-destructive">
                 <AlarmClock className="size-5 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
                 {t.rwGateTitle(mineItems.length)}
@@ -141,19 +177,6 @@ export function RoomChangeGate() {
               <DialogDescription>{t.rwGateDesc}</DialogDescription>
             </DialogHeader>
             <ul className="-mx-4 max-h-[60vh] divide-y overflow-y-auto border-y">{mineItems.map(line)}</ul>
-            <div className="flex justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setLoweredCount(mineItems.length)
-                  setLowered(true)
-                }}
-              >
-                <ChevronDown aria-hidden="true" />
-                {t.rwGateLower}
-              </Button>
-            </div>
           </DialogContent>
         </Dialog>
       )}

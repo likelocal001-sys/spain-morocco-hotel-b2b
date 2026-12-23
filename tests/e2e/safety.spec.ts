@@ -2027,28 +2027,37 @@ test.describe('hotel invoice', () => {
         hotelApprovals: { 'E2E-2-s1': { hotelId: 'h-e2e', single: 90, twin: 110, deposit: 0, quotePath: 'evidence/q.png', at: '2026-12-02T12:00:00.000Z' } },
       },
     })
+    // The hotel gives 1 room free for every 11: the guide's single comes off the total (2 nights × €90).
+    const state = await mock('/__state')
+    await mock('/__set', {
+      hotels: state.hotels.map((h: { id: string; data: Record<string, unknown> }) =>
+        h.id === 'h-e2e' ? { ...h, data: { ...h.data, focNone: undefined, foc: { every: 11, free: 1 } } } : h,
+      ),
+    })
     await page.reload()
     await page.getByRole('row').filter({ hasText: 'E2E-2' }).getByRole('button', { name: 'Claim Group' }).click()
     await dialog.getByRole('button', { name: '모두 펼치기' }).click()
     await expect(dialog.getByText('✓ 고객사 확정')).toBeVisible()
+    await expect(dialog.getByText(/FOC 무료 싱글 1실 €180\.00 =/)).toBeVisible()
+    await expect(dialog.getByText('€2,200.00').first()).toBeVisible()
     await dialog.getByLabel(/호텔 인보이스 수령 · /).setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
-    // The invoice counts only with its total, checked against the system: 1 single + 10 twins × 2 nights.
+    // The invoice counts only with its total, checked against the system: 1 single + 10 twins × 2 nights, the single free.
     const check = page.getByRole('dialog', { name: '인보이스 총액 확인' })
-    await expect(check.getByText('€2,380.00')).toBeVisible()
-    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2450')
-    await expect(check.getByRole('alert')).toContainText('€70.00 차이')
+    await expect(check.getByText('€2,200.00')).toBeVisible()
+    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2380')
+    await expect(check.getByRole('alert')).toContainText('€180.00 차이')
     await expect(check.getByRole('alert')).toContainText('도시세')
     // The manager may accept a difference, only with the reason.
     await expect(check.getByRole('button', { name: '차이를 인정하고 저장' })).toBeDisabled()
-    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2380')
+    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2200')
     await expect(check.getByText('시스템 금액과 같습니다', { exact: false })).toBeVisible()
     await check.getByRole('button', { name: '저장', exact: true }).click()
     await expect(check).toBeHidden()
     await expect(dialog.getByText('4/4')).toBeVisible()
-    await expect(dialog.getByText('인보이스 €2,380.00 · 시스템 €2,380.00')).toBeVisible()
+    await expect(dialog.getByText('인보이스 €2,200.00 · 시스템 €2,200.00')).toBeVisible()
     await expect
       .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.invoice)
-      .toEqual({ total: 2380, expected: 2380 })
+      .toEqual({ total: 2200, expected: 2200 })
     await expect
       .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.evidence?.path)
       .toMatch(/^evidence\//)

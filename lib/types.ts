@@ -169,6 +169,12 @@ export interface StayNegotiation {
   ratesSource?: 'candidate'
   /** The quote's rates include VAT (true) or have it added (false), as the hotel's email says. */
   vatIncluded?: boolean
+  /** This booking's free-room rule from the hotel's email (it can differ by season or request); else the hotel's. */
+  foc?: FocRule
+  /** This booking's email gives no free rooms, whatever the hotel's usual rule. */
+  focNone?: boolean
+  /** This booking's city tax from the hotel's email; else the hotel's. */
+  cityTax?: CityTax
   /** Deposit the hotel asks for this booking, % of the total (0 = none). */
   deposit?: number
   /**

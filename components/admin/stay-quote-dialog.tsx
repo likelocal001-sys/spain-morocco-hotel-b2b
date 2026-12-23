@@ -26,13 +26,13 @@ import { vatLabel } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
 import { hotelTermsPatch } from '@/lib/release-terms'
-import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
+import type { AttachedFile, FocRule, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release' | 'vatIncluded'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release' | 'vatIncluded' | 'foc' | 'focNone' | 'cityTax'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -76,6 +76,17 @@ export function StayQuoteDialog({
   const fromBlock = blockFiles?.length ? splitFiles(blockFiles) : {}
   // The agency arranges this hotel group's deposit itself: none is entered here.
   const noDeposit = noDepositGroup(hotel)
+  // FOC and city tax as this booking's email gives them: the quote's own when saved before, else the hotel's.
+  const priceTerms = (() => {
+    const focNone = current?.focNone ?? (current?.foc ? undefined : hotel.focNone)
+    const tax = current?.cityTax ?? hotel.cityTax
+    return {
+      focNone,
+      foc: focNone ? undefined : current?.foc ?? hotel.foc,
+      cityTaxNone: tax ? !tax.amount && !tax.included : undefined,
+      cityTax: tax && (tax.amount || tax.included) ? tax : undefined,
+    }
+  })()
   const [draft, setDraft] = useState<QuoteDraft>(() => {
     const start: QuoteDraft = current?.quote
       ? {
@@ -89,6 +100,7 @@ export function StayQuoteDialog({
                 : [{ percent: current.deposit }]
               : undefined,
           vatIncluded: current.vatIncluded ?? hotel.ratesIncludeVat,
+          ...priceTerms,
           evidence: current.quote.evidence,
           extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
@@ -106,6 +118,7 @@ export function StayQuoteDialog({
           confirmBy: defaultConfirmBy(reservation),
           // The hotel's usual terms say whether its rates carry VAT; staff check it against this email.
           vatIncluded: hotel.ratesIncludeVat,
+          ...priceTerms,
           ...fromBlock,
         }
     return noDeposit ? { ...start, depositChoice: 'none', depositParts: undefined } : start
@@ -119,7 +132,12 @@ export function StayQuoteDialog({
   const has = (code: QuoteProblem['code']) => tried && problems.some((p) => p.code === code)
   const rateBad = (k: RoomType) => tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
   // What the invoice should come to: free rooms off, VAT added when these rates have none.
-  const bill = stayBill(draft.rates, rooms, nights, billTerms(hotel, { vatIncluded: draft.vatIncluded }, stay.city))
+  const bill = stayBill(
+    draft.rates,
+    rooms,
+    nights,
+    billTerms(hotel, { vatIncluded: draft.vatIncluded, foc: draft.foc, focNone: draft.focNone, cityTax: draft.cityTax }, stay.city),
+  )
   const total = bill?.total
   const deposit = depositOf(draft)
 
@@ -174,6 +192,10 @@ export function StayQuoteDialog({
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
         vatIncluded: draft.vatIncluded,
+        foc: draft.focNone ? undefined : draft.foc,
+        focNone: draft.focNone || undefined,
+        // "None" is kept as a zero tax, so the hotel's usual tax does not come back for this booking.
+        cityTax: draft.cityTaxNone ? { amount: 0 } : draft.cityTax,
         deposit,
         depositSchedule: deposit > 0 ? depositScheduleOf(draft) : undefined,
         confirmBy: draft.confirmBy,
@@ -276,6 +298,7 @@ export function StayQuoteDialog({
               />
               <p className="text-[11px] text-muted-foreground">{t.sq.vatHint}</p>
             </div>
+            <QuotePriceTerms draft={draft} setDraft={setDraft} focBad={has('foc')} taxBad={has('cityTax')} />
           </fieldset>
 
           <fieldset className="flex flex-col gap-1.5 border-t pt-3">
@@ -573,6 +596,121 @@ function DepositParts({
         <span className={cn('text-xs font-semibold', sum > 100 && 'text-destructive')}>
           {t.sq.depositPartsTotal(sum, amountOf(sum))}
         </span>
+      </div>
+    </div>
+  )
+}
+
+/** This email's free rooms and city tax: prefilled from the hotel, changed when this email says otherwise. */
+function QuotePriceTerms({
+  draft,
+  setDraft,
+  focBad,
+  taxBad,
+}: {
+  draft: QuoteDraft
+  setDraft: React.Dispatch<React.SetStateAction<QuoteDraft>>
+  focBad: boolean
+  taxBad: boolean
+}) {
+  const { t } = useApp()
+  const foc = draft.foc
+  const setFoc = (patch: Partial<FocRule>) =>
+    setDraft((d) => ({ ...d, focNone: undefined, foc: { every: d.foc?.every ?? 0, free: d.foc?.free ?? 0, ...d.foc, ...patch } }))
+  const num = (v: string) => (v.trim() === '' ? 0 : Number(v.replace(',', '.')))
+  const taxChoice = draft.cityTaxNone ? 'none' : draft.cityTax?.included ? 'included' : draft.cityTax ? 'extra' : undefined
+  return (
+    <div className="mt-1 flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <span className={cn('text-xs font-medium', focBad && 'text-destructive')}>{t.sq.focTitle}</span>
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <ChoiceButtons
+            size="xs"
+            label={t.sq.focTitle}
+            invalid={focBad}
+            value={draft.focNone ? 'none' : foc ? (foc.basis ?? 'rooms') : undefined}
+            onChange={(v) => (v === 'none' ? setDraft((d) => ({ ...d, focNone: true, foc: undefined })) : setFoc({ basis: v }))}
+            options={[
+              { value: 'none', label: t.focBasisNone },
+              { value: 'rooms', label: t.focBasisRooms },
+              { value: 'persons', label: t.focBasisPersons },
+            ]}
+          />
+          {foc && (
+            <>
+              <Label className="flex items-center gap-1 font-normal">
+                {t.focEvery}
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  aria-label={t.focEvery}
+                  value={foc.every || ''}
+                  onChange={(e) => setFoc({ every: num(e.target.value) })}
+                  className="h-7 w-14 font-mono"
+                />
+              </Label>
+              <Label className="flex items-center gap-1 font-normal">
+                {t.focFree}
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  aria-label={t.focFree}
+                  value={foc.free || ''}
+                  onChange={(e) => setFoc({ free: num(e.target.value) })}
+                  className="h-7 w-14 font-mono"
+                />
+              </Label>
+              <ChoiceButtons
+                size="xs"
+                label={t.focRoomType}
+                value={foc.roomType ?? 'single'}
+                onChange={(v) => setFoc({ roomType: v })}
+                options={(['single', 'twin', 'triple'] as const).map((k) => ({ value: k, label: t.rtRoom[k] }))}
+              />
+            </>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-col gap-1">
+        <span className={cn('text-xs font-medium', taxBad && 'text-destructive')}>{t.sq.cityTaxTitle}</span>
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <ChoiceButtons
+            size="xs"
+            label={t.sq.cityTaxTitle}
+            invalid={taxBad}
+            value={taxChoice}
+            onChange={(v) =>
+              setDraft((d) =>
+                v === 'none'
+                  ? { ...d, cityTaxNone: true, cityTax: undefined }
+                  : { ...d, cityTaxNone: undefined, cityTax: { amount: d.cityTax?.amount ?? 0, ...d.cityTax, included: v === 'included' || undefined } },
+              )
+            }
+            options={[
+              { value: 'none', label: t.sq.cityTaxNone },
+              { value: 'extra', label: t.sq.cityTaxExtra },
+              { value: 'included', label: t.cityTaxIncluded },
+            ]}
+          />
+          {draft.cityTax && !draft.cityTax.included && (
+            <Label className="flex items-center gap-1 font-normal">
+              {t.cityTaxPerPerson} €
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+                aria-label={t.cityTaxPerPerson}
+                value={draft.cityTax.amount || ''}
+                onChange={(e) => setDraft((d) => ({ ...d, cityTax: { ...d.cityTax!, amount: num(e.target.value) } }))}
+                className="h-7 w-20 font-mono"
+              />
+            </Label>
+          )}
+        </div>
+        <p className="text-[11px] text-muted-foreground">{t.sq.priceTermsHint}</p>
       </div>
     </div>
   )

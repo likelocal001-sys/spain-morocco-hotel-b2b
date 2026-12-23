@@ -1,11 +1,13 @@
 // What a hotel will invoice for one stay: rooms × rate × nights, less the free rooms of its FOC rule, plus VAT
-// when the rates were given without it. City tax is never part of it: the agency wants invoices without it.
+// when the rates were given without it. Worked in whole cents, so it agrees with the invoice to the cent.
+// City tax is never part of it: the agency wants invoices without it (one that carries it is asked again).
 import { cityCurrency } from './currency'
-import { focCount } from './hotel-terms'
-import type { FocRule, Hotel, RoomCounts, RoomType, StayNegotiation } from './types'
+import { focCount, personsIn } from './hotel-terms'
+import type { CityTax, FocRule, Hotel, RoomCounts, RoomType, StayNegotiation } from './types'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
-const cents = (n: number) => Math.round(n * 100) / 100
+const toCents = (n: number) => Math.round(n * 100)
+const fromCents = (c: number) => c / 100
 
 /** VAT on hotel stays: IVA 10 % in Spain, TVA 20 % in Morocco (the rates' label says which). */
 export const vatPercentFor = (city: string) => (cityCurrency(city) === 'MAD' ? 20 : 10)
@@ -15,11 +17,15 @@ export interface BillTerms {
   vatIncluded?: boolean
   vatPercent: number
   foc?: FocRule
+  cityTax?: CityTax
 }
 
+type QuoteTerms = Pick<StayNegotiation, 'vatIncluded' | 'foc' | 'focNone' | 'cityTax'>
+
 /** The terms a stay is invoiced on: this booking's quote first (its email may say "+ IVA"), else the hotel's. */
-export function billTerms(hotel: Hotel | undefined, n: Pick<StayNegotiation, 'vatIncluded'> | undefined, city: string): BillTerms {
-  return { vatIncluded: n?.vatIncluded ?? hotel?.ratesIncludeVat, vatPercent: vatPercentFor(city), foc: hotel?.foc }
+export function billTerms(hotel: Hotel | undefined, n: QuoteTerms | undefined, city: string): BillTerms {
+  const foc = n?.focNone ? undefined : n?.foc ?? (hotel?.focNone ? undefined : hotel?.foc)
+  return { vatIncluded: n?.vatIncluded ?? hotel?.ratesIncludeVat, vatPercent: vatPercentFor(city), foc, cityTax: n?.cityTax ?? hotel?.cityTax }
 }
 
 /** How many rooms the FOC rule gives free, and which type (the guide's: a single unless the rule says otherwise). */
@@ -45,10 +51,12 @@ export interface StayBill {
   foc?: { type: RoomType; rooms: number; amount: number }
   /** After the free rooms, before VAT is added. */
   net: number
-  /** VAT added because the rates were without it. */
+  /** VAT added because the rates were without it (worked on the whole amount). */
   vatAdded?: { percent: number; amount: number }
-  /** What the invoice should come to. */
+  /** What the invoice should come to (city tax apart). */
   total: number
+  /** The same with VAT worked line by line, as some hotels do (only when it comes out different). */
+  altTotal?: number
 }
 
 /** The stay's bill at these rates; undefined when a booked room type has no rate. */
@@ -59,24 +67,100 @@ export function stayBill(
   terms?: BillTerms,
 ): StayBill | undefined {
   const lines: StayBill['lines'] = []
+  const lineCents: Partial<Record<RoomType, number>> = {}
   for (const type of TYPES) {
     if (!(rooms[type] > 0)) continue
     const rate = rates[type]
     if (rate == null || !Number.isFinite(rate)) return undefined
-    lines.push({ type, rooms: rooms[type], rate, amount: cents(rate * rooms[type] * nights) })
+    lineCents[type] = toCents(rate) * rooms[type] * nights
+    lines.push({ type, rooms: rooms[type], rate, amount: fromCents(lineCents[type]!) })
   }
-  const gross = cents(lines.reduce((s, l) => s + l.amount, 0))
-  if (!(gross > 0)) return undefined
+  const grossC = Object.values(lineCents).reduce((s, c) => s + (c ?? 0), 0)
+  if (!(grossC > 0)) return undefined
   const free = focFree(terms?.foc, rooms, rates)
-  const foc = free ? { ...free, amount: cents((rates[free.type] ?? 0) * free.rooms * nights) } : undefined
-  const net = cents(gross - (foc?.amount ?? 0))
-  const vatAdded =
-    terms && terms.vatIncluded === false ? { percent: terms.vatPercent, amount: cents((net * terms.vatPercent) / 100) } : undefined
-  return { nights, lines, gross, foc, net, vatAdded, total: cents(net + (vatAdded?.amount ?? 0)) }
+  const focC = free ? toCents(rates[free.type] ?? 0) * free.rooms * nights : 0
+  const netC = grossC - focC
+  const foc = free ? { ...free, amount: fromCents(focC) } : undefined
+  if (!(terms && terms.vatIncluded === false)) return { nights, lines, gross: fromCents(grossC), foc, net: fromCents(netC), total: fromCents(netC) }
+  const pct = terms.vatPercent
+  const vatC = Math.round((netC * pct) / 100)
+  // Line by line: each room type's amount (less its free rooms) gets its own rounded VAT.
+  const perLineC = TYPES.reduce((s, type) => {
+    const c = (lineCents[type] ?? 0) - (free?.type === type ? focC : 0)
+    return c > 0 ? s + Math.round((c * pct) / 100) : s
+  }, 0)
+  return {
+    nights,
+    lines,
+    gross: fromCents(grossC),
+    foc,
+    net: fromCents(netC),
+    vatAdded: { percent: pct, amount: fromCents(vatC) },
+    total: fromCents(netC + vatC),
+    ...(perLineC !== vatC ? { altTotal: fromCents(netC + perLineC) } : {}),
+  }
 }
 
-/** An invoice matches the system when it is within this much (rounding of VAT per line). */
-export const INVOICE_TOLERANCE = 1
+/** The city tax for the rooms booked (every person in them, each night up to the hotel's limit), when it is not in the rates. */
+export function expectedCityTax(tax: CityTax | undefined, rooms: RoomCounts, nights: number) {
+  if (!tax?.amount || tax.included) return undefined
+  const charged = tax.maxNights ? Math.min(nights, tax.maxNights) : nights
+  const persons = personsIn(rooms)
+  return { perNight: tax.amount, persons, nights: charged, amount: fromCents(toCents(tax.amount) * persons * charged) }
+}
 
-export const invoiceMatches = (invoice: number, system: number | undefined) =>
-  system !== undefined && Math.abs(invoice - system) <= INVOICE_TOLERANCE
+/** An invoice matches the system only to the cent (either way of rounding the VAT). */
+export const INVOICE_TOLERANCE = 0
+
+const sameCents = (a: number, b: number) => toCents(a) === toCents(b)
+
+/** The bill amount the invoice equals (its total or the line-by-line VAT total), or undefined. */
+export function invoiceMatch(invoice: number, bill: Pick<StayBill, 'total' | 'altTotal'> | undefined) {
+  if (!bill) return undefined
+  if (sameCents(invoice, bill.total)) return bill.total
+  if (bill.altTotal !== undefined && sameCents(invoice, bill.altTotal)) return bill.altTotal
+  return undefined
+}
+
+export const invoiceMatches = (invoice: number, system: number | Pick<StayBill, 'total' | 'altTotal'> | undefined) =>
+  system === undefined ? false : typeof system === 'number' ? sameCents(invoice, system) : invoiceMatch(invoice, system) !== undefined
+
+export type InvoiceCause =
+  | { kind: 'rooms'; type: RoomType; delta: number }
+  | { kind: 'focMissing'; type: RoomType; rooms: number }
+  | { kind: 'vatInRates' }
+  | { kind: 'vatOnTop' }
+  | { kind: 'rounding' }
+  | { kind: 'cityTax'; amount: number }
+
+/**
+ * What most likely makes the invoice (rooms part, city tax apart) differ from the bill: a whole number of rooms
+ * of one type, the free rooms left out, VAT added to VAT-included rates or left off, or VAT rounding.
+ */
+export function invoiceCauses(invoice: number, bill: StayBill, terms?: BillTerms, cityTax?: number): InvoiceCause[] {
+  if (invoiceMatch(invoice, bill) !== undefined) return []
+  // The city tax on the invoice, alone or with another difference.
+  if (cityTax && invoice > cityTax) {
+    const rest = fromCents(toCents(invoice) - toCents(cityTax))
+    if (invoiceMatch(rest, bill) !== undefined) return [{ kind: 'cityTax', amount: cityTax }]
+    const others = invoiceCauses(rest, bill, terms)
+    if (others.length && others[0].kind !== 'rounding') return [{ kind: 'cityTax', amount: cityTax }, ...others]
+  }
+  const diffC = toCents(invoice) - toCents(bill.total)
+  const out: InvoiceCause[] = []
+  const pct = bill.vatAdded?.percent ?? 0
+  const withVat = (c: number) => (bill.vatAdded ? c + Math.round((c * pct) / 100) : c)
+  for (const l of bill.lines) {
+    const perRoom = withVat(toCents(l.rate) * bill.nights)
+    if (perRoom > 0 && diffC % perRoom === 0) {
+      const delta = diffC / perRoom
+      if (delta !== 0 && Math.abs(delta) <= l.rooms + 5) out.push({ kind: 'rooms', type: l.type, delta })
+    }
+  }
+  if (bill.foc && diffC === withVat(toCents(bill.foc.amount))) out.push({ kind: 'focMissing', type: bill.foc.type, rooms: bill.foc.rooms })
+  const vatPct = bill.vatAdded?.percent ?? terms?.vatPercent ?? 10
+  if (bill.vatAdded && diffC === -toCents(bill.vatAdded.amount)) out.push({ kind: 'vatInRates' })
+  if (!bill.vatAdded && diffC === Math.round((toCents(bill.total) * vatPct) / 100)) out.push({ kind: 'vatOnTop' })
+  if (!out.length && Math.abs(diffC) <= bill.lines.length + 1) out.push({ kind: 'rounding' })
+  return out
+}

@@ -13,7 +13,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { staffRef } from '@/lib/assignee'
 import { cityCurrency } from '@/lib/currency'
 import { expectedInvoice } from '@/lib/hotel-approval'
-import { invoiceMatches } from '@/lib/stay-bill'
+import { nightsBetween } from '@/lib/format'
+import { billTerms, expectedCityTax, invoiceCauses, invoiceMatch, type InvoiceCause } from '@/lib/stay-bill'
 import { useApp } from '@/lib/store'
 import type { Hotel, InvoiceCheck, Reservation, Stay } from '@/lib/types'
 
@@ -37,20 +38,38 @@ export function InvoiceCheckDialog({
   const money = useMoneyText()
   const bill = expectedInvoice(reservation, stay, hotel)
   const expected = bill?.total
+  const terms = billTerms(hotel, reservation.negotiation?.[stay.id], stay.city)
+  const tax = expectedCityTax(terms.cityTax, reservation.rooms, nightsBetween(stay.checkIn, stay.checkOut))
   const [text, setText] = useState(initial?.total != null ? String(initial.total) : '')
   const [reason, setReason] = useState(initial?.mismatch?.reason ?? '')
   const value = text.trim() === '' ? undefined : Number(text.replace(',', '.'))
   const typed = value !== undefined && Number.isFinite(value) && value > 0
-  const matches = typed && invoiceMatches(value, expected)
+  // To the cent, VAT rounded on the whole or line by line.
+  const matched = typed ? invoiceMatch(value, bill) : undefined
+  const matches = matched !== undefined
+  const causes = typed && bill && !matches ? invoiceCauses(value, bill, terms, tax?.amount) : []
   const admin = profile.role === 'admin'
   const canAccept = typed && !matches && admin && reason.trim().length >= 3
+
+  function causeText(c: InvoiceCause) {
+    switch (c.kind) {
+      case 'rooms':
+        return t.ic.cause.rooms(t.rtRoom[c.type], c.delta)
+      case 'focMissing':
+        return t.ic.cause.focMissing(t.rtRoom[c.type], c.rooms)
+      case 'cityTax':
+        return t.ic.cause.cityTax(money(c.amount, cur, lang))
+      default:
+        return t.ic.cause[c.kind]
+    }
+  }
 
   function save(accept: boolean) {
     if (!typed) return
     const by = staffRef(profile)
     onSave({
       total: Math.round(value * 100) / 100,
-      ...(expected !== undefined ? { expected } : {}),
+      ...(expected !== undefined ? { expected: matched ?? expected } : {}),
       ...(accept ? { mismatch: { reason: reason.trim(), byId: by.id, byName: by.name } } : {}),
     })
   }
@@ -79,17 +98,29 @@ export function InvoiceCheckDialog({
               className="h-9 w-44 font-mono"
             />
           </div>
-          <p>
-            {t.ic.expected}:{' '}
-            {expected !== undefined ? <Money amount={expected} currency={cur} lang={lang} className="font-mono font-semibold" /> : '—'}
-            {bill && (bill.foc || bill.vatAdded) && (
-              <span className="block text-[11px] text-muted-foreground">
-                {t.sq.gross} {money(bill.gross, cur, lang)}
-                {bill.foc && ` · ${t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} −${money(bill.foc.amount, cur, lang)}`}
-                {bill.vatAdded && ` · ${t.sq.vatLine(bill.vatAdded.percent)} +${money(bill.vatAdded.amount, cur, lang)}`}
-              </span>
-            )}
-          </p>
+          {bill ? (
+            <div aria-label={t.ic.expected} className="flex flex-col gap-0.5 rounded-md border bg-muted/30 p-2 font-mono text-[11px]">
+              <p className="font-sans text-xs font-semibold">{t.ic.expected}</p>
+              {bill.lines.map((l) => (
+                <p key={l.type}>{t.ic.line(t.rtRoom[l.type], l.rooms, money(l.rate, cur, lang), bill.nights, money(l.amount, cur, lang))}</p>
+              ))}
+              {bill.foc && (
+                <p>
+                  {t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} −{money(bill.foc.amount, cur, lang)}
+                </p>
+              )}
+              {bill.vatAdded && (
+                <p>
+                  {t.sq.vatLine(bill.vatAdded.percent)} +{money(bill.vatAdded.amount, cur, lang)}
+                </p>
+              )}
+              <p className="mt-0.5 border-t pt-0.5 text-xs font-bold">
+                {t.ic.sum}: <Money amount={bill.total} currency={cur} lang={lang} />
+              </p>
+              {bill.altTotal !== undefined && <p className="font-sans text-muted-foreground">{t.ic.alt(money(bill.altTotal, cur, lang))}</p>}
+              <p className="font-sans text-muted-foreground">{t.ic.exact}</p>
+            </div>
+          ) : null}
 
           {expected === undefined && (
             <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-2 font-medium text-destructive">
@@ -110,11 +141,22 @@ export function InvoiceCheckDialog({
                   {t.ic.mismatch(money(Math.abs(Math.round((value - expected) * 100) / 100), cur, lang))}
                 </p>
               )}
-              <ul className="list-disc pl-5">
-                {t.ic.causes.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
+              {causes.length > 0 ? (
+                <>
+                  <p className="font-semibold">{t.ic.likely}</p>
+                  <ul className="list-disc pl-5">
+                    {causes.map((c, i) => (
+                      <li key={i}>{causeText(c)}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <ul className="list-disc pl-5">
+                  {t.ic.causes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              )}
               <p className="font-medium">{t.ic.opsBlocked}</p>
             </div>
           )}

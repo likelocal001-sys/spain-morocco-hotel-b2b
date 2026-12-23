@@ -5,7 +5,7 @@
 import { RATE_RANGE, rangeIn } from './hotel-rates'
 import type { Currency } from './currency'
 import { validStage } from './release-terms'
-import type { AttachedFile, DepositPart, PenaltyStage, Reservation, RoomCounts, RoomType } from './types'
+import type { AttachedFile, CityTax, DepositPart, FocRule, PenaltyStage, Reservation, RoomCounts, RoomType } from './types'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
@@ -13,6 +13,12 @@ export interface QuoteDraft {
   rates: Partial<Record<RoomType, number>>
   /** The rates include VAT (true) or it is added (false): from the hotel's email, always chosen. */
   vatIncluded?: boolean
+  /** This email's free-room rule, or none (chosen): prefilled from the hotel, checked against the email. */
+  foc?: FocRule
+  focNone?: boolean
+  /** This email's city tax per person and night, included in the rates, or none (chosen). */
+  cityTax?: CityTax
+  cityTaxNone?: boolean
   /** Nothing chosen yet, no deposit, or a deposit paid in `depositParts`. */
   depositChoice?: 'none' | 'yes'
   /** The payments the hotel asks for (one or more), each a % and a date, as typed. */
@@ -34,6 +40,8 @@ export type QuoteProblem =
   | { code: 'rate'; type: RoomType }
   | { code: 'rateRange'; type: RoomType; value: number }
   | { code: 'vat' }
+  | { code: 'foc' }
+  | { code: 'cityTax' }
   | { code: 'deposit' }
   | { code: 'depositPercent' }
   | { code: 'depositSum' }
@@ -70,6 +78,8 @@ export function checkQuote(
     else if (v < RATE.min || v > RATE.max) problems.push({ code: 'rateRange', type, value: v })
   }
   if (q.vatIncluded == null) problems.push({ code: 'vat' })
+  if (!q.focNone && !((q.foc?.every ?? 0) > 0 && (q.foc?.free ?? 0) > 0)) problems.push({ code: 'foc' })
+  if (!q.cityTaxNone && !(q.cityTax && (q.cityTax.included || q.cityTax.amount > 0))) problems.push({ code: 'cityTax' })
   if (!q.depositChoice) problems.push({ code: 'deposit' })
   else if (q.depositChoice === 'yes') {
     const parts = q.depositParts?.length ? q.depositParts : [{}]

@@ -69,7 +69,7 @@ test('currency: plausibility checks scale to dirhams', () => {
   assert.deepEqual(codes('EUR'), [])
   const low = { ...terms, rates: { single: 90, twin: 110 } }
   assert.deepEqual(checkRates(low, true, '2027-01-01', 'none', 'MAD').problems.map((p) => p.code), ['rateLow', 'rateLow'])
-  const draft = { rates: { twin: 1600 }, vatIncluded: true, depositChoice: 'none' as const, evidence: { name: 'a', size: 1, path: 'x' }, confirmBy: '2027-01-05', releaseDays: 7, cancelPolicy: '7 días' }
+  const draft = { rates: { twin: 1600 }, vatIncluded: true, focNone: true, cityTaxNone: true, depositChoice: 'none' as const, evidence: { name: 'a', size: 1, path: 'x' }, confirmBy: '2027-01-05', releaseDays: 7, cancelPolicy: '7 días' }
   const rooms = { single: 0, twin: 5, triple: 0 }
   assert.deepEqual(checkQuote(draft, rooms, true, '2027-02-01', '2027-01-01', 'MAD'), [])
   assert.deepEqual(checkQuote(draft, rooms, true, '2027-02-01', '2027-01-01', 'EUR').map((p) => p.code), ['rateRange'])

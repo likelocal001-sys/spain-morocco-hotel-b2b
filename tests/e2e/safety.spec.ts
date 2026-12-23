@@ -2041,12 +2041,19 @@ test.describe('hotel invoice', () => {
     await expect(dialog.getByText(/FOC 무료 싱글 1실 €180\.00 =/)).toBeVisible()
     await expect(dialog.getByText('€2,200.00').first()).toBeVisible()
     await dialog.getByLabel(/호텔 인보이스 수령 · /).setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
-    // The invoice counts only with its total, checked against the system: 1 single + 10 twins × 2 nights, the single free.
+    // The invoice counts only with its total, checked against the system: 1 single + 10 twins at €110 × 2 nights, the single free.
     const check = page.getByRole('dialog', { name: '인보이스 총액 확인' })
-    await expect(check.getByText('€2,200.00')).toBeVisible()
+    // Line by line, to the cent.
+    const lines = check.getByLabel('시스템 예상 금액')
+    await expect(lines).toContainText('트윈 10실 × €110.00 × 2박 = €2,200.00')
+    await expect(lines).toContainText('인보이스 예상 총액: €2,200.00')
     await check.getByLabel('인보이스 총액 (세금 포함)').fill('2380')
     await expect(check.getByRole('alert')).toContainText('€180.00 차이')
-    await expect(check.getByRole('alert')).toContainText('도시세')
+    // The difference is exactly the free single: the likely cause is named.
+    await expect(check.getByRole('alert')).toContainText('FOC 무료 싱글 1실이 빠졌습니다')
+    // One cent off is a difference too.
+    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2200.01')
+    await expect(check.getByRole('alert')).toContainText('€0.01 차이')
     // The manager may accept a difference, only with the reason.
     await expect(check.getByRole('button', { name: '차이를 인정하고 저장' })).toBeDisabled()
     await check.getByLabel('인보이스 총액 (세금 포함)').fill('2200')

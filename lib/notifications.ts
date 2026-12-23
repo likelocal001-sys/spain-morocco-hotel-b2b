@@ -5,7 +5,7 @@ export interface AppNotification {
   id: number
   reservationId: string | null
   kind: string
-  detail: { group?: string; checkIn?: string; stay?: string; city?: string; note?: string; amount?: number }
+  detail: { group?: string; checkIn?: string; stay?: string; city?: string; note?: string; amount?: number; hotel?: string; currency?: string }
   createdAt: string
   readAt: string | null
 }
@@ -44,6 +44,7 @@ const TITLES: Record<string, TitleKey> = {
   departure_confirmed: 'nDepartureConfirmed',
   hotel_confirm_requested: 'nHotelConfirmRequested',
   hotel_check_requested: 'nHotelCheckRequested',
+  hotel_penalty: 'nHotelPenalty',
   hotel_confirmed: 'nHotelConfirmed',
   hotel_rejected: 'nHotelRejected',
   hotel_talk: 'nHotelTalk',
@@ -78,6 +79,7 @@ export const ACTION_KINDS = new Set([
   'departure_check_asked',
   'hotel_confirm_requested',
   'hotel_check_requested',
+  'hotel_penalty',
   'hotel_rejected',
   'hotel_talk',
   'hotel_unblocked',

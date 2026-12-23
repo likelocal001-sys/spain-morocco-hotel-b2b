@@ -27,6 +27,9 @@ async function fillQuote(
     }
   } else await dep.getByText('없음', { exact: true }).click()
   await q.getByLabel('고객사 확정 기한 (필수)').fill('2027-01-15')
+  // The release date and cancellation terms of this email, typed every time.
+  await q.getByLabel('릴리스 기한', { exact: true }).fill('21')
+  await q.getByLabel('취소 · 위약금 규정', { exact: true }).fill('21일 전까지 무료, 이후 1박 100%')
   await q.locator('input[type=file]').setInputFiles({ name: 'cotizacion.png', mimeType: 'image/png', buffer: Buffer.from('png') })
   await expect(q.getByRole('button', { name: 'cotizacion.png' })).toBeVisible()
   await q.getByRole('region', { name: /저장될 견적/ }).getByRole('checkbox').check()
@@ -348,6 +351,8 @@ test.describe('negotiation checklist', () => {
     await expect(alert).toContainText('디파짓 있음/없음')
     await expect(alert).toContainText('호텔 메일 캡쳐')
     await expect(alert).toContainText('고객사 확정 기한')
+    await expect(alert).toContainText('릴리스 기한 (체크인 며칠 전, 0~365)')
+    await expect(alert).toContainText('취소 규정')
     // A room count typed as the price is refused.
     await q.locator('#sq-twin').fill('10')
     await q.locator('#sq-single').fill('90')
@@ -1874,6 +1879,10 @@ test.describe('step 4 with a quote already saved', () => {
     await expect(q.locator('#sq-twin')).toHaveValue('100')
     await expect(q.getByRole('button', { name: 'condiciones.png' })).toBeVisible()
     await expect(q.getByRole('button', { name: 'respuesta.png' })).toHaveCount(0)
+    // A new email: its release terms are typed again.
+    await expect(q.getByLabel('릴리스 기한', { exact: true })).toHaveValue('')
+    await q.getByLabel('릴리스 기한', { exact: true }).fill('14')
+    await q.getByLabel('취소 · 위약금 규정', { exact: true }).fill('14 días sin gastos')
     await q.getByRole('region', { name: /저장될 견적/ }).getByRole('checkbox').check()
     await q.getByRole('button', { name: '고객사에 확정 요청', exact: true }).click()
     await expect(q).toBeHidden()

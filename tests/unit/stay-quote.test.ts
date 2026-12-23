@@ -8,11 +8,14 @@ import type { Hotel, Reservation } from '@/lib/types'
 
 const rooms = { single: 1, twin: 10, triple: 0 }
 const file = { name: 'cotizacion.png', size: 10, path: 'evidence/x.png' }
+const terms = { releaseDays: 21, cancelPolicy: '21 días antes sin gastos' }
 
 test('quote: every room type the group has, a deposit answer, the email and the check are required', () => {
   const codes = checkQuote({ rates: {} }, rooms, false, '2027-03-10', '2026-12-16').map((p) => p.code)
-  assert.deepEqual(codes, ['rate', 'rate', 'deposit', 'evidence', 'confirmBy', 'confirm'])
-  const ok = { rates: { single: 90, twin: 110 }, depositChoice: 'none' as const, evidence: file, confirmBy: '2027-01-15' }
+  assert.deepEqual(codes, ['rate', 'rate', 'deposit', 'evidence', 'confirmBy', 'releaseDays', 'cancelPolicy', 'confirm'])
+  const ok = { rates: { single: 90, twin: 110 }, depositChoice: 'none' as const, evidence: file, confirmBy: '2027-01-15', ...terms }
+  // The release days and cancellation terms of the email are typed every time.
+  assert.deepEqual(checkQuote({ ...ok, releaseDays: 1.5, cancelPolicy: ' ' }, rooms, true, '2027-03-10', '2026-12-16').map((p) => p.code), ['releaseDays', 'cancelPolicy'])
   assert.deepEqual(checkQuote(ok, rooms, true, '2027-03-10', '2026-12-16'), [])
   // The date to confirm by is between today and the stay.
   assert.deepEqual(checkQuote({ ...ok, confirmBy: '2026-12-01' }, rooms, true, '2027-03-10', '2026-12-16').map((p) => p.code), ['confirmByRange'])
@@ -20,9 +23,9 @@ test('quote: every room type the group has, a deposit answer, the email and the 
 })
 
 test('quote: a room count typed as the price, and a deposit percent out of range, are refused', () => {
-  const problems = checkQuote({ rates: { single: 90, twin: 10 }, depositChoice: 'yes', depositParts: [{ percent: 130 }], evidence: file, confirmBy: '2027-01-15' }, rooms, true, '2027-03-10', '2026-12-16')
+  const problems = checkQuote({ rates: { single: 90, twin: 10 }, depositChoice: 'yes', depositParts: [{ percent: 130 }], evidence: file, confirmBy: '2027-01-15', ...terms }, rooms, true, '2027-03-10', '2026-12-16')
   assert.deepEqual(problems.map((p) => p.code), ['rateRange', 'depositPercent', 'depositDue'])
-  const dep = { rates: { single: 90, twin: 100 }, depositChoice: 'yes' as const, evidence: file, confirmBy: '2027-01-15' }
+  const dep = { rates: { single: 90, twin: 100 }, depositChoice: 'yes' as const, evidence: file, confirmBy: '2027-01-15', ...terms }
   const codes = (parts: { percent?: number; due?: string }[]) => checkQuote({ ...dep, depositParts: parts }, rooms, true, '2027-03-10', '2026-12-16').map((p) => p.code)
   assert.deepEqual(codes([{ percent: 30, due: '2027-03-11' }]), ['depositDueRange'])
   assert.deepEqual(codes([{ percent: 30, due: '2027-01-20' }]), [])

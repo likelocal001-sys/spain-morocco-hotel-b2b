@@ -320,7 +320,7 @@ export function buildRoomChangeEmail(r: Reservation, group: HotelGroup, from: Ro
     `Total: ${total(from)} → ${total(to)} habitaciones`,
     ...(to.triple && !from.triple ? ['', 'Para la habitación triple, les rogamos que confirmen si es triple real o doble con cama supletoria.'] : []),
     '',
-    'Les agradeceríamos que nos confirmaran el cambio.',
+    'Les agradeceríamos que nos confirmaran el cambio, indicando la fecha de release y las condiciones de cancelación, y si este cambio supone algún gasto o penalización.',
     '',
     ...paymentBlock(billing),
     '',

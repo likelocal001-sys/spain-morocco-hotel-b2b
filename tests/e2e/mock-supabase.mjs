@@ -218,6 +218,9 @@ function agencyView(data, user) {
       delete out.hotelRejections[s.id]
     }
   }
+  // Operations' room change work is theirs; Moroccan hotels' penalties are the manager's.
+  delete out.roomWork
+  if (Array.isArray(out.penalties)) out.penalties = out.penalties.filter((p) => !isMorocco(p.city))
   return out
 }
 const hasMoroccoStay = (row, ids) => (row.data.stays ?? []).some((s) => ids.includes(s.id) && isMorocco(s.city))
@@ -764,6 +767,14 @@ async function handle(req, res) {
       return send(res, 400, { message, code: 'P0001', details: null, hint: null })
     }
     const rows = visible(table, user).filter((r) => matches(r, filters))
+    // Like require_release_terms: step 4 is secured only with the email's release days and cancellation terms.
+    if (table === 'reservations' && body.data?.negotiation && user.role !== 'client') {
+      for (const row of rows)
+        for (const [id, n] of Object.entries(body.data.negotiation))
+          if (n?.steps?.includes('optionHeld') && !row.data.negotiation?.[id]?.steps?.includes('optionHeld') && (typeof n.release?.days !== 'number' || (n.release?.policy ?? '').trim().length < 3))
+            return send(res, 400, { message: 'release_terms_required', code: 'P0001', details: id, hint: null })
+    }
+    const staffBefore = table === 'reservations' && user.role !== 'client' ? new Map(rows.map((r) => [r.id, r.data.penalties ?? []])) : null
     for (const row of rows) {
       // Like guard_agency_contact: only set_agency_contact() writes the agency's person in charge.
       const kept = table === 'reservations' ? { agencyContact: row.data?.agencyContact, agencyContactHistory: row.data?.agencyContactHistory } : null
@@ -778,6 +789,11 @@ async function handle(req, res) {
         if (kept.agencyContactHistory) row.data.agencyContactHistory = kept.agencyContactHistory
       }
       if (before) {
+        // Like guard_room_work: operations' records stay as they were.
+        for (const k of ['roomWork', 'penalties', 'roomsFinal']) {
+          if (before[k] === undefined) delete row.data[k]
+          else row.data[k] = before[k]
+        }
         row.data.hotelApprovals = before.hotelApprovals
         row.data.hotelRejections = before.hotelRejections
         for (const st of before.stays ?? []) {
@@ -791,6 +807,16 @@ async function handle(req, res) {
         if (table === 'reservations' && user.role !== 'client') row.status = body.data.status ?? row.status
       }
       if ('version' in row) row.version += 1
+      // Like reservation_notify_penalty: a new penalty goes to the manager, and to the agency unless Moroccan.
+      if (table === 'reservations' && staffBefore) {
+        const known = new Set((staffBefore.get(row.id) ?? []).map((p) => p.id))
+        for (const p of row.data.penalties ?? []) {
+          if (known.has(p.id)) continue
+          const detail = { group: row.data.groupName, checkIn: row.data.checkIn, city: p.city, stay: p.stayIds?.[0], hotel: p.hotelName, amount: p.amount, currency: p.currency, note: p.reason }
+          for (const to of [USERS.admin.id, ...(isMorocco(p.city) ? [] : [USERS.agency.id])])
+            state.notifications.push({ id: Math.max(0, ...state.notifications.map((n) => n.id)) + 1, user_id: to, reservation_id: row.id, kind: 'hotel_penalty', detail, created_at: new Date().toISOString(), read_at: null })
+        }
+      }
     }
     // Like hotel_inquiries_taken: once a hotel takes the stay, a hotel holding rooms is to be told, the rest close.
     if (table === 'hotel_inquiries' && body.status === 'accepted') {

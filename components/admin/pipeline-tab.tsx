@@ -1,5 +1,6 @@
 'use client'
 
+import { RoomStatusChips } from '@/components/room-status-chips'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
@@ -345,6 +346,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                   <SpecialDateChip reservation={r} />
                   <CancelRequestBadge reservation={r} onClick={() => setCancelReqId(r.id)} />
                   <RoomChangeBadge reservation={r} onClick={() => setRoomChangeId(r.id)} />
+                  <RoomStatusChips reservation={r} />
                   <ConditionsBadge reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   <ProofStatusChip reservation={r} onClick={() => setWorkspaceId(r.id)} />
                   {r.cancelledBy === 'agency' && (

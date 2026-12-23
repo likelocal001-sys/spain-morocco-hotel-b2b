@@ -2,6 +2,7 @@
 
 import { BellRing, CircleCheck, FileCheck2, FileSpreadsheet, Pencil, PencilLine, Undo2, Upload, Wallet, XCircle } from 'lucide-react'
 import { agencyCancelMode } from './client-cancel-dialog'
+import { RoomStatusChips } from '@/components/room-status-chips'
 import { formatRooms, hasOpenRoomChange } from '@/lib/room-change'
 import { hasPendingProposal, lastRejectedProposal } from '@/lib/proposal'
 import { RequestOutcomeList } from '@/components/request-outcomes'
@@ -86,6 +87,7 @@ export function ClientReservationsTable({
                 <PaxBadge reservation={r} />
                 <DepartureBadge reservation={r} />
                 <DepartureCheckChip reservation={r} />
+                <RoomStatusChips reservation={r} />
                 <SpecialRequestsSummary reservation={r} />
                 {hasOpenRoomChange(r) && (
                   <span className="mt-1 flex w-fit items-center gap-1 rounded-sm bg-warning/25 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">

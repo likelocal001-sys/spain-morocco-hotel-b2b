@@ -59,8 +59,9 @@ test('staff start on their own tasks; the manager sees who is late', async ({ br
   const page = await staffCtx.newPage()
   await page.goto('/')
   const list = page.getByRole('region', { name: /^내 할 일/ })
-  await expect(page.getByRole('heading', { name: /^내 할 일 \d+건/ })).toBeVisible()
+  // The attendance reminder opens first or after the list: put it away before reading.
   await later(page)
+  await expect(page.getByRole('heading', { name: /^내 할 일 \d+건/ })).toBeVisible()
   const items = list.getByRole('list', { name: '전체' }).getByRole('listitem')
   // Nearest departure first: Claim Group (03.10) before Conflict Group (03.20).
   await expect(items.first()).toContainText('Claim Group')

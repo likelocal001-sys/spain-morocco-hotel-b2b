@@ -9,10 +9,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { formatShortDate, getStays } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
-import { ROOM_SHORT, applyRoomChange, formatRooms, hasOpenRoomChange, roomDiff } from '@/lib/room-change'
+import { ROOM_SHORT, applyRoomChange, formatRooms, roomDiff } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import type { CheckRecord, Reservation } from '@/lib/types'
+import type { CheckRecord } from '@/lib/types'
 import { urgentChangeDays } from '@/lib/proposal'
 import { CheckItem } from './check-item'
 import { OutlookButton } from '@/components/outlook-button'
@@ -26,22 +26,6 @@ import { allHotelsAccepted, hotelTasks, workOf } from '@/lib/room-work'
 import { canWork, ownsCityStay } from '@/lib/assignee'
 import { cityCurrency } from '@/lib/currency'
 import { RoomReplyDialog } from './room-reply-dialog'
-
-export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
-  const { t } = useApp()
-  if (!hasOpenRoomChange(r)) return null
-  const change = r.roomChange!
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="mt-1 flex w-fit animate-pulse items-center gap-1 rounded-sm bg-destructive px-2 py-0.5 text-[11px] font-bold text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:animate-none"
-    >
-      <BedDouble className="size-3" aria-hidden="true" />
-      {t.roomChangeBadge} {formatRooms(change.from)} → {formatRooms(change.to)}
-    </button>
-  )
-}
 
 export function RoomChangeDialog({ reservationId, onClose }: { reservationId: string; onClose: () => void }) {
   const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()

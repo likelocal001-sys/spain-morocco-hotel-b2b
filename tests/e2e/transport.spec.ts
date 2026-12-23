@@ -62,15 +62,19 @@ test('operations see the order schedule and the move into each city, and can cha
   await expect(icon('탕헤르')).toHaveAttribute('data-mode', 'ferry')
   await expect(icon('페스')).toHaveAttribute('data-mode', 'bus')
 
-  // The schedule opens under the row, red parts in red.
-  await row.getByRole('button', { name: '수배서 일정 (6일)' }).click()
-  const panel = page.getByRole('region', { name: '수배서 일정' })
+  // The schedule opens in the booking's workspace, red parts in red.
+  await row.getByRole('button', { name: 'TON 0310 SPM' }).click()
+  const ws = page.getByRole('dialog', { name: 'TON 0310 SPM' })
+  await ws.getByRole('button', { name: '수배서 일정 (6일)' }).click()
+  const panel = ws.getByRole('region', { name: '수배서 일정' })
   await expect(panel).toContainText('TON 0310 SPM')
   await expect(panel.getByRole('row')).toHaveCount(7)
   await expect(panel.getByText('알함브라 궁전', { exact: true })).toHaveClass(/text-red-600/)
   await expect(panel.getByRole('row').filter({ hasText: 'DAY 3' }).getByRole('img', { name: '항공' })).toBeVisible()
   await expect(panel.getByRole('row').filter({ hasText: 'DAY 6' }).getByRole('img', { name: '항공' })).toBeVisible()
   await expect(panel.getByRole('button', { name: '원본 파일 열기' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ws).toBeHidden()
 
   // Granada by bus instead: saved for this stay, marked as chosen by staff; back to automatic.
   await row.getByRole('button', { name: /^그라나다 .*도착 ·/ }).click()
@@ -144,13 +148,6 @@ test('links the agency wrote open in a new window, also for a team member who is
     'href',
     'https://translate.google.com/translate?sl=auto&tl=fr&hl=fr&u=https%3A%2F%2Ftour.example%2Fmap',
   )
-
-  // The product page straight from the list, and its French version.
-  const product = row.getByRole('link', { name: '상품 페이지' })
-  const [productTab] = await Promise.all([context.waitForEvent('page'), product.click()])
-  await expect(productTab).toHaveURL('https://tour.example/package/1')
-  await productTab.close()
-  await expect(row.getByRole('link', { name: /프랑스어 번역으로 열기: https:\/\/tour.example\/package\/1/ })).toBeVisible()
 
   // In the booking's workspace, above the assignee lock.
   await row.getByRole('button', { name: 'TON 0401 LINK' }).click()

@@ -44,40 +44,26 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
     },
   })
 
-  // The manager is not stopped but sees who is late.
+  // The manager sees who is late on the task list.
   const managerCtx = await browser.newContext({ deviceScaleFactor: 1 })
   await signIn(managerCtx, 'admin')
+  await managerCtx.addInitScript(() => sessionStorage.setItem('ops-tab', 'todo'))
   const manager = await managerCtx.newPage()
   await manager.goto('/')
-  const late = manager.getByRole('region', { name: '객실 변경 처리 지연 1건' })
-  await expect(late).toContainText('KCT 0108 LM')
-  await expect(late).toContainText('담당 Said')
-  await expect(late).toContainText('객실 부족')
+  await expect(manager.getByRole('alert').filter({ hasText: '기한 지난 일' })).toContainText('Said')
   await managerCtx.close()
 
-  // The city owner cannot get past it.
+  // The city owner finds it first on the task list (no pop-up in the way) and opens the work from it.
   const staffCtx = await browser.newContext({ deviceScaleFactor: 1 })
   await signIn(staffCtx, 'staff')
+  await staffCtx.addInitScript(() => sessionStorage.setItem('ops-tab', 'todo'))
   const page = await staffCtx.newPage()
   await page.goto('/')
   await later(page)
-  const gate = page.getByRole('dialog', { name: /긴급 객실 변경 1건/ })
-  await expect(gate).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(gate).toBeVisible()
-  await expect(gate.getByRole('button', { name: /close|닫기/i })).toHaveCount(0)
-  await page.screenshot({ path: 'test-results/room-gate.png' })
-  // Lowered to get on with other work, it stays in the bottom-right corner and comes back with one click.
-  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
-  await expect(gate).toBeHidden()
-  // Lowered, the same list stays bottom right with the drafted change email and the way back.
-  const corner = page.getByRole('region', { name: /긴급 객실 변경 1건 처리 필요/ })
-  await expect(corner).toContainText('KCT 0108 LM')
-  await expect(corner.getByRole('button', { name: '변경 메일 (스페인어)' })).toBeVisible()
-  await page.screenshot({ path: 'test-results/room-gate-lowered.png' })
-  await corner.getByRole('button', { name: '창 다시 올리기' }).click()
-  await expect(gate).toBeVisible()
-  await gate.getByRole('button', { name: '처리하기' }).click()
+  await expect(page.getByRole('dialog', { name: /객실 변경 \d+건/ })).toHaveCount(0)
+  const task = page.getByRole('region', { name: /^내 할 일/ }).getByRole('listitem').filter({ hasText: 'KCT 0108 LM' })
+  await expect(task).toContainText('증실 메일 보내기')
+  await task.getByRole('button', { name: '변경 메일 쓰기' }).click()
 
   // 1. The change email, with the sent email attached.
   const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
@@ -115,7 +101,7 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
 
   // Every hotel answered yes: the change is applied, and the warning is gone.
   await dialog.getByRole('button', { name: '변경 확정' }).click()
-  await expect(page.getByRole('dialog', { name: /긴급 객실 변경/ })).toHaveCount(0)
+  await expect(dialog).toBeHidden()
   await staffCtx.close()
 
   // The agency is told at once, sees the penalty on its booking, and never operations' work.
@@ -178,7 +164,9 @@ test('a block secured without release terms asks its owner to type them from the
   const page = await ctx.newPage()
   await page.goto('/')
   await later(page)
-  const banner = page.getByRole('region', { name: '릴리스 기한·취소 규정 미입력 블록 1건' })
+  // On the owner's task list; its button opens the form with the hotel's email next to it.
+  await page.getByRole('tab', { name: /^내 할 일/ }).click()
+  const banner = page.getByRole('region', { name: /^내 할 일/ }).getByRole('listitem').filter({ hasText: '릴리스·취소 규정 입력' })
   await expect(banner).toContainText('Conflict Group')
   await banner.getByRole('button', { name: '조건 입력' }).click()
   const dialog = page.getByRole('dialog', { name: /릴리스 기한 · 취소 규정/ })
@@ -233,11 +221,13 @@ test("each person's warning closes once their own hotels are done, whatever othe
   const page = await ctx.newPage()
   await page.goto('/')
   await later(page)
-  const gate = page.getByRole('dialog', { name: /긴급 객실 변경 1건/ })
-  // Only Said's hotel is on Said's warning.
-  await expect(gate).toContainText('Hotel Prueba')
-  await expect(gate).not.toContainText('Hotel Barcelona')
-  await gate.getByRole('button', { name: '처리하기' }).click()
+  await page.getByRole('tab', { name: /^내 할 일/ }).click()
+  const list = page.getByRole('region', { name: /^내 할 일/ })
+  // Only Said's hotel is on Said's list.
+  const task = list.getByRole('listitem').filter({ hasText: '증실 메일 보내기' })
+  await expect(task).toContainText('Hotel Prueba')
+  await expect(list).not.toContainText('Hotel Barcelona')
+  await task.getByRole('button', { name: '변경 메일 쓰기' }).click()
   const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
   const chooser = page.waitForEvent('filechooser')
   await dialog.getByRole('listitem').filter({ hasText: 'Hotel Prueba' }).getByRole('checkbox', { name: /호텔에 변경 요청 보냄/ }).click()
@@ -248,9 +238,9 @@ test("each person's warning closes once their own hotels are done, whatever othe
   await expect(dialog.getByRole('status')).toContainText('남은 호텔: Hotel Barcelona (Yasmine)')
   await expect(dialog.getByRole('button', { name: '요청 닫기' })).toHaveCount(0)
   await dialog.getByRole('button', { name: '창 닫기' }).click()
-  // Yasmine's Barcelona hotel is still to do, but Said's warning is gone.
-  await expect(page.getByRole('dialog', { name: /긴급 객실 변경/ })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: /긴급 객실 변경 .* 처리 필요/ })).toHaveCount(0)
+  // Yasmine's Barcelona hotel is still to do, but Said's task is now the hotel's answer.
+  await expect(list.getByRole('listitem').filter({ hasText: '증실 메일 보내기' })).toHaveCount(0)
+  await expect(list.getByRole('listitem').filter({ hasText: '호텔 회신 기록' })).toContainText('Hotel Prueba')
   await ctx.close()
 })
 
@@ -281,10 +271,7 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
   const alert = row.getByRole('alert').filter({ hasText: '규칙과 다름' })
   await expect(alert).toContainText('규칙 객실 3S / 12D · 지금 예약 3S / 15D')
   await alert.getByRole('button', { name: '변경 요청 다시 열기' }).click()
-  // Reopened, it is a room change like any other: the warning comes up with the hotel to write to.
-  const gate = page.getByRole('dialog', { name: /^객실 변경 1건/ })
-  await expect(gate).toContainText('Hotel Prueba')
-  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
+  // Reopened, it is a room change like any other.
   await expect(alert).toBeHidden()
   await expect(row.getByTitle('이 호텔에 예약된 객실')).toHaveText('3S / 15D → 3S / 12D 요청 중')
   await expect
@@ -292,8 +279,9 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
     .toMatchObject({ status: 'open', from: { twin: 15 }, to: { twin: 12 } })
 
   // The manager may close it unapplied, only with a reason; then it is settled, not flagged.
-  // The lowered warning stays bottom-right; it opens the change.
-  await page.getByRole('button', { name: '처리하기' }).first().click()
+  // Nobody owns the city: the change is on the manager's task list, which opens it.
+  await page.getByRole('tab', { name: /^내 할 일/ }).click()
+  await page.getByRole('region', { name: /할 일/ }).getByRole('listitem').filter({ hasText: 'Claim Group' }).getByRole('button', { name: '변경 메일 쓰기' }).click()
   const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
   await dialog.getByRole('button', { name: '내가 담당하기' }).click()
   await dialog.getByRole('button', { name: '요청 닫기' }).click()
@@ -301,6 +289,7 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
   await dialog.getByLabel('닫는 이유 (필수 · 기록에 남습니다)').fill('고객사가 15실 유지 요청')
   await dialog.getByRole('button', { name: '적용하지 않고 닫기' }).click()
   await expect(dialog).toBeHidden()
+  await page.getByRole('tab', { name: /예약 파이프라인/ }).click()
   await expect(row.getByRole('alert').filter({ hasText: '규칙과 다름' })).toHaveCount(0)
   const history = (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomHistory
   expect(history.at(-1)).toMatchObject({ source: 'dismissed', note: '고객사가 15실 유지 요청', rooms: { twin: 12 } })
@@ -315,7 +304,7 @@ async function later(page: import('@playwright/test').Page) {
   await button.dispatchEvent('click')
 }
 
-test('a room change further than 30 days out still raises the window for the hotel\'s owner, not marked urgent', async ({ browser }) => {
+test('a room change further than 30 days out is on the hotel owner\'s task list', async ({ browser }) => {
   const said = { id: USERS.staff.id, name: 'Said' }
   await mock('/__edit', {
     id: 'E2E-2',
@@ -334,10 +323,8 @@ test('a room change further than 30 days out still raises the window for the hot
   const page = await ctx.newPage()
   await page.goto('/')
   await later(page)
-  const gate = page.getByRole('dialog', { name: /^객실 변경 1건 · 호텔에 요청하세요/ })
-  await expect(gate).toContainText('D-33')
-  await expect(gate).not.toContainText('긴급')
-  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
-  await expect(page.getByRole('region', { name: '객실 변경 1건 처리 필요' })).toBeVisible()
+  await page.getByRole('tab', { name: /^내 할 일/ }).click()
+  const task = page.getByRole('region', { name: /^내 할 일/ }).getByRole('listitem').filter({ hasText: 'Claim Group' })
+  await expect(task).toContainText('증실 메일 보내기')
   await ctx.close()
 })

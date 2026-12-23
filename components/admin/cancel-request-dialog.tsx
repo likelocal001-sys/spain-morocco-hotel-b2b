@@ -38,22 +38,6 @@ export function contactedHotelGroups(r: Reservation, hotelById: (id?: string) =>
   )
 }
 
-/** Flashing pipeline badge for an open cancel request. */
-export function CancelRequestBadge({ reservation, onClick }: { reservation: Reservation; onClick: () => void }) {
-  const { t, lang } = useApp()
-  if (!hasOpenCancelRequest(reservation)) return null
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="mt-1 flex w-fit animate-pulse items-center gap-1 rounded-sm bg-destructive px-2 py-0.5 text-[11px] font-bold text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:animate-none"
-    >
-      <BellRing className="size-3" aria-hidden="true" />
-      {t.cancelRequested} · {formatShortDate(reservation.cancelRequest!.requestedAt.slice(0, 10), lang)}
-    </button>
-  )
-}
-
 async function copyEmail(email: { subject: string; body: string }, ok: string, fail: string) {
   try {
     await navigator.clipboard.writeText(`${email.subject}\n\n${email.body}`)

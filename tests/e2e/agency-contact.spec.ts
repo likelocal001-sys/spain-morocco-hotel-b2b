@@ -53,9 +53,18 @@ test.describe("the agency's person in charge of each group", () => {
     await signIn(ops, 'admin')
     const opsPage = await ops.newPage()
     await opsPage.goto('/')
-    await expect(opsPage.getByRole('row').filter({ hasText: 'Conflict Group' }).getByText('고객사 담당 Agency Lee')).toBeVisible()
-    await expect(opsPage.getByRole('row').filter({ hasText: 'Claim Group' }).getByText('고객사 담당 Agency Kim')).toBeVisible()
-    await expect(opsPage.getByRole('row').filter({ hasText: 'Proof Group' }).getByText(/고객사 담당/)).toHaveCount(0)
+    // In each booking's workspace.
+    const contactOf = async (group: string) => {
+      await opsPage.getByRole('row').filter({ hasText: group }).getByRole('button', { name: group }).click()
+      const ws = opsPage.getByRole('dialog', { name: group })
+      await expect(ws).toBeVisible()
+      return ws
+    }
+    await expect((await contactOf('Conflict Group')).getByText('고객사 담당 Agency Lee')).toBeVisible()
+    await opsPage.keyboard.press('Escape')
+    await expect((await contactOf('Claim Group')).getByText('고객사 담당 Agency Kim')).toBeVisible()
+    await opsPage.keyboard.press('Escape')
+    await expect((await contactOf('Proof Group')).getByText(/고객사 담당/)).toHaveCount(0)
     await ops.close()
   })
 })

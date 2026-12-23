@@ -11,9 +11,7 @@ import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
 import { AttendanceReminder } from './attendance-reminder'
 import { AgencyDecisionPopup, OPEN_FINANCE_EVENT } from './agency-decision-popup'
-import { RoomChangeGate } from './room-change-gate'
-import { ReleaseTermsBanner } from './release-terms-banner'
-import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
+import { useUrgentWatcher } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
 import { BillingTab } from './billing-tab'
@@ -116,17 +114,13 @@ function Backoffice() {
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(TAB_KEY)
-      if (saved) setTabState(saved)
+      // Staff no longer have the ledger and special-dates tabs: an old saved tab falls back to the task list.
+      if (saved && (isManager || !['ledger', 'special', 'billing', 'members', 'performance'].includes(saved))) setTabState(saved)
     } catch {}
   }, [])
   const myTodos = useMyTodos()
-  const [focus, setFocus] = useState<{ kind: UrgentFocus; nonce: number } | null>(null)
-  const urgent = useUrgentItems()
-  const open = (kind: UrgentFocus) => {
-    setTab('pipeline')
-    setFocus({ kind, nonce: Date.now() })
-  }
-  useUrgentWatcher(open)
+  // Something new and urgent (a cancel request, a change): the sound and pop-up lead to the task list.
+  useUrgentWatcher(() => setTab('todo'))
   // Ledger items waiting for operations: a problem raised by an agency.
   const { entries: ledger } = useLedger()
   const ledgerTodo = ledger.filter((e) => e.kind === 'charge' && e.status === 'disputed').length
@@ -135,7 +129,7 @@ function Backoffice() {
     requestAnimationFrame(() => document.getElementById('admin-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
   useEffect(() => {
-    const show = () => setTab('ledger')
+    const show = () => isManager && setTab('ledger')
     window.addEventListener(OPEN_FINANCE_EVENT, show)
     return () => window.removeEventListener(OPEN_FINANCE_EVENT, show)
   }, [])
@@ -147,6 +141,7 @@ function Backoffice() {
           <h1 className="mt-1 font-serif text-3xl font-bold text-balance">{t.adminTitle}</h1>
           <p className="mt-1 text-sm text-muted-foreground text-pretty">{t.adminSubtitle}</p>
         </div>
+        {isManager && (
         <button
           type="button"
           onClick={openLedger}
@@ -165,16 +160,7 @@ function Backoffice() {
             <span className="text-xs opacity-90">{t.fin.bigButtonHint(ledgerTodo)}</span>
           </span>
         </button>
-      </div>
-      <UrgentBanner onOpen={open} />
-      <RoomChangeGate quietCorner={tab === 'todo'} />
-      <ReleaseTermsBanner />
-      {/* Bottom right: the lowered urgent warning (room-change-gate portals into it), then the agency's news. */}
-      <div
-        id="ops-corner"
-        className="pointer-events-none fixed right-4 bottom-4 left-4 z-40 flex flex-col items-end gap-2 sm:left-auto sm:w-[400px] [&>*]:pointer-events-auto"
-      >
-        <AgencyDecisionPopup stacked />
+        )}
       </div>
       <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-3 overflow-x-auto border-b">
@@ -193,11 +179,6 @@ function Backoffice() {
           </TabsTrigger>
           <TabsTrigger value="pipeline" className="flex-none px-0.5">
             {t.tabPipeline}
-            {urgent.total > 0 && (
-              <span className="animate-pulse rounded-sm bg-destructive px-1.5 font-mono text-[11px] font-bold text-white motion-reduce:animate-none">
-                {urgent.total}
-              </span>
-            )}
           </TabsTrigger>
           <TabsTrigger value="inquiries" className="flex-none px-0.5">
             {t.tabInquiries}
@@ -220,16 +201,20 @@ function Backoffice() {
               )}
             </TabsTrigger>
           )}
-          <TabsTrigger value="ledger" className="flex-none px-0.5 font-bold">
-            <Landmark className="size-4" aria-hidden="true" />
-            {t.fin.tab}
-            {ledgerTodo > 0 && (
-              <span className="animate-pulse rounded-sm bg-destructive px-1.5 font-mono text-[11px] font-bold text-white motion-reduce:animate-none">{ledgerTodo}</span>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="special" className="flex-none px-0.5">
-            {t.tabSpecialDates}
-          </TabsTrigger>
+          {isManager && (
+            <TabsTrigger value="ledger" className="flex-none px-0.5 font-bold">
+              <Landmark className="size-4" aria-hidden="true" />
+              {t.fin.tab}
+              {ledgerTodo > 0 && (
+                <span className="animate-pulse rounded-sm bg-destructive px-1.5 font-mono text-[11px] font-bold text-white motion-reduce:animate-none">{ledgerTodo}</span>
+              )}
+            </TabsTrigger>
+          )}
+          {isManager && (
+            <TabsTrigger value="special" className="flex-none px-0.5">
+              {t.tabSpecialDates}
+            </TabsTrigger>
+          )}
           <TabsTrigger value="attendance" className="flex-none px-0.5">
             {t.tabAttendance}
           </TabsTrigger>
@@ -239,11 +224,16 @@ function Backoffice() {
             </TabsTrigger>
           )}
         </TabsList>
+        {/* The agency's news (hotel confirmed or turned down, chat, ledger) heads the task list; kept mounted so
+            new ones still raise the desktop alert from any tab. */}
+        <div hidden={tab !== 'todo'} className="-mb-3">
+          <AgencyDecisionPopup embedded />
+        </div>
         <TabsContent value="todo">
           <TodoTab />
         </TabsContent>
         <TabsContent value="pipeline">
-          <PipelineTab focus={focus} />
+          <PipelineTab />
         </TabsContent>
         <TabsContent value="inquiries">
           <InquiriesTab />

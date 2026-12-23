@@ -71,6 +71,7 @@ import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
 import { InvoiceCheckDialog } from './invoice-check-dialog'
+import { WorkspaceInfo } from './workspace-info'
 import { billTerms, stayBill } from '@/lib/stay-bill'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 import { StayQuotesPanel } from './stay-quotes'
@@ -242,6 +243,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
           </DialogDescription>
           {canHandle(r, profile) && <AssigneeControl reservation={r} />}
         </DialogHeader>
+        <WorkspaceInfo reservation={r} />
         {/* Read-only information, outside the assignee lock: its links open for everyone who sees the booking. */}
         {r.productUrl?.trim() && (
           <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm">

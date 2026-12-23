@@ -60,9 +60,6 @@ test('staff start on their own tasks; the manager sees who is late', async ({ br
   await page.goto('/')
   const list = page.getByRole('region', { name: /^내 할 일/ })
   await expect(page.getByRole('heading', { name: /^내 할 일 \d+건/ })).toBeVisible()
-  // The late room change still comes up as a warning first; lowered, the list is there.
-  const lower = async () => page.getByRole('dialog', { name: /^객실 변경 \d+건/ }).getByRole('button', { name: /아래로 내리기/ }).click()
-  await lower()
   await later(page)
   const items = list.getByRole('list', { name: '전체' }).getByRole('listitem')
   // Nearest departure first: Claim Group (03.10) before Conflict Group (03.20).
@@ -76,7 +73,6 @@ test('staff start on their own tasks; the manager sees who is late', async ({ br
 
   // Reopened, the change becomes a hotel task like any other.
   await drift.getByRole('button', { name: '변경 요청 다시 열기' }).click()
-  await lower()
   await expect(list.getByRole('listitem').filter({ hasText: 'Conflict Group' })).toContainText('감실 메일 보내기')
   await expect
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.roomChange)

@@ -20,6 +20,15 @@ export function canHandleStay(r: Reservation, stay: Pick<Stay, 'owner'>, me: { i
   return stay.owner ? stay.owner.id === me.id : r.assignee?.id === me.id
 }
 
+/**
+ * Hotel warnings and room changes go by city only: the stay's city owner, and the manager for a city nobody
+ * owns (never the booking's assignee).
+ */
+export function ownsCityStay(stay: Pick<Stay, 'owner'>, me: { id: string; role: Role }) {
+  if (me.role === 'client') return false
+  return stay.owner ? stay.owner.id === me.id : me.role === 'admin'
+}
+
 /** Whether there is anything in this booking for me: the booking itself or one of its stays. */
 export function canWork(r: Reservation, me: { id: string; role: Role }) {
   return canHandle(r, me) || (r.stays ?? []).some((s) => canHandleStay(r, s, me))

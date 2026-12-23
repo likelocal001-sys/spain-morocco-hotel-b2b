@@ -60,14 +60,21 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   await signIn(staffCtx, 'staff')
   const page = await staffCtx.newPage()
   await page.goto('/')
-  const attendance = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다' })
-  if (await attendance.isVisible().catch(() => false)) await attendance.getByRole('button', { name: /나중에/ }).click()
+  await later(page)
   const gate = page.getByRole('dialog', { name: /긴급 객실 변경 1건/ })
   await expect(gate).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(gate).toBeVisible()
   await expect(gate.getByRole('button', { name: /close|닫기/i })).toHaveCount(0)
   await page.screenshot({ path: 'test-results/room-gate.png' })
+  // Lowered to get on with other work, it stays in the bottom-right corner and comes back with one click.
+  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
+  await expect(gate).toBeHidden()
+  const corner = page.getByRole('button', { name: /긴급 객실 변경 1건 처리 필요/ })
+  await expect(corner).toBeVisible()
+  await page.screenshot({ path: 'test-results/room-gate-lowered.png' })
+  await corner.click()
+  await expect(gate).toBeVisible()
   await gate.getByRole('button', { name: '처리하기' }).click()
 
   // 1. The change email, with the sent email attached.
@@ -160,8 +167,7 @@ test('a block secured without release terms asks its owner to type them from the
   await signIn(ctx, 'staff')
   const page = await ctx.newPage()
   await page.goto('/')
-  const attendance = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다' })
-  await attendance.getByRole('button', { name: /나중에/ }).click()
+  await later(page)
   const banner = page.getByRole('region', { name: '릴리스 기한·취소 규정 미입력 블록 1건' })
   await expect(banner).toContainText('Conflict Group')
   await banner.getByRole('button', { name: '조건 입력' }).click()
@@ -179,3 +185,60 @@ test('a block secured without release terms asks its owner to type them from the
   expect((await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data.releaseDays).toBe(21)
   await ctx.close()
 })
+
+test("each person's warning closes once their own hotels are done, whatever others still have to do", async ({ browser }) => {
+  const said = { id: USERS.staff.id, name: 'Said' }
+  const other = { id: '55555555-5555-4555-8555-555555555555', name: 'Yasmine' }
+  const s = await state()
+  await mock('/__set', {
+    hotels: [...s.hotels, { id: 'h-bcn', data: { ...s.hotels[0].data, id: 'h-bcn', nameEs: 'Hotel Barcelona', city: 'Barcelona' }, version: 0, updated_at: '2026-11-01T00:00:00Z' }],
+  })
+  const work = { steps: ['optionHeld'], release: { days: 21, policy: '21 días', at: '2026-12-02T10:00:00Z', byName: 'Said' } }
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      status: 'in_progress',
+      checkIn: iso(16),
+      checkOut: iso(18),
+      rooms: { single: 3, twin: 10, triple: 0 },
+      stays: [
+        { id: 'E2E-2-s1', city: 'Madrid', checkIn: iso(16), checkOut: iso(17), stars: 4, hotelId: 'h-e2e', owner: said },
+        { id: 'E2E-2-s2', city: 'Barcelona', checkIn: iso(17), checkOut: iso(18), stars: 4, hotelId: 'h-bcn', owner: other },
+      ],
+      negotiation: { 'E2E-2-s1': work, 'E2E-2-s2': work },
+      roomChange: { status: 'open', requestedAt: new Date(Date.now() - 3_600_000).toISOString(), requestedBy: 'agency', source: 'status', from: { single: 3, twin: 10, triple: 0 }, to: { single: 3, twin: 14, triple: 0 }, hotelUpdated: {} },
+    },
+  })
+  const ctx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(ctx, 'staff')
+  const page = await ctx.newPage()
+  await page.goto('/')
+  await later(page)
+  const gate = page.getByRole('dialog', { name: /긴급 객실 변경 1건/ })
+  // Only Said's hotel is on Said's warning.
+  await expect(gate).toContainText('Hotel Prueba')
+  await expect(gate).not.toContainText('Hotel Barcelona')
+  await gate.getByRole('button', { name: '처리하기' }).click()
+  const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
+  const chooser = page.waitForEvent('filechooser')
+  await dialog.getByRole('listitem').filter({ hasText: 'Hotel Prueba' }).getByRole('checkbox', { name: /호텔에 변경 요청 보냄/ }).click()
+  await (await chooser).setFiles(png('enviado.png'))
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'Hotel Prueba' })).toContainText('2. 호텔 회신 대기')
+  // Said's part is done: told so, with who still has to act, and the window closes; dropping the whole
+  // request is the manager's only.
+  await expect(dialog.getByRole('status')).toContainText('남은 호텔: Hotel Barcelona (Yasmine)')
+  await expect(dialog.getByRole('button', { name: '요청 닫기' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: '창 닫기' }).click()
+  // Yasmine's Barcelona hotel is still to do, but Said's warning is gone.
+  await expect(page.getByRole('dialog', { name: /긴급 객실 변경/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /긴급 객실 변경 .* 처리 필요/ })).toHaveCount(0)
+  await ctx.close()
+})
+
+/** The attendance reminder can sit under the urgent warning: its "later" button is pressed directly. */
+async function later(page: import('@playwright/test').Page) {
+  // Under a modal it is aria-hidden: found with hidden elements included.
+  const button = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다', includeHidden: true }).getByRole('button', { name: /나중에/, includeHidden: true })
+  await button.waitFor()
+  await button.dispatchEvent('click')
+}

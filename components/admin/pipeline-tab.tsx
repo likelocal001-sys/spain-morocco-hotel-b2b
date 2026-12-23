@@ -352,6 +352,7 @@ export function PipelineTab({ focus }: { focus?: { kind: UrgentFocus; nonce: num
                       <XCircle className="size-3" aria-hidden="true" />
                       {t.cancelledByAgency}
                       {r.cancelledAt && ` · ${formatShortDate(r.cancelledAt.slice(0, 10), lang)}`}
+                      {r.cancelReason && ` · ${r.cancelReason}`}
                     </span>
                   )}
                   {unseenRevisions(r).length > 0 && (

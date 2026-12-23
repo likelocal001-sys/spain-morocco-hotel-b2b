@@ -8,20 +8,22 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { formatShortDate, getStays, nightsBetween, stayPayments } from '@/lib/format'
+import { formatShortDate, getStays, isBlockSecured, nightsBetween, stayPayments } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
 
 /**
- * 'direct': still pending, no hotel contacted → the agency cancels itself.
- * 'request': hotels are being contacted, or the booking is confirmed (blocks held months ahead) → the
- *   agency asks operations to cancel, so the blocks can be passed on or released before the deadline.
+ * 'direct': no hotel blocked yet (still pending, or operations are only asking hotels) → the agency cancels
+ *   itself, e.g. a group entered by mistake; operations are told and let the hotels they asked know.
+ * 'request': a hotel holds rooms (step 4) or the booking is confirmed → the agency asks operations to cancel,
+ *   so the blocks can be passed on or released before the deadline.
  * Paid bookings go through operations directly.
  */
 export function agencyCancelMode(r: Reservation): 'direct' | 'request' | null {
   if (r.paid || stayPayments(r).some((p) => p.paid)) return null
-  if (r.status === 'pending') return 'direct'
+  const blocked = getStays(r).some((s) => isBlockSecured(r, s.id))
+  if (r.status === 'pending' || (r.status === 'in_progress' && !blocked)) return 'direct'
   if ((r.status === 'in_progress' || r.status === 'confirmed') && r.cancelRequest?.status !== 'open') return 'request'
   return null
 }
@@ -67,14 +69,22 @@ export function ClientCancelDialog({ reservation: r, onClose }: { reservation: R
               </li>
             </>
           ) : (
-            <li className="flex gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {t.clientCancelWarn}
-            </li>
+            <>
+              {r.status === 'in_progress' && (
+                <li className="flex gap-2">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  {t.clientCancelInProgressWarn}
+                </li>
+              )}
+              <li className="flex gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                {t.clientCancelWarn}
+              </li>
+            </>
           )}
         </ul>
 
-        {mode === 'request' && (
+        {mode && (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="cancel-reason">{t.cancelReason}</Label>
             <Textarea
@@ -104,7 +114,7 @@ export function ClientCancelDialog({ reservation: r, onClose }: { reservation: R
             onClick={() => {
               if (!checked || !mode) return
               if (mode === 'direct') {
-                updateReservation(r.id, { status: 'cancelled' })
+                updateReservation(r.id, { status: 'cancelled', ...(reason.trim() ? { cancelReason: reason.trim() } : {}) })
                 toast(t.cancelledToast, { description: `${r.id} · ${r.groupName}` })
               } else {
                 updateReservation(r.id, {

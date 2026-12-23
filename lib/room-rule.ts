@@ -33,7 +33,13 @@ export function ruleDrift(r: Reservation): { target: RoomCounts; version: RoomVe
   for (let i = history.length - 1; i >= 0; i--) {
     const v = history[i]
     if (v.source === 'applied' || v.source === 'dismissed') return undefined
-    if (TARGETS.includes(v.source)) return roomDiff(r.rooms, v.rooms).length ? { target: v.rooms, version: v } : undefined
+    if (!TARGETS.includes(v.source)) continue
+    if (!roomDiff(r.rooms, v.rooms).length) return undefined
+    // Rooms edited directly afterwards (before any hotel was contacted) are the group's rooms now.
+    const editedLater = (r.revisions ?? []).some(
+      (rev) => rev.at > v.at && rev.status !== 'pending' && rev.status !== 'rejected' && roomDiff(rev.before.rooms, rev.after.rooms).length > 0,
+    )
+    return editedLater ? undefined : { target: v.rooms, version: v }
   }
   return undefined
 }

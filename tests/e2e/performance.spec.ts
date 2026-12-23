@@ -37,6 +37,10 @@ test('the manager sees hotels secured per staff member and day, and each month\'
   await signIn(staff, 'staff')
   const sp = await staff.newPage()
   await sp.goto('/')
+  // The clock-in reminder comes up first for staff: put off.
+  const later = sp.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다', includeHidden: true }).getByRole('button', { name: /나중에/, includeHidden: true })
+  await later.waitFor()
+  await later.dispatchEvent('click')
   await expect(sp.getByRole('tab', { name: '근태 관리' })).toBeVisible()
   await expect(sp.getByRole('tab', { name: '실적' })).toHaveCount(0)
   await staff.close()

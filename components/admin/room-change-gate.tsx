@@ -54,7 +54,8 @@ function useRoomItems(now: Date) {
  * and comes first): a dialog that cannot be closed, only lowered to the corner, until the hotel has been asked (and, a day later, until its answer is entered). The manager is not
  * stopped but sees every hotel past its deadline, with who is in charge.
  */
-export function RoomChangeGate() {
+/** `quietCorner`: the lowered list is not kept in the corner (the task list shows the same work). */
+export function RoomChangeGate({ quietCorner = false }: { quietCorner?: boolean }) {
   const { t, lang, role, profile } = useApp()
   // Deadlines pass while the screen stays open: checked again every five minutes.
   const [now, setNow] = useState(() => new Date())
@@ -139,7 +140,7 @@ export function RoomChangeGate() {
           <ul className="divide-y">{late.map(line)}</ul>
         </section>
       )}
-      {mineItems.length > 0 && lowered && mineItems.length <= loweredCount && (
+      {mineItems.length > 0 && lowered && !quietCorner && mineItems.length <= loweredCount && (
         <GateCorner>
           <section
             aria-labelledby="rw-corner"

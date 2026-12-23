@@ -2144,6 +2144,8 @@ test.describe('hotel inquiries', () => {
     // With a 4★ hotel on its only stay, the block cannot be secured.
     await mock('/__edit', { id: 'E2E-2', patch: { stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-12', stars: 4, owner: me, hotelId: 'h-e2e' }] } })
     await page.reload()
+    // A reload keeps the tab in use.
+    await page.getByRole('tab', { name: /예약 파이프라인/ }).click()
     await page.getByRole('button', { name: 'Claim Group' }).first().click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByRole('alert').filter({ hasText: '이 그룹은 5성 호텔 1박이 필요합니다' })).toBeVisible()

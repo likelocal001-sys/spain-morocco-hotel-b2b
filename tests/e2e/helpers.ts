@@ -11,6 +11,8 @@ type Who = keyof typeof USERS
 export async function signIn(context: BrowserContext, who: Who) {
   await context.addInitScript(() => {
     if (!localStorage.getItem('lang')) localStorage.setItem('lang', 'ko')
+    // Operations start on their task list; most tests work in the booking pipeline.
+    if (!sessionStorage.getItem('ops-tab')) sessionStorage.setItem('ops-tab', 'pipeline')
   })
   const user = USERS[who]
   const session = {

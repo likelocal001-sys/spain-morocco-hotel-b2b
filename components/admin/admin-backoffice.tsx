@@ -177,7 +177,7 @@ function Backoffice() {
         <AgencyDecisionPopup stacked />
       </div>
       <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
-        <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">
+        <TabsList variant="line" className="h-10! w-full justify-start gap-3 overflow-x-auto border-b">
           <TabsTrigger value="todo" className="flex-none px-0.5 font-bold">
             {t.tabTodo}
             {myTodos.mine.length > 0 && (

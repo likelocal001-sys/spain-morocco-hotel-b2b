@@ -149,7 +149,8 @@ export function HotelTermsPanel({
             <span className={cn('font-mono', foc > 0 && 'font-semibold text-success')}>
               {foc > 0 ? `${foc}${t.focRoomsUnit}` : t.focNone}
             </span>{' '}
-            ({hotel.foc.every}:{hotel.foc.free}){hotel.foc.note && ` · ${hotel.foc.note}`}
+            ({t.focRuleText(hotel.foc.every, hotel.foc.free, hotel.foc.basis === 'persons')} · {t.rtRoom[hotel.foc.roomType ?? 'single']})
+            {hotel.foc.note && ` · ${hotel.foc.note}`}
           </Row>
         )}
       </ul>

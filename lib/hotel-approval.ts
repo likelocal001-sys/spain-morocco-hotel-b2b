@@ -6,7 +6,7 @@
 import { cityCurrency } from './currency'
 import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured, nightsBetween } from './format'
-import { stayTotal } from './stay-quote'
+import { billTerms, stayBill } from './stay-bill'
 import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
 
 /** Every capture of an email, in order: the first file and any further screenshots. */
@@ -34,6 +34,23 @@ export function stayRates(r: Reservation, stay: Pick<Stay, 'id'>, hotel?: Pick<H
     single: n?.rates?.single ?? n?.rate ?? hotel?.rates?.single,
     twin: n?.rates?.twin ?? n?.rate ?? hotel?.rates?.twin,
   }
+}
+
+/**
+ * What the hotel's invoice for the stay should come to: the rates the agency confirmed (else this booking's quote,
+ * else the hotel's), less free rooms, plus VAT when the rates had none. Undefined when a booked room has no rate.
+ */
+export function expectedInvoice(r: Reservation, stay: Stay, hotel?: Hotel) {
+  const n = r.negotiation?.[stay.id]
+  const a = r.hotelApprovals?.[stay.id]
+  const approved = a && hotel && a.hotelId === hotel.id ? a : undefined
+  const quoted = stayRates(r, stay, hotel)
+  const rates = {
+    single: approved?.single ?? quoted.single,
+    twin: approved?.twin ?? quoted.twin,
+    triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple,
+  }
+  return stayBill(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))
 }
 
 /**
@@ -119,7 +136,7 @@ export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) =>
     if (a?.hidden) continue
     const n = r.negotiation?.[stay.id]
     const rates = { single: a?.single, twin: a?.twin, triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple }
-    const sum = stayTotal(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut))
+    const sum = stayBill(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))?.total
     if (sum === undefined) unpriced++
     else if (cityCurrency(stay.city) === 'MAD') mad += sum
     else total += sum
@@ -158,8 +175,18 @@ export function hotelBill(r: Reservation, hotel: Hotel, { bookedOnly = false }: 
           const rooms = r.rooms[type]
           return { type, rooms, rate, amount: rate == null ? undefined : Math.round(rate * rooms * nights * 100) / 100 }
         })
-      const total = lines.reduce((sum, l) => sum + (l.amount ?? 0), 0)
-      return { stay, nights, lines, total: Math.round(total * 100) / 100, complete: lines.every((l) => l.amount != null) }
+      // Free rooms come off and VAT is added as the hotel will invoice them.
+      const bill = stayBill(rates, r.rooms, nights, billTerms(hotel, n, stay.city))
+      const total = bill?.total ?? lines.reduce((sum, l) => sum + (l.amount ?? 0), 0)
+      return {
+        stay,
+        nights,
+        lines,
+        foc: bill?.foc,
+        vatAdded: bill?.vatAdded,
+        total: Math.round(total * 100) / 100,
+        complete: lines.every((l) => l.amount != null),
+      }
     })
   const total = Math.round(stays.reduce((sum, s) => sum + s.total, 0) * 100) / 100
   return { stays, total, complete: stays.every((s) => s.complete) }

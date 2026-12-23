@@ -465,6 +465,14 @@ export function AppProvider({ profile, children }: { profile: Profile; children:
       toast.error(t.condServerRefused, { duration: 12000 })
       return
     }
+    if (message.includes('hotel_price_terms_required')) {
+      toast.error(t.priceTermsServerRefused, { duration: 12000 })
+      return
+    }
+    if (message.includes('invoice_total_required') || message.includes('invoice_mismatch_admin')) {
+      toast.error(t.invoiceServerRefused, { duration: 12000 })
+      return
+    }
     if (message.includes('release_terms_required')) {
       toast.error(t.releaseTermsRequired, { duration: 12000 })
       return

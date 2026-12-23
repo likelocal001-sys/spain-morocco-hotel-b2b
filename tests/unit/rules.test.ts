@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { canonicalCity, cityNeedsReview, resolveCity, suggestCities } from '@/lib/city-match'
 import { legacyProofStays, proofState, proofSummary, sharedProof } from '@/lib/client-proof'
 import { quoteKey, recordFiles } from '@/lib/hotel-approval'
-import { byHotelName, hotelGaps, hotelInfoGaps, ibanValid } from '@/lib/hotel-terms'
+import { byHotelName, hotelGaps, hotelInfoGaps, ibanValid, priceGaps } from '@/lib/hotel-terms'
 import { cityLabel, cityOptions, dictionaries } from '@/lib/i18n'
 import { buildEmail } from '@/lib/notification-email'
 import { notificationTitle } from '@/lib/notifications'
@@ -46,8 +46,10 @@ test('hotel sheet: "정보 입력 필요" lists every empty field and goes away 
   // An imported hotel: name, city and stars only (stars guessed).
   const imported = { id: 'h', nameEs: 'X', city: 'Madrid', stars: 4, contacts: [], feeRate: 3, busParking: true, notes: '', unverified: ['stars'] } as Hotel
   assert.deepEqual(hotelInfoGaps(imported), [
-    'stars', 'address', 'phone', 'email', 'bank', 'rates', 'ratesSeason', 'ratesBasis', 'payment', 'release', 'cancellation', 'cityTax', 'bus',
+    'stars', 'address', 'phone', 'email', 'bank', 'rates', 'ratesSeason', 'ratesBasis', 'payment', 'release', 'cancellation', 'cityTax', 'vat', 'foc', 'bus',
   ])
+  // The price terms: without them no block is secured.
+  assert.deepEqual(priceGaps(imported), ['rates', 'ratesBasis', 'cityTax', 'vat', 'foc'])
   const full: Hotel = {
     ...completeHotel,
     rates: { twin: 100 },
@@ -58,9 +60,12 @@ test('hotel sheet: "정보 입력 필요" lists every empty field and goes away 
     releaseDays: 0,
     cancellationPolicy: 'Sin gastos hasta 15 dias antes',
     cityTax: { amount: 0 }, // no city tax here: still counts as filled in
+    ratesIncludeVat: true,
+    focNone: true, // no FOC: a choice, it counts as filled in
     busAccess: 'yes',
   }
   assert.deepEqual(hotelInfoGaps(full), [])
+  assert.deepEqual(priceGaps({ ...full, focNone: undefined }), ['foc'])
   assert.deepEqual(hotelInfoGaps({ ...full, unverified: ['city'] }), ['city'])
 })
 

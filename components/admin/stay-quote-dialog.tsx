@@ -20,7 +20,9 @@ import { formatDate, nightsBetween } from '@/lib/format'
 import { cityCurrency, currencyLabel, currencyMessage, type Currency } from '@/lib/currency'
 import { Money, useMoneyText } from '@/components/money'
 import { noDepositGroup } from '@/lib/hotel-deposit'
-import { checkQuote, depositOf, depositScheduleOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
+import { checkQuote, depositOf, depositScheduleOf, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
+import { billTerms, stayBill } from '@/lib/stay-bill'
+import { vatLabel } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
 import { hotelTermsPatch } from '@/lib/release-terms'
@@ -30,7 +32,7 @@ import { cn } from '@/lib/utils'
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release' | 'vatIncluded'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -86,6 +88,7 @@ export function StayQuoteDialog({
                 ? current.depositSchedule.map((p) => ({ ...p }))
                 : [{ percent: current.deposit }]
               : undefined,
+          vatIncluded: current.vatIncluded ?? hotel.ratesIncludeVat,
           evidence: current.quote.evidence,
           extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
@@ -101,6 +104,8 @@ export function StayQuoteDialog({
             ? { depositChoice: current.deposit > 0 ? ('yes' as const) : ('none' as const), depositParts: current.deposit > 0 ? [{ percent: current.deposit }] : undefined }
             : {}),
           confirmBy: defaultConfirmBy(reservation),
+          // The hotel's usual terms say whether its rates carry VAT; staff check it against this email.
+          vatIncluded: hotel.ratesIncludeVat,
           ...fromBlock,
         }
     return noDeposit ? { ...start, depositChoice: 'none', depositParts: undefined } : start
@@ -113,7 +118,9 @@ export function StayQuoteDialog({
   const problems = checkQuote(draft, rooms, confirmed, stay.checkIn, undefined, cur)
   const has = (code: QuoteProblem['code']) => tried && problems.some((p) => p.code === code)
   const rateBad = (k: RoomType) => tried && problems.some((p) => (p.code === 'rate' || p.code === 'rateRange') && p.type === k)
-  const total = stayTotal(draft.rates, rooms, nights)
+  // What the invoice should come to: free rooms off, VAT added when these rates have none.
+  const bill = stayBill(draft.rates, rooms, nights, billTerms(hotel, { vatIncluded: draft.vatIncluded }, stay.city))
+  const total = bill?.total
   const deposit = depositOf(draft)
 
   const P = t.sq.problem
@@ -166,6 +173,7 @@ export function StayQuoteDialog({
       await onSave({
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
+        vatIncluded: draft.vatIncluded,
         deposit,
         depositSchedule: deposit > 0 ? depositScheduleOf(draft) : undefined,
         confirmBy: draft.confirmBy,
@@ -250,6 +258,23 @@ export function StayQuoteDialog({
                   </div>
                 )
               })}
+            </div>
+            <div className="mt-1 flex flex-col gap-1">
+              <span className={cn('text-xs font-medium', has('vat') && 'text-destructive')}>
+                {t.sq.vat} · {vatLabel(hotel, t)}
+              </span>
+              <ChoiceButtons
+                size="xs"
+                label={t.sq.vat}
+                value={draft.vatIncluded == null ? undefined : draft.vatIncluded ? 'included' : 'extra'}
+                invalid={has('vat')}
+                onChange={(v) => setDraft((d) => ({ ...d, vatIncluded: v === 'included' }))}
+                options={[
+                  { value: 'included', label: t.rtIncluded },
+                  { value: 'extra', label: t.rtExtra },
+                ]}
+              />
+              <p className="text-[11px] text-muted-foreground">{t.sq.vatHint}</p>
             </div>
           </fieldset>
 
@@ -389,9 +414,26 @@ export function StayQuoteDialog({
                 {used.map((k) => `${room(k)} ${money(draft.rates[k], cur, lang)} × ${rooms[k]}`).join(' · ')}{' '}
                 <span className="font-sans text-muted-foreground">({t.rtPerRoom})</span>
               </p>
+              {bill && (bill.foc || bill.vatAdded) && (
+                <p className="text-xs">
+                  {t.sq.gross}: <Money amount={bill.gross} currency={cur} lang={lang} className="font-mono" />
+                  {bill.foc && (
+                    <span className="text-success">
+                      {' '}
+                      · {t.sq.focLine(bill.foc.rooms, room(bill.foc.type))} −<Money amount={bill.foc.amount} currency={cur} lang={lang} className="font-mono" />
+                    </span>
+                  )}
+                  {bill.vatAdded && (
+                    <span>
+                      {' '}
+                      · {t.sq.vatLine(bill.vatAdded.percent)} +<Money amount={bill.vatAdded.amount} currency={cur} lang={lang} className="font-mono" />
+                    </span>
+                  )}
+                </p>
+              )}
               {total != null && (
                 <p className="text-xs">
-                  {t.sq.total(nights)}: <Money amount={total} currency={cur} lang={lang} className="font-mono font-semibold" />
+                  {t.sq.total(nights)} · {t.sq.invoiceTotal}: <Money amount={total} currency={cur} lang={lang} className="font-mono font-semibold" />
                 </p>
               )}
               {draft.confirmBy && (

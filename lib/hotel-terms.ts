@@ -2,7 +2,7 @@ import { daysUntil, nightsBetween, totalRooms } from './format'
 import { releaseDaysFor } from './release-terms'
 import type { Dict } from './i18n'
 import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
-import type { BusAccess, Hotel, HotelBank, Lang, RoomCounts } from './types'
+import type { BusAccess, FocRule, Hotel, HotelBank, Lang, RoomCounts } from './types'
 
 const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
 
@@ -107,12 +107,15 @@ export function cityTaxTotal(hotel: Hotel, rooms: RoomCounts, checkIn: string, c
   return { total: tax.amount * personsIn(rooms) * charged, persons: personsIn(rooms), nights: charged, included: Boolean(tax.included) }
 }
 
-/** Free rooms the hotel owes for the block under its FOC rule. */
-export function focRooms(hotel: Hotel, rooms: RoomCounts) {
-  const rule = hotel.foc
+/** Free rooms a FOC rule gives the group: per so many rooms, or per so many guests. */
+export function focCount(rule: FocRule | undefined, rooms: RoomCounts) {
   if (!rule?.every || !rule.free) return 0
-  return Math.floor(totalRooms(rooms) / rule.every) * rule.free
+  const base = rule.basis === 'persons' ? personsIn(rooms) : totalRooms(rooms)
+  return Math.floor(base / rule.every) * rule.free
 }
+
+/** Free rooms the hotel owes for the block under its FOC rule. */
+export const focRooms = (hotel: Hotel, rooms: RoomCounts) => focCount(hotel.foc, rooms)
 
 /**
  * Days left before the release date (negative once past it), or null when there is no release rule: the
@@ -161,6 +164,8 @@ export type HotelInfoGap =
   | 'release'
   | 'cancellation'
   | 'cityTax'
+  | 'vat'
+  | 'foc'
   | 'bus'
 
 export function hotelInfoGaps(h: Hotel): HotelInfoGap[] {
@@ -175,6 +180,33 @@ export function hotelInfoGaps(h: Hotel): HotelInfoGap[] {
   if (h.releaseDays == null) gaps.push('release')
   if (!h.cancellationPolicy?.trim()) gaps.push('cancellation')
   if (!h.cityTax) gaps.push('cityTax')
+  if (h.ratesIncludeVat == null) gaps.push('vat')
+  if (!h.foc && !h.focNone) gaps.push('foc')
   if (!h.busAccess) gaps.push('bus')
   return gaps
 }
+
+/** What changes the price: without it the system cannot know what the hotel will invoice, so no block is secured. */
+export const PRICE_GAPS: HotelInfoGap[] = ['rates', 'ratesBasis', 'vat', 'foc', 'cityTax']
+
+export const priceGaps = (h: Hotel) => hotelInfoGaps(h).filter((g) => PRICE_GAPS.includes(g))
+
+export const gapLabels = (t: Dict): Record<HotelInfoGap, string> => ({
+  address: t.gapAddress,
+  phone: t.gapPhone,
+  email: t.gapEmail,
+  bank: t.gapBank,
+  iban: t.gapIban,
+  city: t.gapCity,
+  stars: t.gapStars,
+  rates: t.gapRates,
+  ratesSeason: t.gapRatesSeason,
+  ratesBasis: t.gapRatesBasis,
+  payment: t.gapPayment,
+  release: t.gapRelease,
+  cancellation: t.gapCancellation,
+  cityTax: t.gapCityTax,
+  vat: t.gapVat,
+  foc: t.gapFoc,
+  bus: t.gapBus,
+})

@@ -11,6 +11,8 @@ const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 export interface QuoteDraft {
   rates: Partial<Record<RoomType, number>>
+  /** The rates include VAT (true) or it is added (false): from the hotel's email, always chosen. */
+  vatIncluded?: boolean
   /** Nothing chosen yet, no deposit, or a deposit paid in `depositParts`. */
   depositChoice?: 'none' | 'yes'
   /** The payments the hotel asks for (one or more), each a % and a date, as typed. */
@@ -31,6 +33,7 @@ export interface QuoteDraft {
 export type QuoteProblem =
   | { code: 'rate'; type: RoomType }
   | { code: 'rateRange'; type: RoomType; value: number }
+  | { code: 'vat' }
   | { code: 'deposit' }
   | { code: 'depositPercent' }
   | { code: 'depositSum' }
@@ -66,6 +69,7 @@ export function checkQuote(
     if (v == null || !Number.isFinite(v)) problems.push({ code: 'rate', type })
     else if (v < RATE.min || v > RATE.max) problems.push({ code: 'rateRange', type, value: v })
   }
+  if (q.vatIncluded == null) problems.push({ code: 'vat' })
   if (!q.depositChoice) problems.push({ code: 'deposit' })
   else if (q.depositChoice === 'yes') {
     const parts = q.depositParts?.length ? q.depositParts : [{}]

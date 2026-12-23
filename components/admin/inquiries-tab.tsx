@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { canHandleStay, staffRef } from '@/lib/assignee'
 import { formatMonth, formatShortDate, getStays, nightsBetween } from '@/lib/format'
 import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
-import { byHotelName } from '@/lib/hotel-terms'
+import { byHotelName, gapLabels, priceGaps } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { banFor, banLabel, isBanned } from '@/lib/hotel-bans'
 import { approvalState, confirmDeadline, daysToConfirm } from '@/lib/hotel-approval'
@@ -1053,6 +1053,12 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
     const byBooking = new Map<string, string[]>()
     for (const { r, stay } of list) {
       if (target.stayIds.includes(stay.id)) byBooking.set(r.id, [...(byBooking.get(r.id) ?? []), stay.id])
+    }
+    // A hotel without its price terms is never blocked: the system could not tell what it will invoice.
+    const hotel = hotelById(target.hotelId)
+    const missing = hotel ? priceGaps(hotel) : []
+    if (missing.length) {
+      return void toast.error(`${hotel!.nameEs}: ${t.priceGapsBlock(missing.map((g) => gapLabels(t)[g]).join(', '))}`, { duration: 12000 })
     }
     // A group needing a 5★ / Parador night is never secured with hotels that leave it impossible.
     for (const [id, stayIds] of byBooking) {

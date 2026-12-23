@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { CheckCheck, ChevronDown, ClipboardCheck, Landmark, MessageCircle, RotateCcw, XCircle } from 'lucide-react'
+import { CheckCheck, ChevronDown, ClipboardCheck, ShieldCheck, Landmark, MessageCircle, RotateCcw, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { HotelTalkDialog } from '@/components/hotel-talk'
+import { NegotiationWorkspace } from '@/components/admin/negotiation-workspace'
 import { Button } from '@/components/ui/button'
 import { cityCurrency } from '@/lib/currency'
 import { useMoneyText } from '@/components/money'
@@ -13,7 +14,7 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 /** What each side is told about in this popup. */
-const OPS_KINDS = new Set(['hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
+const OPS_KINDS = new Set(['hotel_check_requested', 'hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
 /** Ledger news (finance members only receive ledger_charge). */
 export const LEDGER_KINDS = new Set(['ledger_charge', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
 export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened', 'hotel_unblocked', 'ledger_charge'])
@@ -56,6 +57,8 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
   const [folded, setFolded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [chat, setChat] = useState<string | null>(null)
+  // A Moroccan hotel the manager checks: its workspace opens right here.
+  const [workspace, setWorkspace] = useState<string | null>(null)
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported')
 
   useEffect(() => {
@@ -126,16 +129,30 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
   }
 
   const chatReservation = chat ? reservations.find((r) => r.id === chat) : undefined
-  const dialog = chatReservation && <HotelTalkDialog reservation={chatReservation} onClose={() => setChat(null)} />
+  const dialog = (
+    <>
+      {chatReservation && <HotelTalkDialog reservation={chatReservation} onClose={() => setChat(null)} />}
+      {workspace && (
+        <NegotiationWorkspace
+          reservationId={workspace}
+          onClose={() => setWorkspace(null)}
+          onConfirm={() => setWorkspace(null)}
+          onEmail={() => setWorkspace(null)}
+        />
+      )}
+    </>
+  )
 
-  if (!items.length) return dialog ?? null
+  // Same shape as below, so an open workspace is not remounted when the last item is answered.
+  if (!items.length) return <>{dialog}</>
   const rejectedCount = items.filter((n) => n.kind === 'hotel_rejected').length
   const okCount = items.filter((n) => n.kind === 'hotel_confirmed').length
   const finCount = items.filter((n) => LEDGER_KINDS.has(n.kind)).length
-  const msgCount = items.length - rejectedCount - okCount - finCount
-  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount, finCount)
-  const tone = rejectedCount ? 'bg-destructive' : agency || msgCount ? 'bg-[#3A1D1D]' : 'bg-success'
-  const border = rejectedCount ? 'border-destructive' : agency || msgCount ? 'border-[#3A1D1D]' : 'border-success'
+  const checkCount = items.filter((n) => n.kind === 'hotel_check_requested').length
+  const msgCount = items.length - rejectedCount - okCount - finCount - checkCount
+  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount, finCount, checkCount)
+  const tone = rejectedCount ? 'bg-destructive' : checkCount ? 'bg-brand' : agency || msgCount ? 'bg-[#3A1D1D]' : 'bg-success'
+  const border = rejectedCount ? 'border-destructive' : checkCount ? 'border-brand' : agency || msgCount ? 'border-[#3A1D1D]' : 'border-success'
 
   if (folded)
     return (
@@ -187,7 +204,8 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
             const ledger = LEDGER_KINDS.has(n.kind)
             const rejected = n.kind === 'hotel_rejected' || n.kind === 'ledger_disputed'
             const reopen = stillRejected(n)
-            const Icon = ledger && !rejected ? Landmark : rejected ? XCircle : n.kind === 'hotel_confirmed' ? CheckCheck : n.kind === 'hotel_reopened' ? RotateCcw : MessageCircle
+            const check = n.kind === 'hotel_check_requested'
+            const Icon = check ? ShieldCheck : ledger && !rejected ? Landmark : rejected ? XCircle : n.kind === 'hotel_confirmed' ? CheckCheck : n.kind === 'hotel_reopened' ? RotateCcw : MessageCircle
             return (
               <li key={n.id} className={cn('flex flex-col gap-1.5 px-4 py-3 text-sm', rejected && 'bg-destructive/5')}>
                 <span className="flex items-start gap-2">
@@ -220,7 +238,13 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
                       {agency ? t.fin.popupOpen : t.fin.popupOpenOps}
                     </Button>
                   )}
-                  {n.reservationId && !ledger && (
+                  {check && n.reservationId && (
+                    <Button size="sm" onClick={() => setWorkspace(n.reservationId)}>
+                      <ShieldCheck aria-hidden="true" />
+                      {t.checkPopupOpen}
+                    </Button>
+                  )}
+                  {n.reservationId && !ledger && !check && (
                     <Button size="sm" variant="outline" onClick={() => setChat(n.reservationId)}>
                       <MessageCircle aria-hidden="true" />
                       {t.talkOpen}

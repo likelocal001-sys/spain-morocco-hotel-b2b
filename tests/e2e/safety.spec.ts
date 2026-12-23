@@ -2474,12 +2474,22 @@ test.describe('Moroccan hotels are checked inside', () => {
     // Only the Spanish hotel waits for the agency.
     await expect(agency.getByRole('alertdialog', { name: '호텔 확정 요청 1건' })).toBeVisible()
 
-    // The manager: the Moroccan stay waits for the check; confirming it is recorded as an internal confirmation.
+    // The manager: the request pops up at the bottom right and opens the workspace; confirming it is recorded as an
+    // internal confirmation and answers the request.
+    const now = (await mock('/__state')).notifications
+    await mock('/__set', {
+      notifications: [
+        ...now,
+        { id: 90, user_id: USERS.admin.id, reservation_id: 'E2E-2', kind: 'hotel_check_requested', detail: { group: 'Claim Group', city: 'Casablanca', stay: 'E2E-2-s2' }, created_at: new Date().toISOString(), read_at: null },
+      ],
+    })
     const opsCtx = await browser.newContext({ deviceScaleFactor: 1 })
     await signIn(opsCtx, 'admin')
     const ops = await opsCtx.newPage()
     await ops.goto('/')
-    await rowOf(ops, 'E2E-2').getByRole('button', { name: 'Claim Group' }).click()
+    const popup = ops.getByRole('alertdialog', { name: /모로코 호텔 확인 1건/ })
+    await expect(popup).toContainText('모로코 호텔 확인을 요청드립니다')
+    await popup.getByRole('button', { name: '호텔 확인하기' }).click()
     const dialog = ops.getByRole('dialog').first()
     await dialog.getByRole('button', { name: /^카사블랑카 \(Casablanca\)/ }).click()
     await expect(dialog.getByText('관리자 확인 대기').first()).toBeVisible()
@@ -2490,6 +2500,7 @@ test.describe('Moroccan hotels are checked inside', () => {
     await expect(dialog.getByText('관리자 확정 · Ops Uno')).toBeVisible()
     const after = (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2')
     expect(after.data.hotelApprovals['E2E-2-s2']).toMatchObject({ hotelId: 'h-ma', single: 700, twin: 900, deposit: 20, internal: true })
+    await expect.poll(async () => (await mock('/__state')).notifications.find((n: { id: number }) => n.id === 90).read_at).not.toBeNull()
     await opsCtx.close()
 
     // The agency sees it confirmed.

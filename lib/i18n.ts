@@ -149,10 +149,11 @@ const ko = {
   newVersionReload: '새로고침',
   popupFind: '예약 목록에서 이 단체 찾기',
   popupEnableNotify: '윈도우 알림 켜기',
-  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0) =>
-    [ok && `고객사 확정 ${ok}건`, no && `거부 ${no}건`, msg && `새 메시지 ${msg}건`, fin && `재경 ${fin}건`].filter(Boolean).join(' · '),
+  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0, check = 0) =>
+    [check && `모로코 호텔 확인 ${check}건`, ok && `고객사 확정 ${ok}건`, no && `거부 ${no}건`, msg && `새 메시지 ${msg}건`, fin && `재경 ${fin}건`].filter(Boolean).join(' · '),
   decisionPopupDesc: '고객사가 호텔을 확정·거부했거나 메시지를 보냈습니다. 거부 건은 확인을 누르면 블록이 풀리고 고객사에 (협의중)으로 다시 보입니다.',
   decisionPopupAck: '확인',
+  checkPopupOpen: '호텔 확인하기',
   decisionPopupAckAll: '모두 확인',
   talkOpen: '대화',
   talkTitle: '호텔 대화',
@@ -1990,12 +1991,13 @@ const es: Dict = {
   newVersionReload: 'Recargar',
   popupFind: 'Buscar este grupo en la lista',
   popupEnableNotify: 'Activar avisos de Windows',
-  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0) =>
-    [ok && `${ok} confirmado(s) por la agencia`, no && `${no} rechazado(s)`, msg && `${msg} mensaje(s) nuevo(s)`, fin && `${fin} aviso(s) de liquidación`]
+  decisionPopupTitle: (ok: number, no: number, msg = 0, fin = 0, check = 0) =>
+    [check && `${check} hotel(es) de Marruecos por revisar`, ok && `${ok} confirmado(s) por la agencia`, no && `${no} rechazado(s)`, msg && `${msg} mensaje(s) nuevo(s)`, fin && `${fin} aviso(s) de liquidación`]
       .filter(Boolean)
       .join(' · '),
   decisionPopupDesc: 'La agencia ha confirmado o rechazado hoteles o ha escrito. En un rechazo, «Visto» libera el bloqueo y la agencia vuelve a ver la estancia como (en negociación).',
   decisionPopupAck: 'Visto',
+  checkPopupOpen: 'Revisar hotel',
   decisionPopupAckAll: 'Marcar todo como visto',
   talkOpen: 'Chat',
   talkTitle: 'Chat de hoteles',

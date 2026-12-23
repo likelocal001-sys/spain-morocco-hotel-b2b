@@ -69,6 +69,7 @@ import { DraftTextarea } from '@/components/draft-field'
 import { approvalState, confirmDeadline, daysToConfirm, internalCheck, recordFiles } from '@/lib/hotel-approval'
 import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
+import { InvoiceRequestButton } from './invoice-request-button'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 import { StayQuotesPanel } from './stay-quotes'
 import { chooseQuotePatch, STAY_QUOTES_ENABLED, type StayQuote } from '@/lib/stay-quotes'
@@ -886,6 +887,11 @@ function StayCard({
               )
             })}
           </fieldset>
+
+          {/* Once the hotel is confirmed, its invoice is asked for: without the city tax, to the agency's details. */}
+          {hotel && approval === 'approved' && !negotiation.steps.includes('invoiceReceived') && (
+            <InvoiceRequestButton reservation={reservation} stay={stay} hotel={hotel} />
+          )}
 
           {releasing && hotel && (
             <Dialog open onOpenChange={(o) => !o && setReleasing(false)}>

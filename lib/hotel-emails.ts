@@ -335,3 +335,33 @@ export function signatureOf(text: string) {
   return (hash >>> 0).toString(36)
 }
 
+
+/** The agency wants invoices without the city tax: set apart so the hotel cannot miss it. */
+export const CITY_TAX_LINES = [
+  '*** IMPORTANTE – FACTURA SIN TASA TURÍSTICA ***',
+  'Por favor, emitan la factura SIN incluir la tasa turística (city tax). La tasa turística no debe figurar en la factura; se gestiona aparte.',
+]
+
+/** Asks the hotel for the invoice of a confirmed stay, without the city tax, to the agency's invoicing details. */
+export function buildInvoiceRequestEmail(r: Reservation, group: HotelGroup, billing?: AgencyBilling) {
+  const { stays } = group
+  const subject = `${hotelEmailSubject(stays[0].city, stays[0].checkIn, group.hotel?.nameEs, [r.groupName])} / FACTURA`
+  const body = [
+    'Estimados:',
+    '',
+    `De parte de ${HOTEL_CLIENT}, les rogamos que nos envíen la factura del siguiente grupo:`,
+    '',
+    `Grupo: ${r.groupName}`,
+    ...stays.map((s) => `Fechas: ${stayDates(s)}`),
+    `Habitaciones: ${paxLine(r.rooms)}`,
+    '',
+    ...CITY_TAX_LINES,
+    '',
+    ...paymentBlock(billing),
+    '',
+    'Muchas gracias.',
+    '',
+    ...signatureLines(),
+  ].join('\n')
+  return { subject, body }
+}

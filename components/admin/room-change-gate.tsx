@@ -94,6 +94,7 @@ export function RoomChangeGate() {
           {t.rwLateHotel(`${x.group.hotel?.nameEs} (${cityLabel(x.group.stays[0].city, lang)})`, x.who)} · {formatRooms(x.r.roomChange!.from)} →{' '}
           <b className="text-destructive">{formatRooms(x.r.roomChange!.to)}</b>
         </span>
+        {roomChangeKind(x.r) === 'decrease' && <span className="text-xs font-bold text-warning-foreground">⚠ {t.whyReduceShort}</span>}
         <span className={cn('text-xs font-semibold', x.task.overdue ? 'text-destructive' : 'text-warning-foreground')}>
           {x.task.step === 'todo' ? t.rwGateTodo : t.rwGateReply}
           {x.task.due && ` · ${x.task.overdue ? t.rwOverdue : t.rwDue} ${x.task.due.toLocaleString(lang === 'ko' ? 'ko-KR' : 'es-ES', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`}

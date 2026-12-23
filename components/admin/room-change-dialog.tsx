@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { formatShortDate, getStays } from '@/lib/format'
+import { daysUntil, formatShortDate, getStays } from '@/lib/format'
 import { cityLabel } from '@/lib/i18n'
 import { ROOM_SHORT, applyRoomChange, formatRooms, hasOpenRoomChange, roomDiff } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
@@ -97,6 +97,13 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2">
             <UrgentChangeChip reservation={r} />
             <p className="text-xs font-medium text-destructive">{t.urgentWindowHint}</p>
+          </div>
+        )}
+
+        {reduces && (
+          <div role="note" aria-label={t.whyReduceTitle} className="flex flex-col gap-1 rounded-md border-2 border-warning bg-warning/15 px-3 py-2">
+            <p className="text-sm font-bold text-warning-foreground">{t.whyReduceTitle}</p>
+            <p className="text-xs leading-relaxed">{t.whyReduceBody(daysUntil(r.checkIn))}</p>
           </div>
         )}
 

@@ -284,6 +284,8 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
   // Reopened, it is a room change like any other: the warning comes up with the hotel to write to.
   const gate = page.getByRole('dialog', { name: /^객실 변경 1건/ })
   await expect(gate).toContainText('Hotel Prueba')
+  // Why now: a reduction left to the final rooming list a week before is charged by the hotel.
+  await expect(gate).toContainText('지금 안 줄이면 1주일 전 감실 때 위약금')
   await gate.getByRole('button', { name: /아래로 내리기/ }).click()
   await expect(alert).toBeHidden()
   await expect(row.getByTitle('이 호텔에 예약된 객실')).toHaveText('3S / 15D → 3S / 12D 요청 중')
@@ -295,6 +297,7 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
   // The lowered warning stays bottom-right; it opens the change.
   await page.getByRole('button', { name: '처리하기' }).first().click()
   const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
+  await expect(dialog.getByRole('note', { name: '왜 지금 감실해야 하나요?' })).toContainText('출발 1주일 전 최종 루밍리스트로 줄일 때는')
   await dialog.getByRole('button', { name: '내가 담당하기' }).click()
   await dialog.getByRole('button', { name: '요청 닫기' }).click()
   await expect(dialog.getByRole('button', { name: '적용하지 않고 닫기' })).toBeDisabled()

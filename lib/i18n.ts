@@ -1804,6 +1804,10 @@ const ko = {
   roomChangeDismiss: '요청 닫기',
   roomChangeDismissed: '객실 변경 요청을 닫았습니다',
   roomChangeDismissConfirm: '적용하지 않고 닫기',
+  whyReduceTitle: '왜 지금 감실해야 하나요?',
+  whyReduceBody: (days: number) =>
+    `출발까지 ${days}일 남았습니다. 지금 호텔에 줄인다고 알리지 않으면, 출발 1주일 전 최종 루밍리스트로 줄일 때는 호텔 취소 규정에 따라 줄인 방값의 위약금(대부분 100%)을 물어야 합니다. 출발이 가까울수록 위약금이 커지므로, 오늘 바로 모든 호텔에 감실 메일을 보내세요.`,
+  whyReduceShort: '지금 안 줄이면 1주일 전 감실 때 위약금',
   roomChangeDismissReason: '닫는 이유 (필수 · 기록에 남습니다)',
   roomChangeDismissHint: '닫으면 이 변경은 적용되지 않고 호텔 객실도 그대로입니다. 규칙과 다르게 두는 이유를 적으세요.',
   ruleDriftTitle: '규칙과 다름',
@@ -3792,6 +3796,10 @@ const es: Dict = {
   roomChangeDismiss: 'Cerrar solicitud',
   roomChangeDismissed: 'Solicitud cerrada',
   roomChangeDismissConfirm: 'Cerrar sin aplicar',
+  whyReduceTitle: '¿Por qué reducir ahora?',
+  whyReduceBody: (days: number) =>
+    `Faltan ${days} días para la salida. Si no avisamos ahora al hotel de la reducción, al reducir con la rooming list final una semana antes pagaremos la penalización de las habitaciones reducidas según sus condiciones de cancelación (casi siempre el 100%). Cuanto más cerca de la salida, mayor es la penalización: envíe hoy mismo el correo de reducción a todos los hoteles.`,
+  whyReduceShort: 'Si no se reduce ahora, penalización en la reducción final',
   roomChangeDismissReason: 'Motivo para cerrarla (obligatorio · queda registrado)',
   roomChangeDismissHint: 'Al cerrarla el cambio no se aplica y los hoteles siguen igual. Explique por qué se deja distinto de la regla.',
   ruleDriftTitle: 'Distinto de la regla',

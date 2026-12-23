@@ -1,0 +1,146 @@
+import { expect, test } from '@playwright/test'
+import { USERS } from './fixtures.mjs'
+import { MOCK, mock, resetMock, signIn } from './helpers'
+
+// A room change within 30 days of departure stops the person in charge until each hotel is asked and answers;
+// the hotel's answer carries its release terms, and a penalty reaches the agency at once.
+test.beforeEach(async () => {
+  await resetMock()
+})
+
+const state = async () => (await fetch(`${MOCK}/__state`)).json()
+const iso = (days: number) => {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const png = (name: string) => ({ name, mimeType: 'image/png', buffer: Buffer.from('89504e47', 'hex') })
+
+test('an urgent room change cannot be skipped; the hotel answer with a penalty reaches the agency', async ({ browser }) => {
+  const said = { id: USERS.staff.id, name: 'Said' }
+  const proof = { at: '2026-12-02T10:00:00Z', byId: said.id, byName: 'Said', evidence: { name: 'bloqueo.png', size: 3, path: 'evidence/b.png' } }
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      groupName: 'KCT 0108 LM',
+      status: 'in_progress',
+      checkIn: iso(16),
+      checkOut: iso(18),
+      assignee: said,
+      rooms: { single: 3, twin: 10, triple: 0 },
+      stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: iso(16), checkOut: iso(18), stars: 4, hotelId: 'h-e2e', owner: said }],
+      negotiation: { 'E2E-2-s1': { steps: ['optionHeld'], checks: { optionHeld: proof }, release: { days: 21, policy: '21 días', at: proof.at, byName: 'Said' } } },
+      // Asked for ten hours ago: more rooms are asked the same working day, so it is already late.
+      roomChange: {
+        status: 'open',
+        requestedAt: new Date(Date.now() - 10 * 3_600_000).toISOString(),
+        requestedBy: 'agency',
+        source: 'status',
+        from: { single: 3, twin: 10, triple: 0 },
+        to: { single: 3, twin: 14, triple: 0 },
+        pax: 24,
+        hotelUpdated: {},
+      },
+    },
+  })
+
+  // The manager is not stopped but sees who is late.
+  const managerCtx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(managerCtx, 'admin')
+  const manager = await managerCtx.newPage()
+  await manager.goto('/')
+  const late = manager.getByRole('region', { name: '객실 변경 처리 지연 1건' })
+  await expect(late).toContainText('KCT 0108 LM')
+  await expect(late).toContainText('담당 Said')
+  await expect(late).toContainText('객실 부족')
+  await managerCtx.close()
+
+  // The city owner cannot get past it.
+  const staffCtx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(staffCtx, 'staff')
+  const page = await staffCtx.newPage()
+  await page.goto('/')
+  const attendance = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다' })
+  if (await attendance.isVisible().catch(() => false)) await attendance.getByRole('button', { name: /나중에/ }).click()
+  const gate = page.getByRole('dialog', { name: /긴급 객실 변경 1건/ })
+  await expect(gate).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(gate).toBeVisible()
+  await expect(gate.getByRole('button', { name: /close|닫기/i })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/room-gate.png' })
+  await gate.getByRole('button', { name: '처리하기' }).click()
+
+  // 1. The change email, with the sent email attached.
+  const dialog = page.getByRole('dialog', { name: /객실 수량 변경/ })
+  await expect(dialog).toContainText('1. 호텔에 요청 전')
+  const chooser = page.waitForEvent('filechooser')
+  await dialog.getByRole('checkbox', { name: /호텔에 변경 요청 보냄/ }).click()
+  await (await chooser).setFiles(png('enviado.png'))
+  await expect(dialog).toContainText('2. 호텔 회신 대기')
+
+  // 2. The hotel's answer: its email, the release terms written in it, and a penalty.
+  await dialog.getByRole('button', { name: '2. 호텔 회신 입력' }).click()
+  const reply = page.getByRole('dialog', { name: '호텔 회신 입력' })
+  await reply.getByRole('button', { name: '회신 저장' }).click()
+  await expect(reply.getByRole('alert')).toContainText('릴리스 기한·취소 규정')
+  await reply.getByRole('radio', { name: '호텔 수락' }).click()
+  const replyChooser = page.waitForEvent('filechooser')
+  await reply.getByRole('checkbox', { name: /호텔 회신 메일/ }).click()
+  await (await replyChooser).setFiles(png('respuesta.png'))
+  await reply.getByLabel('릴리스 기한', { exact: true }).fill('14')
+  await reply.getByLabel('취소 · 위약금 규정', { exact: true }).fill('14 días antes sin gastos; después 100 % de una noche')
+  await reply.getByRole('checkbox', { name: '위약금 발생' }).click()
+  await reply.getByLabel(/위약금 금액/).fill('320')
+  await reply.getByLabel('위약금 사유').fill('추가 4실 요금 인상분')
+  await reply.getByRole('button', { name: '회신 저장' }).click()
+  await expect(reply).toBeHidden()
+  await expect(dialog).toContainText('호텔 반영 완료')
+  await expect(dialog).toContainText('D-14')
+
+  await expect
+    .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.penalties?.[0])
+    .toMatchObject({ amount: 320, currency: 'EUR', hotelId: 'h-e2e', reason: '추가 4실 요금 인상분' })
+  const hotel = (await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data
+  expect(hotel).toMatchObject({ releaseDays: 14, cancellationPolicy: '14 días antes sin gastos; después 100 % de una noche' })
+
+  // Every hotel answered yes: the change is applied, and the warning is gone.
+  await dialog.getByRole('button', { name: '변경 확정' }).click()
+  await expect(page.getByRole('dialog', { name: /긴급 객실 변경/ })).toHaveCount(0)
+  await staffCtx.close()
+
+  // The agency is told at once, sees the penalty on its booking, and never operations' work.
+  const agencyCtx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(agencyCtx, 'agency')
+  const agency = await agencyCtx.newPage()
+  const loaded = agency.waitForResponse((r) => r.url().includes('visible_reservations'))
+  await agency.goto('/')
+  expect(JSON.stringify(await (await loaded).json())).not.toContain('roomWork')
+  await expect(agency.getByRole('alertdialog').filter({ hasText: '호텔 위약금 1건' })).toContainText('추가 4실 요금 인상분')
+  await expect(agency.getByRole('row').filter({ hasText: 'KCT 0108 LM' })).toContainText(/호텔 위약금 · Hotel Prueba \(마드리드\) · €320/)
+  await agencyCtx.close()
+})
+
+test("a Moroccan hotel's penalty is the manager's alone", async ({ browser }) => {
+  const s = await state()
+  const row = s.reservations.find((r: { id: string }) => r.id === 'E2E-2')
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      stays: [...row.data.stays, { id: 'E2E-2-ma', city: 'Tanger', checkIn: '2027-03-12', checkOut: '2027-03-13', stars: 4, hotelId: 'h-e2e' }],
+    },
+  })
+  // Recorded by operations: the agency's copy never has it.
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: { penalties: [{ id: 'pm', at: '2026-12-23T10:00:00Z', byName: 'Said', hotelId: 'h-e2e', hotelName: 'Riad', city: 'Tanger', stayIds: ['E2E-2-ma'], amount: 900, currency: 'MAD', reason: 'release' }] },
+  })
+  const agencyCtx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(agencyCtx, 'agency')
+  const agency = await agencyCtx.newPage()
+  const loaded = agency.waitForResponse((r) => r.url().includes('visible_reservations'))
+  await agency.goto('/')
+  const body = JSON.stringify(await (await loaded).json())
+  expect(body).not.toContain('Riad')
+  expect(body).not.toContain('900')
+  await agencyCtx.close()
+})

@@ -115,6 +115,15 @@ export interface DepositPart {
   due: string
 }
 
+/** A hotel's release date and cancellation terms, as its email states them. */
+export interface ReleaseTerms {
+  /** Rooms can be reduced or cancelled without penalty up to this many days before arrival. */
+  days: number
+  policy: string
+  at: string
+  byName: string
+}
+
 export interface StayNegotiation {
   steps: NegotiationStep[]
   /** The agency's copy of a Moroccan stay (public.agency_view): only the steps, no costs. */
@@ -138,6 +147,8 @@ export interface StayNegotiation {
   depositSchedule?: DepositPart[]
   /** The agency must confirm the hotel by this date (the hotel's block expires then). */
   confirmBy?: string
+  /** Release and cancellation terms as written in this booking's hotel email (typed with every email). */
+  release?: ReleaseTerms
   /**
    * Who entered this booking's quoted rates and deposit. `evidence` is the hotel's email as the agency sees it
    * (commission and signatures hidden): the agency reads the other terms there.
@@ -226,6 +237,40 @@ export interface RoomChange {
   hotelUpdated?: Record<string, string>
   /** Hotel group key → who confirmed it, with the hotel's email screenshot. */
   hotelEvidence?: Record<string, CheckRecord>
+}
+
+/** What a hotel answered to a room change, with the release terms of that email. */
+export interface RoomWorkReply {
+  result: 'accepted' | 'declined'
+  record: CheckRecord
+  release: ReleaseTerms
+  note?: string
+  penalty?: { amount: number; reason: string }
+}
+
+export interface RoomWorkHotel {
+  /** The change email sent to the hotel (screenshot of the sent email). */
+  requested?: CheckRecord
+  reply?: RoomWorkReply
+}
+
+/** Per hotel group key; `changeAt` ties it to the room change it was done for (a new change starts over). */
+export interface RoomWork {
+  changeAt: string
+  hotels: Record<string, RoomWorkHotel>
+}
+
+export interface HotelPenalty {
+  id: string
+  at: string
+  byName: string
+  hotelId: string
+  hotelName: string
+  city: string
+  stayIds: string[]
+  amount: number
+  currency: 'EUR' | 'MAD'
+  reason: string
 }
 
 export interface RoomVersion {
@@ -360,6 +405,12 @@ export interface Reservation {
   paxUpdate?: PaxUpdate
   /** Room change waiting for the hotels to be updated. `rooms` keeps what the hotels hold until it is applied. */
   roomChange?: RoomChange
+  /** Operations' work on the open room change, per hotel (never shown to the agency). */
+  roomWork?: RoomWork
+  /** Penalties hotels charged (room reductions, cancellations). Moroccan hotels' are for the manager only. */
+  penalties?: HotelPenalty[]
+  /** The final rooming list was applied at every hotel: the rooms are final. */
+  roomsFinal?: { at: string; fileName?: string }
   roomHistory?: RoomVersion[]
   specialConditions?: SpecialCondition[]
   conditionChecks?: Record<string, ConditionCheck>

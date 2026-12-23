@@ -1,6 +1,7 @@
 'use client'
 
-import { BedDouble, Copy, History, Mail } from 'lucide-react'
+import { useState } from 'react'
+import { BedDouble, Copy, History, Mail, MailCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -18,6 +19,11 @@ import { UrgentChangeChip } from './urgent-alerts'
 import { HandleGuard } from './assignee'
 import { ReleaseWarning } from './hotel-terms'
 import { hotelMailRecipients } from '@/lib/hotel-managed'
+import type { HotelGroup } from '@/lib/hotel-emails'
+import { allHotelsAccepted, hotelTasks, workOf } from '@/lib/room-work'
+import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
+import { cityCurrency } from '@/lib/currency'
+import { RoomReplyDialog } from './room-reply-dialog'
 
 export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Reservation; onClick?: () => void }) {
   const { t } = useApp()
@@ -36,34 +42,30 @@ export function RoomChangeBadge({ reservation: r, onClick }: { reservation: Rese
 }
 
 export function RoomChangeDialog({ reservationId, onClose }: { reservationId: string; onClose: () => void }) {
-  const { t, lang, reservations, hotelById, updateReservation } = useApp()
+  const { t, lang, profile, reservations, hotelById, updateReservation } = useApp()
   const agencyRef = useAgencyRef()
+  const [replying, setReplying] = useState<HotelGroup | null>(null)
   const r = reservations.find((x) => x.id === reservationId)
   if (!r?.roomChange) return null
   const change = r.roomChange
   const groups = groupStaysByHotel(getStays(r), hotelById).filter((g) => g.hotel)
   const unassigned = getStays(r).filter((s) => !s.hotelId)
-  const updated = change.hotelUpdated ?? {}
-  const evidence = change.hotelEvidence ?? {}
-  // A hotel counts as updated only with its confirmation email attached.
-  const allUpdated = groups.every((g) => updated[g.key] && evidence[g.key]?.evidence)
+  const work = workOf(r)
+  const tasks = new Map(hotelTasks(r, groups).map((x) => [x.key, x]))
+  // A hotel counts once it answered yes with its email; a refusal needs another hotel first.
+  const allUpdated = allHotelsAccepted(r, groups)
+  // The city owner of a stay handles its hotel; the booking's assignee everything else.
+  const mine = (g: HotelGroup) => g.stays.some((s) => canHandleStay(r, s, profile)) || canHandle(r, profile)
   const urgent = urgentChangeDays(r) != null
   const diff = roomDiff(change.from, change.to)
   const reduces = diff.some((d) => d.delta < 0)
   const sourceLabel = change.source === 'status' ? t.paxKindStatus : change.source === 'rooming' ? t.paxKindRooming : t.roomChangeManual
 
-  function tick(key: string, on: boolean, record?: CheckRecord) {
-    const nextUpdated = { ...updated }
-    const nextEvidence = { ...evidence }
-    if (on && record) {
-      nextUpdated[key] = record.at
-      nextEvidence[key] = record
-    } else {
-      delete nextUpdated[key]
-      delete nextEvidence[key]
-    }
-    updateReservation(r!.id, { roomChange: { ...change, hotelUpdated: nextUpdated, hotelEvidence: nextEvidence } })
+  function requested(key: string, on: boolean, record?: CheckRecord) {
+    const hotels = { ...work, [key]: on && record ? { ...work[key], requested: record } : { ...work[key], requested: undefined, reply: undefined } }
+    updateReservation(r!.id, { roomWork: { changeAt: change.requestedAt, hotels } })
   }
+  const dueText = (d?: Date) => (d ? d.toLocaleString(lang === 'ko' ? 'ko-KR' : 'es-ES', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -77,7 +79,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             <span className="font-mono">{r.id}</span> · {r.groupName}
           </DialogDescription>
         </DialogHeader>
-        <HandleGuard reservation={r}>
+        <HandleGuard reservation={r} allow={canWork(r, profile)}>
 
         {urgent && (
           <div className="flex flex-col gap-1.5 rounded-md border-2 border-destructive bg-destructive/10 px-3 py-2">
@@ -125,10 +127,19 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
             {groups.map((g) => {
               const email = buildRoomChangeEmail(r, g, change.from, change.to, agencyRef(r.agencyId).billing)
               const recipients = hotelMailRecipients(g.hotel)
-              const done = Boolean(updated[g.key])
-              const proven = done && Boolean(evidence[g.key]?.evidence)
+              const task = tasks.get(g.key)
+              const step = task?.step ?? 'todo'
+              const reply = work[g.key]?.reply
+              const proven = step === 'accepted'
+              const can = mine(g)
               return (
-                <li key={g.key} className={cn('flex flex-col gap-2 rounded-md border p-3', proven ? 'border-success/40 bg-success/5' : 'border-destructive/40')}>
+                <li
+                  key={g.key}
+                  className={cn(
+                    'flex flex-col gap-2 rounded-md border p-3',
+                    proven ? 'border-success/40 bg-success/5' : step === 'declined' || task?.overdue ? 'border-2 border-destructive' : 'border-destructive/40',
+                  )}
+                >
                   {reduces && <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} />}
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <p className="text-sm font-semibold">
@@ -138,35 +149,72 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                         {g.stays.map((s) => `${formatShortDate(s.checkIn, lang)}–${formatShortDate(s.checkOut, lang)}`).join(', ')}
                       </span>
                     </p>
-                    <div className="flex gap-1">
-                      <OutlookButton size="xs" variant="outline" hotel={g.hotel} draft={{ to: recipients, ...email }}>
-                        <Mail aria-hidden="true" />
-                        {t.roomChangeEmail}
-                      </OutlookButton>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(`${email.subject}\n\n${email.body}`)
-                            toast.success(t.copied)
-                          } catch {
-                            toast.error(t.copyFailed)
-                          }
-                        }}
-                      >
-                        <Copy aria-hidden="true" />
-                        {t.copy}
-                      </Button>
-                    </div>
+                    <span
+                      className={cn(
+                        'rounded-sm px-2 py-0.5 text-[11px] font-bold',
+                        proven ? 'bg-success/15 text-success' : step === 'declined' ? 'bg-destructive text-white' : 'bg-destructive/10 text-destructive',
+                      )}
+                    >
+                      {t.rwStep[step]}
+                      {task?.due && ` · ${task.overdue ? t.rwOverdue : t.rwDue} ${dueText(task.due)}`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <OutlookButton size="xs" variant="outline" hotel={g.hotel} draft={{ to: recipients, ...email }}>
+                      <Mail aria-hidden="true" />
+                      {t.roomChangeEmail}
+                    </OutlookButton>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(`${email.subject}\n\n${email.body}`)
+                          toast.success(t.copied)
+                        } catch {
+                          toast.error(t.copyFailed)
+                        }
+                      }}
+                    >
+                      <Copy aria-hidden="true" />
+                      {t.copy}
+                    </Button>
                   </div>
                   <CheckItem
-                    label={t.roomChangeHotelDone}
-                    checked={done}
-                    record={evidence[g.key]}
-                    evidenceHint={t.roomChangeEvidenceHint}
-                    onChange={(on, record) => tick(g.key, on, record)}
+                    index={1}
+                    label={t.rwRequested}
+                    checked={step !== 'todo' && Boolean(work[g.key]?.requested)}
+                    record={work[g.key]?.requested}
+                    evidenceHint={t.rwRequestedHint}
+                    disabled={!can}
+                    disabledHint={!can ? t.rwNotMine : undefined}
+                    onChange={(on, record) => requested(g.key, on, record)}
                   />
+                  {step === 'accepted' && !reply && <p className="text-xs text-success">{t.roomChangeHotelDone}</p>}
+                  {reply ? (
+                    <div className={cn('flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-xs', reply.result === 'accepted' ? 'bg-success/10' : 'bg-destructive/10 text-destructive')}>
+                      <p className="font-semibold">
+                        2. {reply.result === 'accepted' ? t.rwAccepted : t.rwDeclined} · {reply.record.byName} · {formatShortDate(reply.record.at.slice(0, 10), lang)}
+                      </p>
+                      <p>
+                        {t.releaseDays} D-{reply.release.days} · {reply.release.policy}
+                      </p>
+                      {reply.penalty && (
+                        <p className="font-semibold text-destructive">
+                          {t.rwPenalty}: {reply.penalty.amount.toLocaleString()} {cityCurrency(g.stays[0].city) === 'MAD' ? 'MAD' : '€'} · {reply.penalty.reason}
+                        </p>
+                      )}
+                      {reply.note && <p className="text-muted-foreground">{reply.note}</p>}
+                      {reply.result === 'declined' && <p className="font-medium">{t.rwDeclinedHint}</p>}
+                    </div>
+                  ) : (
+                    step === 'requested' && (
+                      <Button size="sm" disabled={!can} onClick={() => setReplying(g)} className="w-fit">
+                        <MailCheck aria-hidden="true" />
+                        2. {t.rwReplyTitle}
+                      </Button>
+                    )
+                  )}
                 </li>
               )
             })}
@@ -219,7 +267,11 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           <Button
             disabled={!allUpdated}
             onClick={() => {
-              updateReservation(r.id, applyRoomChange(r))
+              // The final rooming list applied at every hotel: the rooms are final.
+              updateReservation(r.id, {
+                ...applyRoomChange(r),
+                ...(change.source === 'rooming' ? { roomsFinal: { at: new Date().toISOString(), fileName: change.fileName } } : {}),
+              })
               toast.success(t.roomChangeApplied, { description: `${r.id} · ${formatRooms(change.to)}` })
               onClose()
             }}
@@ -228,6 +280,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
           </Button>
         </div>
       </HandleGuard>
+      {replying && <RoomReplyDialog reservation={r} group={replying} onClose={() => setReplying(null)} />}
       </DialogContent>
     </Dialog>
   )

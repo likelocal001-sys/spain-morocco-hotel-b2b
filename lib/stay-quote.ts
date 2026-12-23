@@ -20,6 +20,9 @@ export interface QuoteDraft {
   mailUrl?: string
   /** The date the agency must confirm by (when the hotel's block expires). */
   confirmBy?: string
+  /** Release days and cancellation terms from the hotel's email: typed with every email. */
+  releaseDays?: number
+  cancelPolicy?: string
 }
 
 export type QuoteProblem =
@@ -34,9 +37,14 @@ export type QuoteProblem =
   | { code: 'confirmBy' }
   | { code: 'confirmByRange' }
   | { code: 'mailUrl' }
+  | { code: 'releaseDays' }
+  | { code: 'cancelPolicy' }
   | { code: 'confirm' }
 
 /** Everything that stops the quote from being saved, in reading order. */
+/** Release days as a hotel writes them: whole days before arrival, 0–365. */
+export const validReleaseDays = (v: number | undefined) => v != null && Number.isInteger(v) && v >= 0 && v <= 365
+
 export function checkQuote(
   q: QuoteDraft,
   rooms: RoomCounts,
@@ -68,6 +76,8 @@ export function checkQuote(
   // The agency needs time to decide, and the block cannot outlast the stay.
   if (!q.confirmBy) problems.push({ code: 'confirmBy' })
   else if (q.confirmBy < today || q.confirmBy > checkIn) problems.push({ code: 'confirmByRange' })
+  if (!validReleaseDays(q.releaseDays)) problems.push({ code: 'releaseDays' })
+  if ((q.cancelPolicy?.trim().length ?? 0) < 3) problems.push({ code: 'cancelPolicy' })
   if (q.mailUrl?.trim() && !/^https:\/\/\S+$/i.test(q.mailUrl.trim())) problems.push({ code: 'mailUrl' })
   if (!confirmed) problems.push({ code: 'confirm' })
   return problems

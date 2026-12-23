@@ -22,13 +22,14 @@ import { Money, useMoneyText } from '@/components/money'
 import { noDepositGroup } from '@/lib/hotel-deposit'
 import { checkQuote, depositOf, depositScheduleOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
+import { ReleaseTermsFields } from './release-terms-fields'
 import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -59,7 +60,7 @@ export function StayQuoteDialog({
   onSave: (patch: QuotePatch) => void | Promise<unknown>
   onClose: () => void
 }) {
-  const { t, lang, profile } = useApp()
+  const { t, lang, profile, saveHotel } = useApp()
   const cur = cityCurrency(stay.city)
   const money = useMoneyText()
   const current = reservation.negotiation?.[stay.id]
@@ -88,6 +89,8 @@ export function StayQuoteDialog({
           extra: current.quote.extra,
           mailUrl: current.quote.mailUrl,
           confirmBy: current.confirmBy,
+          // The same email again: its terms as typed. A new email (step 4) asks for them anew.
+          ...(blockFiles?.length ? {} : { releaseDays: current.release?.days, cancelPolicy: current.release?.policy }),
           ...fromBlock,
         }
       : {
@@ -165,6 +168,7 @@ export function StayQuoteDialog({
         deposit,
         depositSchedule: deposit > 0 ? depositScheduleOf(draft) : undefined,
         confirmBy: draft.confirmBy,
+        release: { days: draft.releaseDays!, policy: draft.cancelPolicy!.trim(), at: new Date().toISOString(), byName: by.name },
         quote: {
           at: new Date().toISOString(),
           byId: by.id,
@@ -174,6 +178,9 @@ export function StayQuoteDialog({
           ...(draft.mailUrl?.trim() ? { mailUrl: draft.mailUrl.trim() } : {}),
         },
       })
+      // The hotel's record follows its latest email.
+      if (hotel.releaseDays !== draft.releaseDays || hotel.cancellationPolicy !== draft.cancelPolicy!.trim())
+        saveHotel({ ...hotel, releaseDays: draft.releaseDays, cancellationPolicy: draft.cancelPolicy!.trim() })
       onClose()
     } finally {
       setSaving(false)
@@ -293,6 +300,16 @@ export function StayQuoteDialog({
             <p className="text-[11px] text-muted-foreground">{t.sq.confirmByHint}</p>
           </div>
 
+          <ReleaseTermsFields
+            id="sq-release"
+            hotel={hotel}
+            days={draft.releaseDays}
+            policy={draft.cancelPolicy}
+            invalidDays={has('releaseDays')}
+            invalidPolicy={has('cancelPolicy')}
+            onChange={(v) => setDraft((d) => ({ ...d, releaseDays: v.days, cancelPolicy: v.policy }))}
+          />
+
           <div className="flex flex-col gap-1.5 border-t pt-3">
             <span className={cn('text-xs font-semibold', has('evidence') && 'text-destructive')}>
               {t.sq.evidence}
@@ -373,6 +390,9 @@ export function StayQuoteDialog({
                   {t.sq.confirmBy}: <span className="font-mono font-semibold">{formatDate(draft.confirmBy, lang)}</span>
                 </p>
               )}
+              <p className="text-xs">
+                {t.releaseDays}: <span className="font-mono font-semibold">D-{draft.releaseDays}</span> · {draft.cancelPolicy}
+              </p>
               <p className="text-xs font-medium">
                 {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? money(Math.round(total * deposit) / 100, cur, lang) : '') : t.sq.noDeposit}
               </p>

@@ -14,10 +14,10 @@ import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 /** What each side is told about in this popup. */
-const OPS_KINDS = new Set(['hotel_check_requested', 'hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
+const OPS_KINDS = new Set(['hotel_check_requested', 'hotel_penalty', 'hotel_confirmed', 'hotel_rejected', 'hotel_talk', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
 /** Ledger news (finance members only receive ledger_charge). */
 export const LEDGER_KINDS = new Set(['ledger_charge', 'ledger_confirmed', 'ledger_disputed', 'ledger_payment'])
-export const AGENCY_KINDS = new Set(['hotel_talk', 'hotel_reopened', 'hotel_unblocked', 'ledger_charge'])
+export const AGENCY_KINDS = new Set(['hotel_penalty', 'hotel_talk', 'hotel_reopened', 'hotel_unblocked', 'ledger_charge'])
 /** Opens the finance dialog (agency) or the ledger tab (operations). */
 export const OPEN_FINANCE_EVENT = 'open-finance'
 
@@ -149,10 +149,11 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
   const okCount = items.filter((n) => n.kind === 'hotel_confirmed').length
   const finCount = items.filter((n) => LEDGER_KINDS.has(n.kind)).length
   const checkCount = items.filter((n) => n.kind === 'hotel_check_requested').length
-  const msgCount = items.length - rejectedCount - okCount - finCount - checkCount
-  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount, finCount, checkCount)
-  const tone = rejectedCount ? 'bg-destructive' : checkCount ? 'bg-brand' : agency || msgCount ? 'bg-[#3A1D1D]' : 'bg-success'
-  const border = rejectedCount ? 'border-destructive' : checkCount ? 'border-brand' : agency || msgCount ? 'border-[#3A1D1D]' : 'border-success'
+  const penaltyCount = items.filter((n) => n.kind === 'hotel_penalty').length
+  const msgCount = items.length - rejectedCount - okCount - finCount - checkCount - penaltyCount
+  const title = t.decisionPopupTitle(okCount, rejectedCount, msgCount, finCount, checkCount, penaltyCount)
+  const tone = rejectedCount || penaltyCount ? 'bg-destructive' : checkCount ? 'bg-brand' : agency || msgCount ? 'bg-[#3A1D1D]' : 'bg-success'
+  const border = rejectedCount || penaltyCount ? 'border-destructive' : checkCount ? 'border-brand' : agency || msgCount ? 'border-[#3A1D1D]' : 'border-success'
 
   if (folded)
     return (
@@ -202,7 +203,7 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
         <ul className="flex flex-col divide-y overflow-y-auto">
           {items.map((n) => {
             const ledger = LEDGER_KINDS.has(n.kind)
-            const rejected = n.kind === 'hotel_rejected' || n.kind === 'ledger_disputed'
+            const rejected = n.kind === 'hotel_rejected' || n.kind === 'ledger_disputed' || n.kind === 'hotel_penalty'
             const reopen = stillRejected(n)
             const check = n.kind === 'hotel_check_requested'
             const Icon = check ? ShieldCheck : ledger && !rejected ? Landmark : rejected ? XCircle : n.kind === 'hotel_confirmed' ? CheckCheck : n.kind === 'hotel_reopened' ? RotateCcw : MessageCircle
@@ -219,7 +220,8 @@ export function AgencyDecisionPopup({ embedded = false }: { embedded?: boolean }
                     </span>
                     <span className="text-xs break-words text-muted-foreground">
                       {subject(n)}
-                      {ledger && n.detail.amount !== undefined && ` · ${money(n.detail.amount, cityCurrency(n.detail.city), lang)}`}
+                      {n.detail.hotel && ` · ${n.detail.hotel}`}
+                      {(ledger || n.kind === 'hotel_penalty') && n.detail.amount !== undefined && ` · ${money(n.detail.amount, cityCurrency(n.detail.city), lang)}`}
                     </span>
                     {n.detail.note && (
                       <span className="w-fit rounded-xl rounded-tl-sm bg-[#FEE500] px-2.5 py-1 text-xs whitespace-pre-wrap text-black">

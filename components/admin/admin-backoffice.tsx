@@ -11,6 +11,7 @@ import { billingStatus } from '@/lib/agency-billing'
 import { AttendanceTab } from './attendance-tab'
 import { AttendanceReminder } from './attendance-reminder'
 import { AgencyDecisionPopup, OPEN_FINANCE_EVENT } from './agency-decision-popup'
+import { RoomChangeGate } from './room-change-gate'
 import { UrgentBanner, useUrgentItems, useUrgentWatcher, type UrgentFocus } from './urgent-alerts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { showPreviewBlocked, useApp, ViewAsProvider } from '@/lib/store'
@@ -149,6 +150,7 @@ function Backoffice() {
         </button>
       </div>
       <UrgentBanner onOpen={open} />
+      <RoomChangeGate />
       <AgencyDecisionPopup />
       <Tabs id="admin-tabs" value={tab} onValueChange={(v) => setTab(String(v))} className="scroll-mt-20 gap-6">
         <TabsList variant="line" className="h-10! w-full justify-start gap-4 overflow-x-auto border-b">

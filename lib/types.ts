@@ -598,6 +598,8 @@ export interface Hotel {
   depositPercent?: number
   cityTax?: CityTax
   foc?: FocRule
+  /** The hotel gives no free rooms (chosen, so an empty FOC is never a guess). */
+  focNone?: boolean
   busAccess?: BusAccess
   busNote?: string
   /** Meal service hours ("07:00"). */

@@ -283,6 +283,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               note: form.foc?.note?.trim() || undefined,
             }
           : undefined,
+      // "No FOC" is a choice: it fills the field, an empty one is still missing.
+      focNone: !(every && free) && form.focNone ? true : undefined,
       busAccess,
       busParking: busAccess !== 'no',
       busNote: form.busNote?.trim() || undefined,
@@ -1055,21 +1057,32 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
               )}
             </div>
             <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium">{t.foc}</span>
+              <span className="text-xs font-medium">{t.foc} *</span>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2 text-[11px]">
                   {t.focBasis}
                   <ChoiceButtons
                     size="xs"
                     label={t.focBasis}
-                    value={form.foc?.basis ?? 'rooms'}
-                    onChange={(v) => set('foc', { every: form.foc?.every ?? 0, free: form.foc?.free ?? 0, ...form.foc, basis: v })}
+                    value={form.focNone ? 'none' : form.foc ? (form.foc.basis ?? 'rooms') : undefined}
+                    onChange={(v) => {
+                      if (v === 'none') {
+                        set('focNone', true)
+                        set('foc', undefined)
+                      } else {
+                        set('focNone', undefined)
+                        set('foc', { every: form.foc?.every ?? 0, free: form.foc?.free ?? 0, ...form.foc, basis: v })
+                      }
+                    }}
                     options={[
+                      { value: 'none', label: t.focBasisNone },
                       { value: 'rooms', label: t.focBasisRooms },
                       { value: 'persons', label: t.focBasisPersons },
                     ]}
                   />
                 </div>
+                {form.foc && (
+                  <>
                 <Label className="flex items-center gap-2 text-[11px] font-normal">
                   {t.focEvery}
                   <Input
@@ -1092,7 +1105,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                     className="h-8 w-16 font-mono"
                   />
                 </Label>
+                  </>
+                )}
               </div>
+              {form.foc && (
               <div className="flex items-center gap-2 text-[11px]">
                 {t.focRoomType}
                 <ChoiceButtons
@@ -1103,7 +1119,10 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                   options={(['single', 'twin', 'triple'] as const).map((k) => ({ value: k, label: t.rtRoom[k] }))}
                 />
               </div>
+              )}
               <p className="text-[11px] text-muted-foreground">{t.focHint}</p>
+              {form.foc && (
+                <>
               <Label htmlFor="h-foc-note" className="sr-only">
                 {t.focNote}
               </Label>
@@ -1114,6 +1133,8 @@ export function HotelFormDialog({ hotel, onClose }: { hotel: Hotel | null; onClo
                 onChange={(e) => set('foc', { every: form.foc?.every ?? 0, free: form.foc?.free ?? 0, ...form.foc, note: e.target.value })}
                 className="h-8 text-xs"
               />
+                </>
+              )}
             </div>
           </fieldset>
 

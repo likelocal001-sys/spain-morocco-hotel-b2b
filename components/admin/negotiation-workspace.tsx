@@ -60,7 +60,7 @@ import { gradeNeed, openConditions, securingBreaks } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
-import { byHotelName, hotelComplete, hotelInfoGaps } from '@/lib/hotel-terms'
+import { byHotelName, gapLabels, hotelComplete, hotelInfoGaps, priceGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE, runNightsToFollow } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
@@ -512,7 +512,7 @@ function StayCard({
     { value: 'none', label: t.hotelNone },
     ...[...favoriteHotels, ...otherHotels].map((h) => ({
       value: h.id,
-      label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${favorites.has(h.id) ? '⭐ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
+      label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${favorites.has(h.id) ? '⭐ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${priceGaps(h).length ? ` · ${t.priceGapsOption}` : hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
         const ban = banFor(h, reservation.groupName)
         return ban ? ` · ${t.banBadge(banLabel(ban, t.banExceptWord))}` : ''
       })()}`,
@@ -535,7 +535,11 @@ function StayCard({
   const secured = negotiation.steps.includes('optionHeld')
   // A 5★ / Parador condition this hotel would leave impossible: its block may not be secured.
   const breaks = hotel && !secured ? securingBreaks(reservation, hotelById, { [stay.id]: hotel.id }) : []
-  const breaksText = breaks.length ? t.condBreaks(breaks.map((c) => gradeNeed(c, t, lang)).join(', ')) : ''
+  const condText = breaks.length ? t.condBreaks(breaks.map((c) => gradeNeed(c, t, lang)).join(', ')) : ''
+  // Without its price terms the system cannot tell what the hotel will invoice: no block until they are entered.
+  const missingPrice = hotel && !secured ? priceGaps(hotel) : []
+  const priceText = missingPrice.length ? t.priceGapsBlock(missingPrice.map((g) => gapLabels(t)[g]).join(', ')) : ''
+  const breaksText = condText || priceText
   const [quoting, setQuoting] = useState(false)
   // Step 5: the invoice just attached (or the one there), waiting for its total to be checked.
   const [invoicing, setInvoicing] = useState<CheckRecord | null>(null)

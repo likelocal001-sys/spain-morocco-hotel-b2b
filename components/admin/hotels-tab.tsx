@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatEUR, getStays } from '@/lib/format'
 import { cityLabel, cityOptions } from '@/lib/i18n'
-import { busAccessOf, byHotelName, hotelInfoGaps, type HotelInfoGap } from '@/lib/hotel-terms'
+import { busAccessOf, byHotelName, gapLabels, hotelInfoGaps } from '@/lib/hotel-terms'
 import { hasLocation } from '@/lib/maps'
 import { banLabel } from '@/lib/hotel-bans'
 import { useApp } from '@/lib/store'
@@ -41,23 +41,7 @@ export function HotelsTab() {
   const [onlyIncomplete, setOnlyIncomplete] = useState(false)
   const [onlyBanned, setOnlyBanned] = useState(false)
   const cityItems = [{ value: 'all', label: t.allCities }, ...cityOptions(lang, hotels.map((h) => h.city))]
-  const gapLabel: Record<HotelInfoGap, string> = {
-    address: t.gapAddress,
-    phone: t.gapPhone,
-    email: t.gapEmail,
-    bank: t.gapBank,
-    iban: t.gapIban,
-    city: t.gapCity,
-    stars: t.gapStars,
-    rates: t.gapRates,
-    ratesSeason: t.gapRatesSeason,
-    ratesBasis: t.gapRatesBasis,
-    payment: t.gapPayment,
-    release: t.gapRelease,
-    cancellation: t.gapCancellation,
-    cityTax: t.gapCityTax,
-    bus: t.gapBus,
-  }
+  const gapLabel = gapLabels(t)
   const busLabel = { yes: t.busYes, paid: t.busPaid, reserve: t.busReserve, no: t.busNo }
   const incompleteCount = hotels.filter((h) => hotelInfoGaps(h).length).length
   // Star ratings of the hotels in the chosen city, with how many hotels each has.

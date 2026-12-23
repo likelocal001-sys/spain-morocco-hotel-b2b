@@ -19,6 +19,12 @@ const hotel = {
   feeRate: 3,
   busParking: true,
   cancellationPolicy: 'Sin gastos hasta 15 dias antes',
+  // The price terms a block needs (rates, breakfast, VAT, FOC, city tax).
+  rates: { single: 95, twin: 120, triple: 150 },
+  ratesIncludeBreakfast: true,
+  ratesIncludeVat: true,
+  focNone: true,
+  cityTax: { amount: 0 },
   // Ours alone: never sent to an agency.
   notes: 'NOTA INTERNA SECRETA',
   bankHistory: [{ at: '2026-11-01T00:00:00Z', byName: 'Ops', before: null, after: null, phoneCheck: 'HISTORIAL SECRETO' }],
@@ -31,6 +37,8 @@ const hotel2 = {
   nameEs: 'Hotel Segundo',
   stars: 5,
   rates: { single: 90, twin: 110, triple: 130 },
+  // Its VAT term is still to be chosen (the rate form asks for it).
+  ratesIncludeVat: undefined,
   // Not allowed by KCT groups.
   bans: [{ brand: 'KCT' }],
 }

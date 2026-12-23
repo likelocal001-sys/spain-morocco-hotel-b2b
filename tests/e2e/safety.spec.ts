@@ -16,6 +16,7 @@ async function fillQuote(
   const q = page.getByRole('dialog', { name: /이번 예약 견적/ })
   await q.locator('#sq-single').fill(single)
   await q.locator('#sq-twin').fill(twin)
+  await q.getByRole('radiogroup', { name: '이 견적 요금의 IVA (필수)' }).getByText('포함', { exact: true }).click()
   const dep = q.getByRole('radiogroup', { name: '디파짓 (필수)' })
   if (deposit) {
     await dep.getByText('있음', { exact: true }).click()
@@ -1068,6 +1069,26 @@ test.describe('hotel rates in the hotel record', () => {
     await expect(rows).toHaveCount(3)
   })
 
+  test('FOC is chosen: none, per rooms or per guests, with the room given free', async ({ page, context }) => {
+    await signIn(context, 'admin')
+    await page.goto('/')
+    await page.getByRole('tab', { name: '호텔 & 견적 DB' }).or(page.getByRole('button', { name: '호텔 & 견적 DB' })).first().click()
+    await page.getByRole('button', { name: '수정: Hotel Prueba' }).click()
+    const form = page.getByRole('dialog')
+    const basis = form.getByRole('radiogroup', { name: 'FOC 기준' })
+    await expect(basis.getByRole('radio', { name: '없음' })).toBeChecked()
+    await basis.getByText('인원 수', { exact: true }).click()
+    await form.getByLabel('기준 수 (N실/N명당)').fill('20')
+    await form.getByLabel('무료 객실 수').fill('1')
+    await form.getByPlaceholder('FOC 메모').fill('solo guía y/o conductor')
+    await form.screenshot({ path: 'test-results/foc-form.png' })
+    await form.getByRole('button', { name: '저장' }).last().click()
+    await expect(form).toBeHidden()
+    await expect
+      .poll(async () => (await mock('/__state')).hotels.find((h: { id: string }) => h.id === 'h-e2e').data.foc)
+      .toEqual({ every: 20, free: 1, basis: 'persons', note: 'solo guía y/o conductor' })
+  })
+
   test('a rate change needs every term, the hotel email capture and a confirmation; a later change asks again', async ({ page, context }) => {
     await signIn(context, 'admin')
     await page.goto('/')
@@ -1661,8 +1682,9 @@ test.describe('agency approval of booked hotels', () => {
     await expect(bill.getByRole('row').filter({ hasText: '싱글' }).first()).toContainText('€85')
     await expect(bill.getByRole('row').filter({ hasText: '트윈' }).first()).toContainText('10실')
     await expect(bill.getByRole('row').filter({ hasText: '트윈' }).first()).toContainText('€1,050')
-    await expect(bill).toContainText(/이 호텔 총액\s*€1,135/)
-    // Its two booked nights (one without rates yet: 미정), not the night still negotiated with the same hotel.
+    await expect(bill).toContainText(/소계\s*€1,135/)
+    // Its two booked nights (the second at the hotel's own rates), not the night still negotiated with the same hotel.
+    await expect(bill).toContainText(/이 호텔 총액\s*€2,430/)
     await expect(bill.getByRole('row').filter({ hasText: '싱글' })).toHaveCount(2)
     await page.keyboard.press('Escape')
     const saved = (await (await fetch(`${MOCK}/__state`)).json()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data
@@ -2010,7 +2032,23 @@ test.describe('hotel invoice', () => {
     await dialog.getByRole('button', { name: '모두 펼치기' }).click()
     await expect(dialog.getByText('✓ 고객사 확정')).toBeVisible()
     await dialog.getByLabel(/호텔 인보이스 수령 · /).setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+    // The invoice counts only with its total, checked against the system: 1 single + 10 twins × 2 nights.
+    const check = page.getByRole('dialog', { name: '인보이스 총액 확인' })
+    await expect(check.getByText('€2,380.00')).toBeVisible()
+    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2450')
+    await expect(check.getByRole('alert')).toContainText('€70.00 차이')
+    await expect(check.getByRole('alert')).toContainText('도시세')
+    // The manager may accept a difference, only with the reason.
+    await expect(check.getByRole('button', { name: '차이를 인정하고 저장' })).toBeDisabled()
+    await check.getByLabel('인보이스 총액 (세금 포함)').fill('2380')
+    await expect(check.getByText('시스템 금액과 같습니다', { exact: false })).toBeVisible()
+    await check.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(check).toBeHidden()
     await expect(dialog.getByText('4/4')).toBeVisible()
+    await expect(dialog.getByText('인보이스 €2,380.00 · 시스템 €2,380.00')).toBeVisible()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.invoice)
+      .toEqual({ total: 2380, expected: 2380 })
     await expect
       .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.evidence?.path)
       .toMatch(/^evidence\//)

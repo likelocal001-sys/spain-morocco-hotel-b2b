@@ -901,6 +901,8 @@ test.describe('출확 (departure confirmed) on the status sheet', () => {
     await signIn(opsContext, 'admin')
     const ops = await opsContext.newPage()
     await ops.goto('/')
+    // The new room change raises its window for the manager (a city nobody owns): lowered to read the list.
+    await ops.getByRole('dialog', { name: /^객실 변경 1건/ }).getByRole('button', { name: /아래로 내리기/ }).click()
     const opsRow = ops.getByRole('row').filter({ hasText: 'TON 0119 96 OZR' })
     await expect(opsRow).toContainText('출발 확정 · 디파짓 가능')
     await expect(opsRow).toContainText('현재 인원7명')

@@ -261,3 +261,30 @@ async function later(page: import('@playwright/test').Page) {
   await button.waitFor()
   await button.dispatchEvent('click')
 }
+
+test('a room change further than 30 days out still raises the window for the hotel\'s owner, not marked urgent', async ({ browser }) => {
+  const said = { id: USERS.staff.id, name: 'Said' }
+  await mock('/__edit', {
+    id: 'E2E-2',
+    patch: {
+      status: 'in_progress',
+      checkIn: iso(33),
+      checkOut: iso(35),
+      rooms: { single: 3, twin: 10, triple: 0 },
+      stays: [{ id: 'E2E-2-s1', city: 'Madrid', checkIn: iso(33), checkOut: iso(35), stars: 4, hotelId: 'h-e2e', owner: said }],
+      negotiation: { 'E2E-2-s1': { steps: ['optionHeld'], release: { days: 21, policy: '21 días', at: '2026-12-02T10:00:00Z', byName: 'Said' } } },
+      roomChange: { status: 'open', requestedAt: new Date().toISOString(), requestedBy: 'agency', source: 'status', from: { single: 3, twin: 10, triple: 0 }, to: { single: 3, twin: 11, triple: 0 }, hotelUpdated: {} },
+    },
+  })
+  const ctx = await browser.newContext({ deviceScaleFactor: 1 })
+  await signIn(ctx, 'staff')
+  const page = await ctx.newPage()
+  await page.goto('/')
+  await later(page)
+  const gate = page.getByRole('dialog', { name: /^객실 변경 1건 · 호텔에 요청하세요/ })
+  await expect(gate).toContainText('D-33')
+  await expect(gate).not.toContainText('긴급')
+  await gate.getByRole('button', { name: /아래로 내리기/ }).click()
+  await expect(page.getByRole('region', { name: '객실 변경 1건 처리 필요' })).toBeVisible()
+  await ctx.close()
+})

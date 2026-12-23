@@ -14,6 +14,7 @@ import { daysUntil, getStays } from '@/lib/format'
 import { groupStaysByHotel, type HotelGroup } from '@/lib/hotel-emails'
 import { cityLabel } from '@/lib/i18n'
 import { formatRooms } from '@/lib/room-change'
+import { hasOpenRoomChange } from '@/lib/room-change'
 import { hotelTasks, isUrgentRoomChange, roomChangeKind, type HotelTask } from '@/lib/room-work'
 import { useApp } from '@/lib/store'
 import type { Reservation } from '@/lib/types'
@@ -27,13 +28,14 @@ interface Item {
   who: string
 }
 
-/** Every hotel of an urgent (D-30) room change still to be asked, or whose answer is overdue. */
+/** Every hotel of an open room change still to be asked, or whose answer is overdue (urgent ones first). */
 function useRoomItems(now: Date) {
   const { reservations, hotelById, t } = useApp()
   return useMemo(() => {
     const out: Item[] = []
     for (const r of reservations) {
-      if (!isUrgentRoomChange(r, now)) continue
+      // Every open room change: within 30 days of departure it is urgent and first.
+      if (!hasOpenRoomChange(r) || daysUntil(r.checkIn, now) < 0) continue
       const groups = groupStaysByHotel(getStays(r), hotelById).filter((g) => g.hotel)
       for (const task of hotelTasks(r, groups, now)) {
         if (task.step !== 'todo' && !(task.step === 'requested' && task.overdue)) continue
@@ -43,13 +45,13 @@ function useRoomItems(now: Date) {
       }
     }
     // Rooms missing first, then the nearest departure.
-    return out.sort((a, b) => Number(roomChangeKind(b.r) === 'increase') - Number(roomChangeKind(a.r) === 'increase') || a.r.checkIn.localeCompare(b.r.checkIn))
+    return out.sort((a, b) => Number(isUrgentRoomChange(b.r, now)) - Number(isUrgentRoomChange(a.r, now)) || Number(roomChangeKind(b.r) === 'increase') - Number(roomChangeKind(a.r) === 'increase') || a.r.checkIn.localeCompare(b.r.checkIn))
   }, [reservations, hotelById, now, t])
 }
 
 /**
- * A room change within 30 days of departure stops the person in charge of that hotel: a dialog that cannot be
- * closed until the hotel has been asked (and, a day later, until its answer is entered). The manager is not
+ * An open room change stops the person in charge of that hotel (within 30 days of departure it is marked urgent
+ * and comes first): a dialog that cannot be closed, only lowered to the corner, until the hotel has been asked (and, a day later, until its answer is entered). The manager is not
  * stopped but sees every hotel past its deadline, with who is in charge.
  */
 export function RoomChangeGate() {
@@ -74,6 +76,7 @@ export function RoomChangeGate() {
     if (lowered && mineItems.length < loweredCount) setLoweredCount(mineItems.length)
   }, [lowered, mineItems.length, loweredCount])
   const late = items.filter((x) => x.task.overdue)
+  const urgentCount = mineItems.filter((x) => isUrgentRoomChange(x.r, now)).length
 
   const line = (x: Item) => (
     <li key={`${x.r.id}-${x.group.key}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
@@ -83,7 +86,9 @@ export function RoomChangeGate() {
             {roomChangeKind(x.r) === 'increase' ? t.rwKindIncrease : t.rwKindDecrease}
           </span>
           <span className="font-semibold">{x.r.groupName}</span>
-          <span className="font-mono text-xs text-muted-foreground">D-{daysUntil(x.r.checkIn)}</span>
+          <span className={cn('font-mono text-xs', isUrgentRoomChange(x.r) ? 'rounded-sm bg-destructive px-1 font-bold text-white' : 'text-muted-foreground')}>
+            {isUrgentRoomChange(x.r) && `${t.rwUrgent} `}D-{daysUntil(x.r.checkIn)}
+          </span>
         </span>
         <span className="text-xs text-muted-foreground">
           {t.rwLateHotel(`${x.group.hotel?.nameEs} (${cityLabel(x.group.stays[0].city, lang)})`, x.who)} · {formatRooms(x.r.roomChange!.from)} →{' '}
@@ -143,7 +148,7 @@ export function RoomChangeGate() {
             <header className="flex items-start gap-2 bg-destructive px-4 py-2.5 text-white">
               <AlarmClock className="mt-0.5 size-5 shrink-0 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
               <h2 id="rw-corner" className="min-w-0 flex-1 text-sm font-bold">
-                {t.rwGateCorner(mineItems.length)}
+                {urgentCount ? t.rwGateCorner(urgentCount, mineItems.length) : t.rwGateCornerNormal(mineItems.length)}
               </h2>
               <button type="button" onClick={() => setLowered(false)} aria-label={t.rwGateRaise} title={t.rwGateRaise} className="rounded-sm p-1 hover:bg-white/15">
                 <ChevronUp className="size-4" aria-hidden="true" />
@@ -172,9 +177,9 @@ export function RoomChangeGate() {
               </div>
               <DialogTitle className="flex items-center gap-2 text-destructive">
                 <AlarmClock className="size-5 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-                {t.rwGateTitle(mineItems.length)}
+                {urgentCount ? t.rwGateTitle(urgentCount, mineItems.length) : t.rwGateTitleNormal(mineItems.length)}
               </DialogTitle>
-              <DialogDescription>{t.rwGateDesc}</DialogDescription>
+              <DialogDescription>{urgentCount ? t.rwGateDesc : t.rwGateDescNormal}</DialogDescription>
             </DialogHeader>
             <ul className="-mx-4 max-h-[60vh] divide-y overflow-y-auto border-y">{mineItems.map(line)}</ul>
           </DialogContent>

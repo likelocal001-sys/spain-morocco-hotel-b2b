@@ -110,7 +110,8 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.penalties?.[0])
     .toMatchObject({ amount: 320, currency: 'EUR', hotelId: 'h-e2e', reason: '추가 4실 요금 인상분' })
   const hotel = (await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data
-  expect(hotel).toMatchObject({ releaseDays: 14, cancellationPolicy: '14 días antes sin gastos; después 100 % de una noche' })
+  // The hotel's usual release follows the email; its own terms sheet is kept.
+  expect(hotel).toMatchObject({ releaseDays: 14, cancellationPolicy: 'Sin gastos hasta 15 dias antes' })
 
   // Every hotel answered yes: the change is applied, and the warning is gone.
   await dialog.getByRole('button', { name: '변경 확정' }).click()
@@ -156,6 +157,13 @@ test("a Moroccan hotel's penalty is the manager's alone", async ({ browser }) =>
 
 test('a block secured without release terms asks its owner to type them from the hotel email', async ({ browser }) => {
   const said = { id: USERS.staff.id, name: 'Said' }
+  const before = await state()
+  const hotelBefore = before.hotels.find((h: { id: string }) => h.id === 'h-e2e').data
+  await mock('/__set', {
+    hotels: before.hotels.map((h: { id: string; data: object }) =>
+      h.id === 'h-e2e' ? { ...h, data: { ...h.data, releaseSeasons: [{ from: '2027-03-01', to: '2027-03-31', days: 45, label: 'Semana Santa' }] } } : h,
+    ),
+  })
   const proof = { at: '2026-12-02T10:00:00Z', byId: said.id, byName: 'Said', evidence: { name: 'bloqueo.png', size: 3, path: 'evidence/b.png' } }
   await mock('/__edit', {
     id: 'E2E-3',
@@ -177,14 +185,23 @@ test('a block secured without release terms asks its owner to type them from the
   await expect(dialog.getByRole('button', { name: '이 구간의 호텔 메일' })).toBeVisible()
   await dialog.getByRole('button', { name: '저장' }).click()
   await expect(dialog).toBeVisible()
-  await dialog.getByLabel('릴리스 기한', { exact: true }).fill('21')
-  await dialog.getByLabel('취소 · 위약금 규정', { exact: true }).fill('21 días antes sin gastos')
+  // The hotel's season table gives this arrival's release: filled in, to check against the email.
+  const days = dialog.getByLabel('릴리스 기한', { exact: true })
+  await expect(days).toHaveValue('45')
+  await expect(dialog).toContainText('호텔 기간표 기준 D-45 (Semana Santa)')
+  // Penalties step by step; the wording pasted whole, however long.
+  await dialog.getByRole('button', { name: '위약금 단계 추가' }).click()
+  await dialog.getByLabel('1단계 며칠 전').fill('7')
+  await dialog.getByLabel('1단계 위약금').fill('100')
+  const sheet = `Release en temporada alta, Puentes y Semana Santa: 45 días\n${'Condiciones de cancelación del grupo. '.repeat(30)}`
+  await dialog.getByLabel('취소 · 위약금 규정', { exact: true }).fill(sheet)
   await dialog.getByRole('button', { name: '저장' }).click()
   await expect(banner).toBeHidden()
   await expect
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation['E2E-3-s1'].release)
-    .toMatchObject({ days: 21, policy: '21 días antes sin gastos', byName: 'Said' })
-  expect((await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data.releaseDays).toBe(21)
+    .toMatchObject({ days: 45, policy: sheet.trim(), stages: [{ daysBefore: 7, kind: 'percent', value: 100 }], byName: 'Said' })
+  // The hotel keeps its usual release (the 45 is a season's) and its own sheet.
+  expect((await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data.releaseDays).toBe(hotelBefore.releaseDays)
   await ctx.close()
 })
 

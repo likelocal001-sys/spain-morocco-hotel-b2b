@@ -704,7 +704,7 @@ function StayCard({
             )}
           </div>
 
-          {hotel && <HotelTermsPanel hotel={hotel} stay={stay} rooms={rooms} breakfast={reservation.breakfast} />}
+          {hotel && <HotelTermsPanel hotel={hotel} stay={stay} rooms={rooms} breakfast={reservation.breakfast} terms={negotiation.release} />}
 
           {hotel ? (
           <section aria-label={t.ratesByType} className="flex flex-col gap-2">

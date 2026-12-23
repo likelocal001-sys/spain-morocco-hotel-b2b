@@ -317,7 +317,7 @@ export function CancelRequestDialog({
                     key={g.key}
                     className={cn('flex flex-col gap-2 rounded-md border p-3', done ? 'border-success/40 bg-success/5' : 'border-destructive/40')}
                   >
-                    <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} />
+                    <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} terms={r.negotiation?.[g.stays[0].id]?.release} />
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="text-sm font-semibold">
                         {g.hotel?.nameEs}

@@ -460,10 +460,10 @@ async function handle(req, res) {
         200,
         state.hotels.map((h) => {
           if (user.role !== 'client') return h
-          const { notes: _n, bankHistory: _b, bans: _x, banHistory: _y, ratesEvidence: _e, ratesMailUrl: _m, ratesUpdatedBy: _u, feeRate, ...data } = h.data
+          const { notes: _n, bankHistory: _b, bans: _x, banHistory: _y, ratesEvidence: _e, termsEvidence: _te, ratesMailUrl: _m, ratesUpdatedBy: _u, feeRate, ...data } = h.data
           if (isMorocco(h.data.city)) {
             // A Moroccan hotel: its name, place and services only, never prices, terms or contacts.
-            const { rates: _r, ratesValidFrom: _f, ratesValidTo: _t, ratesUpdatedAt: _a, breakfastPrice: _bp, dinnerPrice: _dp, dinnerMenu: _dm, cityTax: _c, foc: _o, bank: _k, paymentDaysBefore: _p, releaseDays: _rd, cancellationPolicy: _cp, managedBy: _mb, ...rest } = data
+            const { rates: _r, ratesValidFrom: _f, ratesValidTo: _t, ratesUpdatedAt: _a, breakfastPrice: _bp, dinnerPrice: _dp, dinnerMenu: _dm, cityTax: _c, foc: _o, bank: _k, paymentDaysBefore: _p, releaseDays: _rd, releaseSeasons: _rs, depositPercent: _dpc, cancellationPolicy: _cp, managedBy: _mb, ...rest } = data
             return { ...h, data: { ...rest, contacts: [] } }
           }
           return { ...h, data: booked.has(h.id) ? { ...data, feeRate } : data }

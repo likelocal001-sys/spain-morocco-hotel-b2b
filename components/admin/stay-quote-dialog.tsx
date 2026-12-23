@@ -22,7 +22,8 @@ import { Money, useMoneyText } from '@/components/money'
 import { noDepositGroup } from '@/lib/hotel-deposit'
 import { checkQuote, depositOf, depositScheduleOf, stayTotal, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
-import { ReleaseTermsFields } from './release-terms-fields'
+import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
+import { hotelTermsPatch } from '@/lib/release-terms'
 import type { AttachedFile, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -90,7 +91,7 @@ export function StayQuoteDialog({
           mailUrl: current.quote.mailUrl,
           confirmBy: current.confirmBy,
           // The same email again: its terms as typed. A new email (step 4) asks for them anew.
-          ...(blockFiles?.length ? {} : { releaseDays: current.release?.days, cancelPolicy: current.release?.policy }),
+          ...(blockFiles?.length ? {} : { releaseDays: current.release?.days, cancelPolicy: current.release?.policy, penaltyStages: current.release?.stages }),
           ...fromBlock,
         }
       : {
@@ -168,7 +169,13 @@ export function StayQuoteDialog({
         deposit,
         depositSchedule: deposit > 0 ? depositScheduleOf(draft) : undefined,
         confirmBy: draft.confirmBy,
-        release: { days: draft.releaseDays!, policy: draft.cancelPolicy!.trim(), at: new Date().toISOString(), byName: by.name },
+        release: {
+          days: draft.releaseDays!,
+          policy: draft.cancelPolicy!.trim(),
+          ...(stagesToSave(draft.penaltyStages) ? { stages: stagesToSave(draft.penaltyStages) } : {}),
+          at: new Date().toISOString(),
+          byName: by.name,
+        },
         quote: {
           at: new Date().toISOString(),
           byId: by.id,
@@ -178,9 +185,9 @@ export function StayQuoteDialog({
           ...(draft.mailUrl?.trim() ? { mailUrl: draft.mailUrl.trim() } : {}),
         },
       })
-      // The hotel's record follows its latest email.
-      if (hotel.releaseDays !== draft.releaseDays || hotel.cancellationPolicy !== draft.cancelPolicy!.trim())
-        saveHotel({ ...hotel, releaseDays: draft.releaseDays, cancellationPolicy: draft.cancelPolicy!.trim() })
+      // The hotel's record follows its latest email, keeping its season table and full terms sheet.
+      const patch = hotelTermsPatch(hotel, draft.releaseDays!, draft.cancelPolicy!.trim())
+      if (patch) saveHotel({ ...hotel, ...patch })
       onClose()
     } finally {
       setSaving(false)
@@ -303,11 +310,13 @@ export function StayQuoteDialog({
           <ReleaseTermsFields
             id="sq-release"
             hotel={hotel}
+            checkIn={stay.checkIn}
             days={draft.releaseDays}
             policy={draft.cancelPolicy}
+            stages={draft.penaltyStages}
             invalidDays={has('releaseDays')}
             invalidPolicy={has('cancelPolicy')}
-            onChange={(v) => setDraft((d) => ({ ...d, releaseDays: v.days, cancelPolicy: v.policy }))}
+            onChange={(v) => setDraft((d) => ({ ...d, releaseDays: v.days, cancelPolicy: v.policy, penaltyStages: v.stages }))}
           />
 
           <div className="flex flex-col gap-1.5 border-t pt-3">
@@ -391,7 +400,8 @@ export function StayQuoteDialog({
                 </p>
               )}
               <p className="text-xs">
-                {t.releaseDays}: <span className="font-mono font-semibold">D-{draft.releaseDays}</span> · {draft.cancelPolicy}
+                {t.releaseDays}: <span className="font-mono font-semibold">D-{draft.releaseDays}</span>
+                {stagesToSave(draft.penaltyStages)?.map((s) => ` · ${stageText(s, t, cur)}`)}
               </p>
               <p className="text-xs font-medium">
                 {deposit > 0 ? t.sq.depositAmount(deposit, total != null ? money(Math.round(total * deposit) / 100, cur, lang) : '') : t.sq.noDeposit}

@@ -13,7 +13,8 @@ import { cityLabel } from '@/lib/i18n'
 import { validReleaseDays } from '@/lib/stay-quote'
 import { useApp } from '@/lib/store'
 import type { Hotel, Reservation, Stay } from '@/lib/types'
-import { ReleaseTermsFields } from './release-terms-fields'
+import { ReleaseTermsFields, stagesToSave, stagesValid, type StageDraft } from './release-terms-fields'
+import { hotelTermsPatch } from '@/lib/release-terms'
 
 interface Missing {
   r: Reservation
@@ -100,25 +101,33 @@ function ReleaseTermsDialog({ item: { r, stay, hotel }, onClose }: { item: Missi
   const { t, profile, updateReservation, saveHotel } = useApp()
   const [days, setDays] = useState<number | undefined>()
   const [policy, setPolicy] = useState('')
+  const [stages, setStages] = useState<StageDraft[] | undefined>()
   const [tried, setTried] = useState(false)
   const n = r.negotiation![stay.id]
   // The hotel's emails already attached to this stay, to read the terms from.
   const files = [...recordFiles(n.checks?.optionHeld), ...recordFiles(n.quote)]
-  const ok = validReleaseDays(days) && policy.trim().length >= 3
+  const ok = validReleaseDays(days) && policy.trim().length >= 3 && stagesValid(stages)
 
   function save() {
     setTried(true)
     if (!ok) return
-    const release = { days: days!, policy: policy.trim(), at: new Date().toISOString(), byName: profile.fullName || profile.email }
+    const release = {
+      days: days!,
+      policy: policy.trim(),
+      ...(stagesToSave(stages) ? { stages: stagesToSave(stages) } : {}),
+      at: new Date().toISOString(),
+      byName: profile.fullName || profile.email,
+    }
     updateReservation(r.id, { negotiation: { ...r.negotiation, [stay.id]: { ...n, release } } })
-    if (hotel.releaseDays !== days || hotel.cancellationPolicy !== release.policy) saveHotel({ ...hotel, releaseDays: days, cancellationPolicy: release.policy })
+    const patch = hotelTermsPatch(hotel, days!, release.policy)
+    if (patch) saveHotel({ ...hotel, ...patch })
     toast.success(t.rtMissingSaved)
     onClose()
   }
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t.rtTermsTitle}</DialogTitle>
           <DialogDescription>
@@ -129,13 +138,16 @@ function ReleaseTermsDialog({ item: { r, stay, hotel }, onClose }: { item: Missi
         <ReleaseTermsFields
           id="rt-missing"
           hotel={hotel}
+          checkIn={stay.checkIn}
           days={days}
           policy={policy}
+          stages={stages}
           invalidDays={tried && !validReleaseDays(days)}
           invalidPolicy={tried && policy.trim().length < 3}
           onChange={(v) => {
             setDays(v.days)
             setPolicy(v.policy ?? '')
+            setStages(v.stages)
           }}
         />
         <div className="flex justify-end gap-2">

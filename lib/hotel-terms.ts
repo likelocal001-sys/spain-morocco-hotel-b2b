@@ -1,4 +1,5 @@
 import { daysUntil, nightsBetween, totalRooms } from './format'
+import { releaseDaysFor } from './release-terms'
 import type { Dict } from './i18n'
 import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
 import type { BusAccess, Hotel, HotelBank, Lang, RoomCounts } from './types'
@@ -113,14 +114,18 @@ export function focRooms(hotel: Hotel, rooms: RoomCounts) {
   return Math.floor(totalRooms(rooms) / rule.every) * rule.free
 }
 
-/** Days left before the release date (negative once past it), or null when the hotel has no release rule. */
-export function daysToRelease(hotel: Hotel | undefined, checkIn: string, today = new Date()) {
-  if (hotel?.releaseDays == null) return null
-  return daysUntil(checkIn, today) - hotel.releaseDays
+/**
+ * Days left before the release date (negative once past it), or null when there is no release rule: the
+ * booking's own terms when typed, otherwise the hotel's release for that arrival (its season table).
+ */
+export function daysToRelease(hotel: Hotel | undefined, checkIn: string, today = new Date(), bookingDays?: number) {
+  const days = bookingDays ?? releaseDaysFor(hotel, checkIn)
+  if (days == null) return null
+  return daysUntil(checkIn, today) - days
 }
 
-export const pastRelease = (hotel: Hotel | undefined, checkIn: string, today = new Date()) => {
-  const left = daysToRelease(hotel, checkIn, today)
+export const pastRelease = (hotel: Hotel | undefined, checkIn: string, today = new Date(), bookingDays?: number) => {
+  const left = daysToRelease(hotel, checkIn, today, bookingDays)
   return left != null && left < 0
 }
 

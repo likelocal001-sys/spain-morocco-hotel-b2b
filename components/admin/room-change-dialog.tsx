@@ -147,7 +147,7 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                     proven ? 'border-success/40 bg-success/5' : step === 'declined' || task?.overdue ? 'border-2 border-destructive' : 'border-destructive/40',
                   )}
                 >
-                  {reduces && <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} />}
+                  {reduces && <ReleaseWarning hotel={g.hotel} checkIn={g.stays[0].checkIn} terms={r.negotiation?.[g.stays[0].id]?.release} />}
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <p className="text-sm font-semibold">
                       {g.hotel?.nameEs}

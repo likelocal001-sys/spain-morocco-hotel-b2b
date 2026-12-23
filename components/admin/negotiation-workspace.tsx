@@ -71,6 +71,7 @@ import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
 import { InvoiceCheckDialog } from './invoice-check-dialog'
+import { billTerms, stayBill } from '@/lib/stay-bill'
 import { ContactEmail, ManagedBadge } from '@/components/managed-hotel'
 import { StayQuotesPanel } from './stay-quotes'
 import { chooseQuotePatch, STAY_QUOTES_ENABLED, type StayQuote } from '@/lib/stay-quotes'
@@ -524,7 +525,17 @@ function StayCard({
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
   const cur = cityCurrency(stay.city)
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
-  const estimate = perNight > 0 ? perNight * nights : undefined
+  // As the hotel will invoice it: free rooms (FOC) off, VAT added when the rates have none.
+  const bill =
+    perNight > 0
+      ? stayBill(
+          Object.fromEntries(ROOM_TYPES.map(({ key }) => [key, rateFor(key)])),
+          rooms,
+          nights,
+          billTerms(hotel, negotiation, stay.city),
+        )
+      : undefined
+  const estimate = bill?.total ?? (perNight > 0 ? perNight * nights : undefined)
   /** A per-room price this low is almost always the room count typed into the price box. */
   const suspiciousRate = (type: RoomType) => {
     const rate = rateFor(type)
@@ -803,7 +814,9 @@ function StayCard({
                   <>
                     <span className="text-muted-foreground">
                       {formatMoney(perNight, cur, lang)} × {nights}
-                      {t.nightsUnit} ={' '}
+                      {t.nightsUnit}
+                      {bill?.foc && ` − ${t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} ${formatMoney(bill.foc.amount, cur, lang)}`}
+                      {bill?.vatAdded && ` + ${t.sq.vatLine(bill.vatAdded.percent)} ${formatMoney(bill.vatAdded.amount, cur, lang)}`} ={' '}
                     </span>
                     <Money amount={estimate} currency={cur} lang={lang} className="font-semibold" />
                   </>

@@ -27,6 +27,7 @@ import { billTerms, stayBill } from '@/lib/stay-bill'
 import { vatLabel } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
+import { ConditionsReader } from './conditions-reader'
 import { hotelTermsPatch } from '@/lib/release-terms'
 import { withPriceLog } from '@/lib/hotel-price-log'
 import { quoteDiffs, type QuoteDiff } from '@/lib/stay-quotes'
@@ -306,6 +307,20 @@ export function StayQuoteDialog({
               {t.cq.ratesFromCandidate}
             </p>
           )}
+          <ConditionsReader
+            checkIn={stay.checkIn}
+            strip={[reservation.groupName, reservation.id]}
+            onRead={(patch) =>
+              setDraft((d) => ({
+                ...d,
+                ...patch,
+                rates: { ...d.rates, ...patch.rates },
+                ...(noDeposit ? { depositChoice: d.depositChoice, depositParts: d.depositParts } : {}),
+                ...(patch.foc ? { focNone: undefined } : {}),
+                ...(patch.cityTax ? { cityTaxNone: undefined } : {}),
+              }))
+            }
+          />
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-xs font-semibold">{currencyLabel(t.sq.rates, cur)}</legend>
             {cur === 'MAD' && <p className="mb-1 text-[11px] font-medium text-brand">{t.madNotice}</p>}
@@ -508,7 +523,7 @@ export function StayQuoteDialog({
                   {bill.foc && (
                     <span className="text-success">
                       {' '}
-                      · {t.sq.focLine(bill.foc.rooms, room(bill.foc.type))} −<Money amount={bill.foc.amount} currency={cur} lang={lang} className="font-mono" />
+                      · {bill.foc.place ? t.sq.focBedLine(bill.foc.rooms) : t.sq.focLine(bill.foc.rooms, room(bill.foc.type))} −<Money amount={bill.foc.amount} currency={cur} lang={lang} className="font-mono" />
                     </span>
                   )}
                   {bill.vatAdded && (
@@ -741,9 +756,12 @@ function QuotePriceTerms({
               <ChoiceButtons
                 size="xs"
                 label={t.focRoomType}
-                value={foc.roomType ?? 'single'}
-                onChange={(v) => setFoc({ roomType: v })}
-                options={(['single', 'twin', 'triple'] as const).map((k) => ({ value: k, label: t.rtRoom[k] }))}
+                value={foc.place ? 'place' : (foc.roomType ?? 'single')}
+                onChange={(v) => setFoc(v === 'place' ? { roomType: 'twin', place: true } : { roomType: v, place: undefined })}
+                options={[
+                  ...(['single', 'twin', 'triple'] as const).map((k) => ({ value: k, label: t.rtRoom[k] })),
+                  { value: 'place' as const, label: t.focBed },
+                ]}
               />
             </>
           )}

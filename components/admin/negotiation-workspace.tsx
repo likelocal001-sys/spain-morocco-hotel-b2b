@@ -838,7 +838,7 @@ function StayCard({
                     <span className="text-muted-foreground">
                       {formatMoney(perNight, cur, lang)} × {nights}
                       {t.nightsUnit}
-                      {bill?.foc && ` − ${t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} ${formatMoney(bill.foc.amount, cur, lang)}`}
+                      {bill?.foc && ` − ${(bill.foc.place ? t.sq.focBedLine(bill.foc.rooms) : t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type]))} ${formatMoney(bill.foc.amount, cur, lang)}`}
                       {bill?.vatAdded && ` + ${t.sq.vatLine(bill.vatAdded.percent)} ${formatMoney(bill.vatAdded.amount, cur, lang)}`} ={' '}
                     </span>
                     <Money amount={estimate} currency={cur} lang={lang} className="font-semibold" />

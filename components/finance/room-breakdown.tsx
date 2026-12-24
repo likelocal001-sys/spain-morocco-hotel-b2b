@@ -34,7 +34,7 @@ export function RoomBreakdown({ reservation, stay, hotelId, className }: { reser
       ))}
       {bill.foc && (
         <span>
-          {t.fin.rbFoc(CODE[bill.foc.type], bill.foc.rooms)} −{money(bill.foc.amount, cur, lang)}
+          {t.fin.rbFoc(bill.foc.place ? `${CODE.twin}½` : CODE[bill.foc.type], bill.foc.rooms)} −{money(bill.foc.amount, cur, lang)}
         </span>
       )}
       {bill.vatAdded && (

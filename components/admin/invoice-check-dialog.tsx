@@ -132,7 +132,7 @@ export function InvoiceCheckDialog({
               ))}
               {bill.foc && (
                 <p>
-                  {t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} −{money(bill.foc.amount, cur, lang)}
+                  {bill.foc.place ? t.sq.focBedLine(bill.foc.rooms) : t.sq.focLine(bill.foc.rooms, t.rtRoom[bill.foc.type])} −{money(bill.foc.amount, cur, lang)}
                 </p>
               )}
               {bill.vatAdded && (

@@ -745,7 +745,22 @@ async function handle(req, res) {
         if (!isFinance(user) || entry?.agency_id !== user.agency_id) return fail('finance members only')
         if (entry.kind !== 'charge' || entry.status !== 'pending') return fail('already decided')
         if (!args.p_ok && !String(args.p_note ?? '').trim()) return fail('note required')
-        Object.assign(entry, { status: args.p_ok ? 'confirmed' : 'disputed', decided_by: user.id, decided_by_name: user.full_name, decided_at: new Date().toISOString(), decide_note: args.p_note ?? null })
+        Object.assign(entry, { status: args.p_ok ? 'confirmed' : 'disputed', decided_by: user.id, decided_by_name: user.full_name, decided_at: new Date().toISOString(), decide_note: args.p_note ?? null, email_status: args.p_ok ? 'pending' : null, email_to: null, emailed_at: null })
+        return send(res, 200, null)
+      }
+      if (rpc[1] === 'ledger_resend_proforma') {
+        if (!(ops || (isFinance(user) && entry?.agency_id === user.agency_id))) return fail('not allowed')
+        if (entry?.kind !== 'charge' || entry.status !== 'confirmed') return fail('not found')
+        entry.email_status = 'pending'
+        return send(res, 200, null)
+      }
+      if (rpc[1] === 'ledger_set_finance_email') {
+        if (!(user.role === 'admin' || (isFinance(user) && user.agency_id === args.p_agency))) return fail('finance members only')
+        const v = String(args.p_email ?? '').trim().toLowerCase() || null
+        if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return fail('invalid email')
+        const agency = state.agencies.find((x) => x.id === args.p_agency)
+        if (!agency) return fail('not found')
+        agency.finance_email = v
         return send(res, 200, null)
       }
       if (rpc[1] === 'ledger_answer_dispute') {

@@ -4,11 +4,21 @@ import { useCallback, useMemo } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 import { hotelBalances, ledgerFromRow, type LedgerEntry } from '@/lib/ledger'
+import { guardedFetch } from '@/lib/preview-guard'
 import { useApp } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
 import type { AttachedFile } from '@/lib/types'
 
 const supabase = () => createClient()
+
+/** Asks the server to send the proforma emails waiting in the queue (nothing happens until mail is set up). */
+async function sendProformaMails() {
+  try {
+    await guardedFetch('/api/ledger/proforma-mail', { method: 'POST' })
+  } catch {
+    // The next final OK or the daily run sends it.
+  }
+}
 
 async function fetchLedger(): Promise<LedgerEntry[]> {
   const { data, error } = await supabase().from('hotel_ledger').select('*').order('id', { ascending: false })
@@ -73,7 +83,23 @@ export function useLedger() {
         .filter((n) => n.kind === 'ledger_charge' && !n.readAt && e && n.reservationId === e.reservationId && n.detail.stay === e.stayId)
         .map((n) => n.id)
       if (done && ids.length) markNotificationsRead(ids)
+      // The final OK: the proforma goes to the finance team's mailbox (when mail is set up on the server).
+      if (done && ok) sendProformaMails().then(() => mutate())
       return done
+    },
+    resendProforma: async (id: number) => {
+      const done = await call('ledger_resend_proforma', { p_id: id }, t.fin.pmQueued)
+      if (done) sendProformaMails().then(() => mutate())
+      return done
+    },
+    setFinanceEmail: async (agencyId: string, email: string) => {
+      const { error } = await supabase().rpc('ledger_set_finance_email', { p_agency: agencyId, p_email: email })
+      if (error) {
+        toast.error(error.message.includes('invalid email') ? t.fin.pmBadEmail : error.message)
+        return false
+      }
+      toast.success(t.fin.pmEmailSaved)
+      return true
     },
     addPayment: async (
       reservationId: string,

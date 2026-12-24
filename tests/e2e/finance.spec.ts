@@ -77,8 +77,17 @@ test.describe('finance members and hotel credit', () => {
     await popup.getByRole('button', { name: '재경에서 확인' }).click()
     const fin = agency.getByRole('dialog')
     await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeVisible()
-    await fin.getByRole('button', { name: '금액 확인' }).click()
+    await fin.getByRole('button', { name: '최종 OK' }).click()
     await expect(fin.getByText('확인할 호텔 최종 금액 1건')).toBeHidden()
+    // The finance team's mailbox, where final proformas go.
+    const mailbox = fin.getByLabel('재경팀 메일 (PROFORMA 받는 주소)')
+    await mailbox.fill('not-an-email')
+    await fin.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(agency.getByText('메일 주소 형식이 맞지 않습니다.')).toBeVisible()
+    await mailbox.fill('Finance@Agency.test')
+    await fin.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(agency.getByText('재경팀 메일을 저장했습니다.')).toBeVisible()
+    await expect(mailbox).toHaveValue('finance@agency.test')
     // Answered: the popup notice clears by itself.
     await expect(agency.getByRole('alertdialog').filter({ hasText: '호텔 최종 금액 확인 요청' })).toHaveCount(0)
     const card = fin.getByRole('region', { name: 'Hotel Prueba' })
@@ -97,7 +106,10 @@ test.describe('finance members and hotel credit', () => {
     await expect(claim.getByRole('button', { name: '송금 완료' })).toHaveCount(0)
     await expect(card.getByText(/이 호텔은 크레딧이 .*200.* 남았습니다\./)).toBeVisible()
     await card.getByText(/^내역/).click()
-    await expect(card.getByText(/메일/)).toHaveCount(0)
+    // The final OK queued the proforma for the finance mailbox (no mail is set up in tests: it waits);
+    // the transfer itself emails nothing.
+    await expect(card.getByText(/메일/)).toHaveCount(1)
+    await expect(card.getByText('PROFORMA 메일 대기 (메일 발송 설정 후 자동으로 갑니다)')).toBeVisible()
     // The big finance card on the main screen shows the credit and opens the same window.
     await agency.keyboard.press('Escape')
     const panel = agency.getByRole('button', { name: /재경 · 호텔 정산 열기/ })
@@ -111,7 +123,7 @@ test.describe('finance members and hotel credit', () => {
     await sendCharge(page, 'Conflict Group', '500')
     await agency.reload()
     await agency.getByRole('alertdialog').getByRole('button', { name: '재경에서 확인' }).click()
-    await fin.getByRole('button', { name: '금액 확인' }).click()
+    await fin.getByRole('button', { name: '최종 OK' }).click()
     await card.getByRole('row').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 완료' }).click()
     await expect(pay).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)
     await expect(pay.getByRole('textbox', { name: /크레딧 사용/ })).toHaveValue('200')

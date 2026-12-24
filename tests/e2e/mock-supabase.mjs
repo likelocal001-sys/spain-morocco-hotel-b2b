@@ -281,12 +281,12 @@ function ledgerInvoiceCharges(row) {
     if (old) {
       // A newer invoice takes the place of the one finance has not confirmed yet.
       if (['pending', 'disputed'].includes(old.status) && old.created_by == null && (old.amount !== Math.round(total * 100) / 100 || JSON.stringify(old.files) !== JSON.stringify(files)))
-        Object.assign(old, { amount: Math.round(total * 100) / 100, files, status: 'pending', created_by_name: chk.byName ?? null })
+        Object.assign(old, { amount: Math.round(total * 100) / 100, files, status: 'pending', note: chk.invoice?.note ?? null, created_by_name: chk.byName ?? null })
       continue
     }
     const st = ledgerStay(row.id, stay.id)
     if (!files.length || !st) continue
-    ledgerInsert({ ...st.base, kind: 'charge', amount: Math.round(total * 100) / 100, status: 'pending', files, note: null, created_by_name: chk.byName ?? null }, { id: null, full_name: null })
+    ledgerInsert({ ...st.base, kind: 'charge', amount: Math.round(total * 100) / 100, status: 'pending', files, note: chk.invoice?.note ?? null, created_by_name: chk.byName ?? null }, { id: null, full_name: null })
     for (const p of state.profiles.filter((x) => x.agency_id === st.base.agency_id && x.finance))
       state.notifications.push({ id: state.notifications.length + 100, user_id: p.id, reservation_id: row.id, kind: 'ledger_charge', detail: { group: st.base.group_name, checkIn: st.base.check_in, stay: stay.id, city: st.base.city, amount: total }, created_at: new Date().toISOString(), read_at: null })
   }

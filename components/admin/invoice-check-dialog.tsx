@@ -47,6 +47,7 @@ export function InvoiceCheckDialog({
   const tax = expectedCityTax(terms.cityTax, reservation.rooms, nightsBetween(stay.checkIn, stay.checkOut))
   const [text, setText] = useState(initial?.total != null ? String(initial.total) : '')
   const [reason, setReason] = useState(initial?.mismatch?.reason ?? '')
+  const [note, setNote] = useState(initial?.note ?? '')
   const value = text.trim() === '' ? undefined : Number(text.replace(',', '.'))
   const typed = value !== undefined && Number.isFinite(value) && value > 0
   // To the cent, VAT rounded on the whole or line by line.
@@ -88,6 +89,7 @@ export function InvoiceCheckDialog({
       total: Math.round(value * 100) / 100,
       ...(expected !== undefined ? { expected: matched ?? expected } : {}),
       ...(accept ? { mismatch: { reason: reason.trim(), byId: by.id, byName: by.name } } : {}),
+      ...(note.trim() ? { note: note.trim().slice(0, 1000) } : {}),
     })
   }
 
@@ -192,6 +194,22 @@ export function InvoiceCheckDialog({
               <Textarea id="ic-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className="text-xs" />
             </div>
           )}
+
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="ic-note" className="text-xs font-semibold">
+              {t.ic.note}
+            </Label>
+            <Textarea
+              id="ic-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              maxLength={1000}
+              placeholder={t.ic.notePh}
+              className="text-xs"
+            />
+            <p className="text-[10px] text-muted-foreground">{t.ic.noteHint}</p>
+          </div>
 
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={onClose}>

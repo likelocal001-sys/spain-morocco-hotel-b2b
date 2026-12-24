@@ -2125,6 +2125,7 @@ test.describe('hotel invoice', () => {
     await (await newInvoice).setFiles({ name: 'proforma final.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('docx') })
     const check2 = page.getByRole('dialog', { name: '인보이스 총액 확인' })
     await check2.getByLabel('인보이스 총액 (세금 포함)').fill('2200')
+    await check2.getByLabel('메모 (선택)').fill('호텔이 최종 프로포마를 다시 보냄')
     await check2.getByRole('button', { name: '저장', exact: true }).click()
     await expect(check2).toBeHidden()
     const versions = dialog.getByRole('group', { name: '인보이스' })
@@ -2136,7 +2137,8 @@ test.describe('hotel invoice', () => {
     // Finance's waiting amount follows the newest invoice (one charge, its file).
     await expect
       .poll(async () => (await mock('/__state')).hotel_ledger.filter((e: { kind: string; reservation_id: string }) => e.kind === 'charge' && e.reservation_id === 'E2E-2'))
-      .toMatchObject([{ amount: 2200, status: 'pending', files: [{ name: 'proforma final.docx' }] }])
+      .toMatchObject([{ amount: 2200, status: 'pending', note: '호텔이 최종 프로포마를 다시 보냄', files: [{ name: 'proforma final.docx' }] }])
+    await expect(dialog.getByText('메모: 호텔이 최종 프로포마를 다시 보냄')).toBeVisible()
 
     // The agency opens it.
     const before = await mock('/__state')
@@ -2169,6 +2171,7 @@ test.describe('hotel invoice', () => {
     const pendingRow = agency.getByRole('dialog').getByRole('region', { name: /확인할 호텔 최종 금액/ }).getByRole('row').filter({ hasText: 'Claim Group' })
     await expect(pendingRow).toContainText('E2E-2')
     await expect(pendingRow.getByRole('group', { name: '인보이스' }).getByRole('button')).toHaveCount(2)
+    await expect(pendingRow).toContainText('호텔이 최종 프로포마를 다시 보냄')
     await expect(pendingRow.getByTestId('room-breakdown')).toContainText('객실 총액 €2,200.00')
     await agency.getByRole('dialog').screenshot({ path: 'test-results/finance-breakdown.png' })
     await agencyContext.close()

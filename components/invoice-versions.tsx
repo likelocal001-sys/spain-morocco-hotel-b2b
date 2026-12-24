@@ -28,6 +28,7 @@ export function InvoiceVersionLinks({ versions, city, className }: { versions: C
       v.byName,
       v.invoice?.total != null ? money(v.invoice.total, cur, lang) : undefined,
       i === versions.length - 1 ? t.invoiceLatest : undefined,
+      v.invoice?.note ? t.ic.noteShown(v.invoice.note) : undefined,
     ]
       .filter(Boolean)
       .join(' · ')

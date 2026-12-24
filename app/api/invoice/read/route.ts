@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { GEMINI, geminiError, modelsToTry } from '@/lib/gemini'
+import { deadline, GEMINI, geminiError, modelsToTry } from '@/lib/gemini'
 import { parseReading, redactInvoiceText, unverifiedAmounts } from '@/lib/invoice-reading'
 import { INVOICE_EXT, InvoiceTextError, invoiceText } from '@/lib/invoice-text'
 import { createClient } from '@/lib/supabase/server'
@@ -71,6 +71,7 @@ const PROMPT = [
 ].join('\n')
 
 export async function POST(req: Request) {
+  const started = Date.now()
   const supabase = await createClient()
   const {
     data: { user },
@@ -107,23 +108,36 @@ export async function POST(req: Request) {
   if (lines.length < 3) return NextResponse.json({ error: 'no_text' }, { status: 422 })
   const sent = lines.join('\n')
 
+  // The platform stops the route at 60 s: the AI gets what is left after reading the file.
+  const budget = deadline(Math.max(5_000, 52_000 - (Date.now() - started)))
   try {
     const models = await modelsToTry(key)
     for (const model of models) {
-      const res = await fetch(`${GEMINI}/models/${model}:generateContent`, {
+      const signal = budget.signal()
+      if (!signal) break
+      let res: Response
+      try {
+        res = await fetch(`${GEMINI}/models/${model}:generateContent`, {
+        signal,
         method: 'POST',
         headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: `${PROMPT}\n\n---\n${sent}` }] }],
           generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA },
         }),
-      })
+        })
+      } catch {
+        // Too slow or the connection dropped: the next model.
+        continue
+      }
       if (!res.ok) {
         const err = await geminiError(res, model)
         if ([400, 403, 404, 429].includes(err.status)) continue
         throw err
       }
-      const out = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+      // The answer itself can be cut off by the time limit: then the next model.
+      const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null
+      if (!out) continue
       const json = out.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
       let parsed: unknown
       try {

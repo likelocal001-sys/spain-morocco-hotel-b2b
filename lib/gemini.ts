@@ -27,7 +27,7 @@ export async function geminiError(res: Response, what: string) {
  * previews and lite ones. A model that refuses (no free quota, retired) is skipped for the next one.
  */
 export async function modelsToTry(key: string) {
-  const res = await fetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } })
+  const res = await fetch(`${GEMINI}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(8000) })
   if (!res.ok) throw await geminiError(res, 'models')
   const { models = [] } = (await res.json()) as {
     models?: { name: string; supportedGenerationMethods?: string[] }[]
@@ -41,4 +41,20 @@ export async function modelsToTry(key: string) {
   names.sort((a, b) => rank(a) - rank(b) || version(b) - version(a) || a.length - b.length)
   const preferred = process.env.GEMINI_MODEL
   return [...new Set([...(preferred ? [preferred] : []), ...names])].slice(0, 6)
+}
+
+/**
+ * A time budget for one request to the AI: each call gets what is left (at most `perCall` ms), so a slow model is
+ * abandoned for the next one and the route answers before the platform cuts it off.
+ */
+export function deadline(totalMs: number, perCall = 25_000) {
+  const end = Date.now() + totalMs
+  return {
+    left: () => end - Date.now(),
+    /** An abort signal for the next call, or undefined when the budget is spent. */
+    signal: () => {
+      const ms = Math.min(perCall, end - Date.now())
+      return ms > 1000 ? AbortSignal.timeout(ms) : undefined
+    },
+  }
 }

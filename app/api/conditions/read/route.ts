@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { CONDITIONS_PROMPT, CONDITIONS_SCHEMA, parseConditions, redactConditionsText, unreadFigures } from '@/lib/conditions-reading'
-import { GEMINI, geminiError, modelsToTry } from '@/lib/gemini'
+import { deadline, GEMINI, geminiError, modelsToTry } from '@/lib/gemini'
 import { createClient } from '@/lib/supabase/server'
 
 /**
@@ -33,22 +33,34 @@ export async function POST(req: Request) {
 
   const key = process.env.GEMINI_API_KEY
   if (!key) return NextResponse.json({ error: 'no_key' }, { status: 503 })
+  const budget = deadline(52_000)
   try {
     for (const model of await modelsToTry(key)) {
-      const res = await fetch(`${GEMINI}/models/${model}:generateContent`, {
+      const signal = budget.signal()
+      if (!signal) break
+      let res: Response
+      try {
+        res = await fetch(`${GEMINI}/models/${model}:generateContent`, {
+        signal,
         method: 'POST',
         headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: `${CONDITIONS_PROMPT}\n\n---\n${sent}` }] }],
           generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: CONDITIONS_SCHEMA },
         }),
-      })
+        })
+      } catch {
+        // Too slow or the connection dropped: the next model.
+        continue
+      }
       if (!res.ok) {
         const err = await geminiError(res, model)
         if ([400, 403, 404, 429].includes(err.status)) continue
         throw err
       }
-      const out = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+      // The answer itself can be cut off by the time limit: then the next model.
+      const out = (await res.json().catch(() => null)) as { candidates?: { content?: { parts?: { text?: string }[] } }[] } | null
+      if (!out) continue
       const json = out.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
       let parsed: unknown
       try {

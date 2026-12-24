@@ -168,11 +168,14 @@ function AssigneeDialog({ reservation: r, onClose }: { reservation: Reservation;
 export function HandleGuard({
   reservation: r,
   allow,
+  lock = true,
   children,
 }: {
   reservation: Reservation
   /** Overrides the booking-assignee rule (the hotel workspace also opens for the city owners of its stays). */
   allow?: boolean
+  /** False: only the warning; the children lock their own parts (the workspace stays readable for everyone). */
+  lock?: boolean
   children: React.ReactNode
 }) {
   const { t, role } = useApp()
@@ -189,9 +192,13 @@ export function HandleGuard({
         </p>
         <AssigneeControl reservation={r} />
       </div>
-      <div inert className="flex flex-col gap-4 opacity-60">
-        {children}
-      </div>
+      {lock ? (
+        <div inert className="flex flex-col gap-4 opacity-60">
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </>
   )
 }

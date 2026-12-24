@@ -273,7 +273,8 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
             </ul>
           </div>
         )}
-        <HandleGuard reservation={r} allow={canWork(r, profile)}>
+        {/* Readable by the whole team: the group part locks for all but the assignee, each stay for all but its owner. */}
+        <HandleGuard reservation={r} allow={canWork(r, profile)} lock={false}>
         {/* Readable and copyable by everyone on the booking; only its assignee approves or marks it seen. */}
         <RevisionPanel reservation={r} canAct={canHandle(r, profile)} />
         <div inert={!canHandle(r, profile)} className="contents">
@@ -627,6 +628,12 @@ function StayCard({
           <StayRequestsBox tags={stay.requestTags ?? []} note={stay.requestNote} />
         </div>
       )}
+      {/* The manager's check of a Moroccan hotel: the manager's own step, outside the city owner's lock. */}
+      {open && internalCheck(stay) && ['internal', 'approved', 'rejected'].includes(approval) && (
+        <div className="px-4 pb-3">
+          <InternalCheck reservation={reservation} stay={stay} approval={approval} />
+        </div>
+      )}
       {open && (
       <div id={`${fieldId}-body`} inert={locked} className={cn('flex flex-col gap-3 px-4 pb-4', locked && 'opacity-60')}>
       {locked && (
@@ -759,7 +766,6 @@ function StayCard({
                     : t.approved}
               </p>
             )}
-            {internalCheck(stay) && ['internal', 'approved', 'rejected'].includes(approval) && <InternalCheck reservation={reservation} stay={stay} approval={approval} />}
             {approval === 'rejected' && (
               <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
                 {(reservation.hotelRejections?.[stay.id]?.internal ? t.rejectedInternal : t.rejectedFind)(reservation.hotelRejections?.[stay.id]?.note ?? '')}

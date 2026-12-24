@@ -57,7 +57,7 @@ export function EvidenceLinks({
       </button>
       {files.map((file, i) => (
         <button
-          key={file.path ?? i}
+          key={`${i}:${file.path ?? ''}`}
           type="button"
           title={file.name}
           aria-label={`${label} ${i + 1}/${files.length}`}
@@ -106,7 +106,7 @@ export function EvidenceViewer({ files, title, start = 0, onClose }: { files: At
           {files.map((file, i) => {
             const url = urls?.[i]
             return (
-              <li key={file.path ?? i} id={`evidence-view-${i}`} className="flex flex-col gap-1.5">
+              <li key={`${i}:${file.path ?? ''}`} id={`evidence-view-${i}`} className="flex flex-col gap-1.5">
                 <span className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium">
                     {files.length > 1 && `${i + 1}/${files.length} · `}
@@ -145,7 +145,7 @@ export function EvidenceFileList({ files, onRemove }: { files: AttachedFile[]; o
   return (
     <ol className="flex flex-col gap-0.5">
       {files.map((file, i) => (
-        <li key={file.path ?? i} className="flex items-center gap-1.5 text-xs">
+        <li key={`${i}:${file.path ?? ''}`} className="flex items-center gap-1.5 text-xs">
           <span className="w-4 text-right font-mono text-[11px] text-muted-foreground tabular-nums">{i + 1}</span>
           <button
             type="button"

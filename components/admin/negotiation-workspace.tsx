@@ -1126,7 +1126,7 @@ function InvoiceCheckLine({
         <input
           ref={fileRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xlsx"
           multiple
           className="sr-only"
           tabIndex={-1}

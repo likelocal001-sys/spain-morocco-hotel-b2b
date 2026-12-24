@@ -63,3 +63,17 @@ test('the Madrid invoice read line by line: T15·S3 with one free bed, against t
   assert.deepEqual(checks.find((c) => c.kind === 'foc'), { kind: 'foc', ok: true, system: 1, invoice: 1, type: 'twin', place: true })
   assert.ok(checks.find((c) => c.kind === 'rate' && c.type === 'twin')?.ok)
 })
+
+test('invoice lines with dates and occupancies are kept; account numbers are not, even beside an amount', async () => {
+  const { redactInvoiceText } = await import('../../lib/invoice-reading')
+  const out = redactInvoiceText(
+    [
+      'STANDARD 22-01-2027 23-01-2027 1/0/0 desconocido Alojamiento y desayuno 71.00€',
+      'Del 2027-01-22 al 2027-01-23 2/0/0 76,00 €',
+      'Pagar a 3017 0400 6825 5944 6428 1315.00',
+      'Ref 3017-0400-68-2559446428 1.00€',
+      'Total 12 480,50 € 1 315,00 €',
+    ].join('\n'),
+  )
+  assert.deepEqual(out, ['STANDARD 22-01-2027 23-01-2027 1/0/0 desconocido Alojamiento y desayuno 71.00€', 'Del 2027-01-22 al 2027-01-23 2/0/0 76,00 €', 'Total 12 480,50 € 1 315,00 €'])
+})

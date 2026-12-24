@@ -72,6 +72,8 @@ export interface InvoiceCheck {
   mismatch?: { reason: string; byId: string; byName: string }
   /** Operations' memo on this invoice (why the amount changed, what the hotel corrected): finance reads it too. */
   note?: string
+  /** The total was filled by the AI and the staff member confirmed it against the original. */
+  ai?: { via: string; checkedById: string; checkedByName: string }
 }
 
 /** What a hotel answered to one request of a stay. */

@@ -1,7 +1,8 @@
 'use client'
 
-// The hotel's proforma PDF read by the AI (only its price lines leave the server) and set against the system,
-// line by line, with what to fix. The figures come from the AI; the verdicts are worked by the system.
+// The hotel's proforma (PDF, screenshot, scan, Word or Excel) read by the AI and set against the system, line by
+// line, with what to fix. Pictures are turned into text on our server; only the redacted price lines leave it.
+// The figures come from the AI; the verdicts are worked by the system; staff confirm against the original.
 import { useState } from 'react'
 import { CheckCircle2, Loader2, Sparkles, XCircle } from 'lucide-react'
 import { useMoneyText } from '@/components/money'
@@ -16,15 +17,18 @@ export function InvoiceReadingPanel({
   strip,
   context,
   currency,
+  enabled = true,
   onTotal,
 }: {
-  /** The invoice PDFs attached to the step. */
+  /** The invoice files attached to the step (any format the server reads). */
   files: AttachedFile[]
+  /** The manager's setting: AI reading on for the team. */
+  enabled?: boolean
   /** This booking's names, blanked before anything is sent. */
   strip: string[]
   context: ReadingContext | undefined
   currency: Currency
-  onTotal: (total: number) => void
+  onTotal: (total: number, via: string) => void
 }) {
   const { t, lang } = useApp()
   const A = t.ic.ai
@@ -32,27 +36,33 @@ export function InvoiceReadingPanel({
   const m = (v: number) => money(v, currency, lang)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [result, setResult] = useState<{ reading: InvoiceReading; unverified: number[] }>()
-  const pdfs = files.filter((f) => f.path && /\.pdf$/i.test(f.path))
-  if (pdfs.length === 0) return null
+  const [result, setResult] = useState<{ reading: InvoiceReading; unverified: number[]; via: string }>()
+  const readable = files.filter((f) => f.path && /\.(pdf|png|jpe?g|webp|docx|xlsx)$/i.test(f.path))
+  // The last file attached is the latest invoice; another can be chosen.
+  const [picked, setPicked] = useState<string>()
+  const file = readable.find((f) => f.path === picked) ?? readable[readable.length - 1]
+  if (readable.length === 0) return null
+  if (!enabled)
+    return <p className="rounded-md border border-dashed p-2 text-[11px] text-muted-foreground">{A.off}</p>
 
   async function read() {
     setBusy(true)
     setError(undefined)
     try {
-      // The last PDF attached is the latest invoice.
       const res = await fetch('/api/invoice/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: pdfs[pdfs.length - 1].path, strip }),
+        body: JSON.stringify({ path: file.path, strip }),
       })
-      const body = (await res.json().catch(() => ({}))) as { reading?: InvoiceReading; unverified?: number[]; error?: string }
+      const body = (await res.json().catch(() => ({}))) as { reading?: InvoiceReading; unverified?: number[]; error?: string; via?: string }
       if (!res.ok || !body.reading) {
-        setError(body.error === 'no_text' || body.error === 'not_pdf' ? A.err[body.error] : A.err.other)
+        const code = body.error as keyof typeof A.err | undefined
+        setError(code && code in A.err ? A.err[code] : A.err.other)
         return
       }
-      setResult({ reading: body.reading, unverified: body.unverified ?? [] })
-      onTotal(body.reading.total)
+      const via = body.via ?? 'pdf'
+      setResult({ reading: body.reading, unverified: body.unverified ?? [], via })
+      onTotal(body.reading.total, via)
     } catch {
       setError(A.err.other)
     } finally {
@@ -88,6 +98,20 @@ export function InvoiceReadingPanel({
   return (
     <section aria-label={A.title} className="flex flex-col gap-1.5 rounded-md border p-2">
       <div className="flex flex-wrap items-center gap-2">
+        {readable.length > 1 && (
+          <select
+            aria-label={A.pick}
+            value={file.path}
+            onChange={(e) => setPicked(e.target.value)}
+            className="h-8 max-w-56 truncate rounded-md border bg-background px-2 text-[11px]"
+          >
+            {readable.map((f) => (
+              <option key={f.path} value={f.path}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        )}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={read}>
           {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
           {busy ? A.reading : A.read}
@@ -102,7 +126,10 @@ export function InvoiceReadingPanel({
       {result && (
         <>
           <p className="text-xs font-semibold">{A.title}</p>
-          <p className="text-[11px] text-muted-foreground">{A.filled}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {A.filled} · {A.viaLine(A.via[result.via] ?? result.via)}
+          </p>
+          {result.via === 'ocr' && <p className="text-[11px] font-medium text-warning-foreground">{A.ocrHint}</p>}
           {result.unverified.length > 0 && (
             <p role="alert" className="text-[11px] font-medium text-destructive">
               {A.unverified(result.unverified.map(m).join(', '))}

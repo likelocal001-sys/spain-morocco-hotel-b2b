@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Ban, CheckCheck, FileText, Mail, Receipt, Scale, Send, TriangleAlert, Wallet } from 'lucide-react'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { FileField } from '@/components/finance/file-field'
+import { RoomBreakdown } from '@/components/finance/room-breakdown'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -174,68 +175,99 @@ export function HotelLedgerCard({
       {credit > 0 && mode === 'agency' && <p className="text-sm font-semibold text-success">{t.fin.creditLine(money(credit, cur, lang))}</p>}
 
       {stays.length > 0 && (
-        <ul className="flex flex-col divide-y rounded-sm border">
-          {stays.map((b) => {
-            const s = balance?.stays.find((x) => x.reservationId === b.reservation.id && x.stayId === b.stay.id)
-            const status = !s?.settled
-              ? s?.pendingCharges
-                ? t.fin.stPendingCharge
-                : t.fin.stWaiting
-              : s.due > 0
-                ? t.fin.stDue(money(s.due, cur, lang))
-                : t.fin.stSettled
-            const key = `${b.reservation.id}-${b.stay.id}`
-            const invoice = stayInvoice(b)
-            // The last transfer recorded for this stay.
-            const lastPaid = balance?.entries.find(
-              (e) => e.kind === 'payment' && e.status === 'confirmed' && e.reservationId === b.reservation.id && e.stayId === b.stay.id,
-            )
-            const done = Boolean(s?.settled && s.due <= 0 && lastPaid)
-            return (
-              <li key={key} className="flex flex-col gap-2 px-2 py-1.5 text-xs">
-                <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="font-semibold">{b.reservation.groupName}</span>{' '}
-                    <span className="text-muted-foreground">
-                      · {cityLabel(b.stay.city, lang)} · {formatShortDate(b.stay.checkIn, lang)}
-                    </span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono tabular-nums">
-                      {t.fin.charged}{' '}
-                      {s?.settled ? money(s.charged, cur, lang) : s?.pendingCharges ? t.fin.chargedPending(money(s.pendingAmount, cur, lang)) : '—'} · {t.fin.paid}{' '}
-                      {money((s?.paid ?? 0) + (s?.applied ?? 0), cur, lang)}
-                    </span>
-                    {/* The hotel's invoice, to check before paying. */}
-                    {invoice.length > 0 && <EvidenceLinks files={invoice} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />}
-                    <Badge variant={s?.settled && s.due > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
-                      {status}
-                    </Badge>
-                    {done && (
-                      <span className="inline-flex items-center gap-1 rounded-sm bg-success/15 px-2 py-1 font-semibold text-success">
-                        <CheckCheck className="size-3.5" aria-hidden="true" />
-                        {t.fin.paidDone(formatShortDate(lastPaid!.paidOn ?? lastPaid!.createdAt.slice(0, 10), lang))}
-                      </span>
+        <div className="overflow-x-auto rounded-sm border">
+          <table className="w-full min-w-[760px] text-xs">
+            <thead className="bg-muted/60 text-left">
+              <tr>
+                <th className="px-2 py-1.5 font-semibold">{t.fin.depGroup}</th>
+                <th className="px-2 py-1.5 font-semibold">{t.fin.stayDates}</th>
+                <th className="px-2 py-1.5 text-right font-semibold">{t.fin.charged}</th>
+                <th className="px-2 py-1.5 text-right font-semibold">{t.fin.paid}</th>
+                <th className="px-2 py-1.5 font-semibold">{t.fin.depInvoice}</th>
+                <th className="px-2 py-1.5 font-semibold">{t.fin.depState}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {stays.map((b) => {
+                const s = balance?.stays.find((x) => x.reservationId === b.reservation.id && x.stayId === b.stay.id)
+                const status = !s?.settled
+                  ? s?.pendingCharges
+                    ? t.fin.stPendingCharge
+                    : t.fin.stWaiting
+                  : s.due > 0
+                    ? t.fin.stDue(money(s.due, cur, lang))
+                    : t.fin.stSettled
+                const key = `${b.reservation.id}-${b.stay.id}`
+                const invoice = stayInvoice(b)
+                // The last transfer recorded for this stay.
+                const lastPaid = balance?.entries.find(
+                  (e) => e.kind === 'payment' && e.status === 'confirmed' && e.reservationId === b.reservation.id && e.stayId === b.stay.id,
+                )
+                const done = Boolean(s?.settled && s.due <= 0 && lastPaid)
+                return (
+                  <Fragment key={key}>
+                    <tr className="align-top">
+                      <td className="px-2 py-1.5">
+                        <span className="block font-semibold text-foreground">{b.reservation.groupName}</span>
+                        <span className="font-mono text-[10px] text-muted-foreground">{b.reservation.id}</span>
+                      </td>
+                      <td className="px-2 py-1.5 text-muted-foreground">
+                        {cityLabel(b.stay.city, lang)} · {formatShortDate(b.stay.checkIn, lang)}~{formatShortDate(b.stay.checkOut, lang)}
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                        <span className="block font-bold text-foreground">
+                          {s?.settled ? money(s.charged, cur, lang) : s?.pendingCharges ? t.fin.chargedPending(money(s.pendingAmount, cur, lang)) : '—'}
+                        </span>
+                        <RoomBreakdown reservation={b.reservation} stay={b.stay} hotelId={b.hotelId} className="items-end whitespace-nowrap text-right" />
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-mono tabular-nums">{money((s?.paid ?? 0) + (s?.applied ?? 0), cur, lang)}</td>
+                      <td className="px-2 py-1.5">
+                        {/* The hotel's invoice, to check before paying. */}
+                        {invoice.length > 0 ? (
+                          <EvidenceLinks files={invoice} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+                        ) : (
+                          <span className="text-[10px] text-muted-foreground">{t.fin.depNoInvoice}</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <span className="flex flex-col items-start gap-1">
+                          <Badge variant={s?.settled && s.due > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
+                            {status}
+                          </Badge>
+                          {done && (
+                            <span className="inline-flex items-center gap-1 rounded-sm bg-success/15 px-1.5 py-0.5 font-semibold text-success">
+                              <CheckCheck className="size-3.5" aria-hidden="true" />
+                              {t.fin.paidDone(formatShortDate(lastPaid!.paidOn ?? lastPaid!.createdAt.slice(0, 10), lang))}
+                            </span>
+                          )}
+                          {canPay && !done && paying !== key && (
+                            <Button size="xs" onClick={() => setPaying(key)}>
+                              <Wallet aria-hidden="true" />
+                              {t.fin.pay}
+                            </Button>
+                          )}
+                          {onCharge && (
+                            <Button size="xs" variant="outline" onClick={() => onCharge(b)}>
+                              <Receipt aria-hidden="true" />
+                              {t.fin.sendCharge}
+                            </Button>
+                          )}
+                        </span>
+                      </td>
+                    </tr>
+                    {canPay && paying === key && (
+                      <tr>
+                        <td colSpan={6} className="px-2 pb-2">
+                          <PayDone target={b} balance={balance} ledger={ledger} onClose={() => setPaying(null)} />
+                        </td>
+                      </tr>
                     )}
-                    {canPay && !done && paying !== key && (
-                      <Button size="sm" className="h-7" onClick={() => setPaying(key)}>
-                        <Wallet aria-hidden="true" />
-                        {t.fin.pay}
-                      </Button>
-                    )}
-                    {onCharge && (
-                      <Button size="sm" variant="outline" className="h-7" onClick={() => onCharge(b)}>
-                        <Receipt aria-hidden="true" />
-                        {t.fin.sendCharge}
-                      </Button>
-                    )}
-                  </span>
-                </span>
-                {canPay && paying === key && <PayDone target={b} balance={balance} ledger={ledger} onClose={() => setPaying(null)} />}
-              </li>
-            )
-          })}
-        </ul>
+                  </Fragment>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {(balance?.entries.length ?? 0) > 0 && (
@@ -255,7 +287,7 @@ export function HotelLedgerCard({
 }
 
 /** Hotel amounts operations passed on, waiting for the agency's finance member. */
-export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; ledger: Ledger }) {
+export function PendingCharges({ entries, ledger, stays }: { entries: LedgerEntry[]; ledger: Ledger; stays?: BookedStay[] }) {
   const { t, lang } = useApp()
   const money = useMoneyText()
   const [disputing, setDisputing] = useState<LedgerEntry | null>(null)
@@ -270,35 +302,67 @@ export function PendingCharges({ entries, ledger }: { entries: LedgerEntry[]; le
         {t.fin.pendingTitle(pending.length)}
       </h3>
       <p className="text-xs text-muted-foreground">{t.fin.pendingHint}</p>
-      <ul className="flex flex-col divide-y">
-        {pending.map((e) => (
-          <li key={e.id} className="flex flex-col gap-1 py-2 text-sm">
-            <span className="text-xs text-muted-foreground">{stayLabel(e.groupName, e.city, e.checkIn, lang)}</span>
-            <span className="font-semibold">
-              {e.hotelName} · <span className="font-mono tabular-nums">{money(e.amount, cityCurrency(e.city), lang)}</span>
-            </span>
-            {e.note && <span className="text-xs whitespace-pre-wrap text-muted-foreground">“{e.note}”</span>}
-            <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
-            <span className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  await ledger.decideCharge(e.id, true)
-                  setBusy(false)
-                }}
-              >
-                <CheckCheck aria-hidden="true" />
-                {t.fin.confirm}
-              </Button>
-              <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setDisputing(e)}>
-                {t.fin.dispute}
-              </Button>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="overflow-x-auto rounded-sm border bg-card">
+        <table className="w-full min-w-[760px] text-xs">
+          <thead className="bg-muted/60 text-left">
+            <tr>
+              <th className="px-2 py-1.5 font-semibold">{t.fin.pcGroup}</th>
+              <th className="px-2 py-1.5 font-semibold">{t.fin.pcHotel}</th>
+              <th className="px-2 py-1.5 text-right font-semibold">{t.fin.pcAmount}</th>
+              <th className="px-2 py-1.5 font-semibold">{t.fin.pcInvoice}</th>
+              <th className="px-2 py-1.5 font-semibold">{t.fin.pcDecide}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {pending.map((e) => {
+              const b = stays?.find((x) => x.reservation.id === e.reservationId && x.stay.id === e.stayId)
+              return (
+                <tr key={e.id} className="align-top">
+                  <td className="px-2 py-1.5">
+                    <span className="block font-semibold text-foreground">{e.groupName}</span>
+                    {e.reservationId && <span className="font-mono text-[10px] text-muted-foreground">{e.reservationId}</span>}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <span className="block font-medium text-foreground">{e.hotelName}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {[e.city ? cityLabel(e.city as City, lang) : null, b ? `${formatShortDate(b.stay.checkIn, lang)}~${formatShortDate(b.stay.checkOut, lang)}` : e.checkIn ? formatShortDate(e.checkIn, lang) : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                    {e.note && <span className="block whitespace-pre-wrap text-[10px] text-muted-foreground">“{e.note}”</span>}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                    <span className="block text-sm font-bold text-foreground">{money(e.amount, cityCurrency(e.city), lang)}</span>
+                    {b && <RoomBreakdown reservation={b.reservation} stay={b.stay} hotelId={b.hotelId} className="items-end whitespace-nowrap text-right" />}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <span className="flex flex-col items-start gap-1">
+                      <Button
+                        size="xs"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true)
+                          await ledger.decideCharge(e.id, true)
+                          setBusy(false)
+                        }}
+                      >
+                        <CheckCheck aria-hidden="true" />
+                        {t.fin.confirm}
+                      </Button>
+                      <Button size="xs" variant="outline" className="text-destructive" disabled={busy} onClick={() => setDisputing(e)}>
+                        {t.fin.dispute}
+                      </Button>
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
       {disputing && (
         <Dialog open onOpenChange={(o) => !o && setDisputing(null)}>
           <DialogContent className="sm:max-w-md">

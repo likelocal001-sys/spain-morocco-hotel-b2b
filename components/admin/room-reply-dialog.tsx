@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { CheckItem } from './check-item'
 import { ReleaseTermsFields, stagesToSave, stagesValid, type StageDraft } from './release-terms-fields'
 import { hotelTermsPatch } from '@/lib/release-terms'
+import { recordFiles } from '@/lib/hotel-approval'
 
 /**
  * The hotel's answer to a room change: yes or no, its email, the release terms written in it, and any penalty.
@@ -117,6 +118,7 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
 
           <ReleaseTermsFields
             id="rw-release"
+            files={recordFiles(record)}
             hotel={hotel}
             checkIn={group.stays[0].checkIn}
             days={days}

@@ -83,7 +83,14 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   await reply.getByRole('checkbox', { name: /호텔 회신 메일/ }).click()
   await (await replyChooser).setFiles(png('respuesta.png'))
   await reply.getByLabel('릴리스 기한', { exact: true }).fill('14')
-  await reply.getByLabel('취소 · 위약금 규정', { exact: true }).fill('14 días antes sin gastos; después 100 % de una noche')
+  // The hotel's saved terms are shown with the email to compare; nothing to type when they are the same.
+  await expect(reply.getByText('Sin gastos hasta 15 dias antes')).toBeVisible()
+  await expect(reply.getByRole('button', { name: '메일 열기' })).toBeVisible()
+  await expect(reply.getByLabel('취소 · 위약금 규정', { exact: true })).toHaveCount(0)
+  await reply.screenshot({ path: 'test-results/terms-saved.png' })
+  await reply.getByRole('button', { name: '회신 저장' }).click()
+  await expect(reply.getByRole('checkbox', { name: /위 규정과 같음을 확인/ })).toHaveAttribute('aria-invalid', 'true')
+  await reply.getByRole('checkbox', { name: /위 규정과 같음을 확인/ }).click()
   await reply.getByRole('checkbox', { name: '위약금 발생' }).click()
   await reply.getByLabel(/위약금 금액/).fill('320')
   await reply.getByLabel('위약금 사유').fill('추가 4실 요금 인상분')
@@ -95,6 +102,7 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   await expect
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.penalties?.[0])
     .toMatchObject({ amount: 320, currency: 'EUR', hotelId: 'h-e2e', reason: '추가 4실 요금 인상분' })
+  expect(JSON.stringify((await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomWork)).toContain('Sin gastos hasta 15 dias antes')
   const hotel = (await state()).hotels.find((h: { id: string }) => h.id === 'h-e2e').data
   // The hotel's usual release follows the email; its own terms sheet is kept.
   expect(hotel).toMatchObject({ releaseDays: 14, cancellationPolicy: 'Sin gastos hasta 15 dias antes' })
@@ -182,8 +190,9 @@ test('a block secured without release terms asks its owner to type them from the
   await dialog.getByLabel('1단계 며칠 전').fill('7')
   await dialog.getByLabel('1단계 위약금').fill('100')
   const sheet = `Release en temporada alta, Puentes y Semana Santa: 45 días\n${'Condiciones de cancelación del grupo. '.repeat(30)}`
+  await dialog.getByRole('button', { name: /이 메일은 규정이 다름/ }).click()
   await dialog.getByLabel('취소 · 위약금 규정', { exact: true }).fill(sheet)
-  await dialog.getByRole('button', { name: '저장' }).click()
+  await dialog.getByRole('button', { name: '저장', exact: true }).click()
   await expect(banner).toBeHidden()
   await expect
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-3').data.negotiation['E2E-3-s1'].release)

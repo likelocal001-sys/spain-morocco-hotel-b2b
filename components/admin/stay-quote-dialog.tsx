@@ -357,6 +357,7 @@ export function StayQuoteDialog({
 
           <ReleaseTermsFields
             id="sq-release"
+            files={recordFiles(draft)}
             hotel={hotel}
             checkIn={stay.checkIn}
             days={draft.releaseDays}

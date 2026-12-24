@@ -1,14 +1,16 @@
 'use client'
 
-import { Plus, Trash2 } from 'lucide-react'
-import { useEffect } from 'react'
+import { FileText, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { EvidenceLinks } from '@/components/evidence-links'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { releaseDaysFor, seasonFor, sortStages, validStage } from '@/lib/release-terms'
 import { useApp } from '@/lib/store'
-import type { Hotel, PenaltyStage } from '@/lib/types'
+import type { AttachedFile, Hotel, PenaltyStage } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 /** Rows being typed may be incomplete; only complete ones are saved. */
@@ -18,6 +20,16 @@ export interface TermsValue {
   days?: number
   policy?: string
   stages?: StageDraft[]
+}
+
+/**
+ * The hotel's saved cancellation terms, when they read as terms (not a phone number or the rates pasted in the
+ * wrong box): offered to be checked against the email instead of typed again.
+ */
+export function savedPolicy(hotel?: Hotel) {
+  const text = hotel?.cancellationPolicy?.trim() ?? ''
+  if (text.length < 15) return undefined
+  return /cancel|annul|anul|release|penal|gastos|frais|cargo|no.?show|cxl|위약|취소/i.test(text) ? text : undefined
 }
 
 /** Every penalty row is complete (or there are none). */
@@ -43,6 +55,7 @@ export function ReleaseTermsFields({
   stages,
   invalidDays,
   invalidPolicy,
+  files,
   onChange,
 }: {
   id: string
@@ -54,6 +67,8 @@ export function ReleaseTermsFields({
   stages?: StageDraft[]
   invalidDays?: boolean
   invalidPolicy?: boolean
+  /** The hotel email being attached, opened next to the saved terms to compare. */
+  files?: AttachedFile[]
   onChange: (next: TermsValue) => void
 }) {
   const { t } = useApp()
@@ -65,6 +80,11 @@ export function ReleaseTermsFields({
     if (days == null && suggested != null) onChange({ ...value, days: suggested })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggested])
+  // The hotel's saved terms: the staff member checks the email says the same, or writes what it says instead.
+  const saved = savedPolicy(hotel)
+  const [differs, setDiffers] = useState(() => !saved || Boolean(policy?.trim() && policy.trim() !== saved))
+  const same = Boolean(saved && !differs)
+  const confirmed = same && policy?.trim() === saved
   const rows = stages ?? []
   const setRow = (i: number, patch: StageDraft) => onChange({ ...value, stages: rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
   const num = (v: string) => (v === '' ? undefined : Number(v))
@@ -168,6 +188,38 @@ export function ReleaseTermsFields({
         </Button>
       </div>
 
+      {same ? (
+        <div className={cn('flex flex-col gap-1.5 rounded-md border bg-background p-2', invalidPolicy && 'border-destructive ring-1 ring-destructive')}>
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium">{t.rtSavedTitle}</span>
+            {files && files.length > 0 && <EvidenceLinks files={files} label={t.rtOpenMail} icon={FileText} className="text-xs" />}
+          </span>
+          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-sm bg-muted/50 p-1.5 text-[11px]">{saved}</p>
+          <label className={cn('flex items-start gap-2 text-xs font-semibold', invalidPolicy && 'text-destructive')}>
+            <Checkbox
+              checked={confirmed}
+              onCheckedChange={(on) => onChange({ ...value, policy: on ? saved : '' })}
+              aria-invalid={invalidPolicy || undefined}
+              className="mt-0.5"
+            />
+            {t.rtSameAsMail}
+          </label>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="w-fit"
+            onClick={() => {
+              setDiffers(true)
+              onChange({ ...value, policy: saved })
+            }}
+          >
+            <PencilLine aria-hidden="true" />
+            {t.rtDiffers}
+          </Button>
+        </div>
+      ) : (
+      <>
       <Label htmlFor={`${id}-policy`} className={cn('text-xs', invalidPolicy && 'text-destructive')}>
         {t.cancellationPolicy}
       </Label>
@@ -181,11 +233,29 @@ export function ReleaseTermsFields({
         aria-invalid={invalidPolicy || undefined}
         className="max-h-72 min-h-24 overflow-y-auto text-xs"
       />
-      {hotel?.cancellationPolicy && (
-        <details className="text-[11px] text-muted-foreground">
-          <summary className="cursor-pointer">{t.rtTermsBefore}</summary>
-          <p className="mt-1 whitespace-pre-wrap">{hotel.cancellationPolicy}</p>
-        </details>
+      {files && files.length > 0 && <EvidenceLinks files={files} label={t.rtOpenMail} icon={FileText} className="w-fit text-xs" />}
+      {saved ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="link"
+          className="h-auto w-fit px-0 text-[11px]"
+          onClick={() => {
+            setDiffers(false)
+            onChange({ ...value, policy: '' })
+          }}
+        >
+          {t.rtBackToSaved}
+        </Button>
+      ) : (
+        hotel?.cancellationPolicy && (
+          <details className="text-[11px] text-muted-foreground">
+            <summary className="cursor-pointer">{t.rtTermsBefore}</summary>
+            <p className="mt-1 whitespace-pre-wrap">{hotel.cancellationPolicy}</p>
+          </details>
+        )
+      )}
+      </>
       )}
     </fieldset>
   )

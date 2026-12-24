@@ -60,6 +60,7 @@ export function ReleaseTermsDialog({ item: { r, stay, hotel }, onClose }: { item
         <EvidenceLinks files={files} label={t.rtMissingMail} />
         <ReleaseTermsFields
           id="rt-missing"
+          files={files}
           hotel={hotel}
           checkIn={stay.checkIn}
           days={days}

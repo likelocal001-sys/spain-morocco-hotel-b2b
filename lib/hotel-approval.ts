@@ -4,6 +4,7 @@
 // is only being negotiated the agency sees "(negotiating)", never the name. Nothing that costs money (the
 // hotel's invoice, the final confirmation of the booking) goes ahead before the agency's confirmation.
 import { cityCurrency } from './currency'
+import { stayRooms } from './stay-rooms'
 import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured, nightsBetween } from './format'
 import { billTerms, stayBill } from './stay-bill'
@@ -50,7 +51,7 @@ export function expectedInvoice(r: Reservation, stay: Stay, hotel?: Hotel) {
     twin: approved?.twin ?? quoted.twin,
     triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple,
   }
-  return stayBill(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))
+  return stayBill(rates, stayRooms(r, stay), nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))
 }
 
 /**
@@ -136,7 +137,7 @@ export function confirmedHotelsTotal(r: Reservation, hotelById: (id?: string) =>
     if (a?.hidden) continue
     const n = r.negotiation?.[stay.id]
     const rates = { single: a?.single, twin: a?.twin, triple: n?.rates?.triple ?? n?.rate ?? hotel?.rates?.triple }
-    const sum = stayBill(rates, r.rooms, nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))?.total
+    const sum = stayBill(rates, stayRooms(r, stay), nightsBetween(stay.checkIn, stay.checkOut), billTerms(hotel, n, stay.city))?.total
     if (sum === undefined) unpriced++
     else if (cityCurrency(stay.city) === 'MAD') mad += sum
     else total += sum
@@ -168,15 +169,16 @@ export function hotelBill(r: Reservation, hotel: Hotel, { bookedOnly = false }: 
       const base = stayRates(r, stay, hotel)
       const n = r.negotiation?.[stay.id]
       const rates = { ...base, triple: n?.rates?.triple ?? n?.rate ?? hotel.rates?.triple }
+      const held = stayRooms(r, stay)
       const lines: RoomLine[] = types
-        .filter((type) => (r.rooms?.[type] ?? 0) > 0)
+        .filter((type) => (held?.[type] ?? 0) > 0)
         .map((type) => {
           const rate = rates[type]
-          const rooms = r.rooms[type]
+          const rooms = held[type]
           return { type, rooms, rate, amount: rate == null ? undefined : Math.round(rate * rooms * nights * 100) / 100 }
         })
       // Free rooms come off and VAT is added as the hotel will invoice them.
-      const bill = stayBill(rates, r.rooms, nights, billTerms(hotel, n, stay.city))
+      const bill = stayBill(rates, held, nights, billTerms(hotel, n, stay.city))
       const total = bill?.total ?? lines.reduce((sum, l) => sum + (l.amount ?? 0), 0)
       return {
         stay,

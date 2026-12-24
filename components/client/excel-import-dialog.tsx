@@ -23,7 +23,7 @@ import { editableView, needsApproval } from '@/lib/proposal'
 import type { NewReservationInput } from '@/lib/store'
 import { NewBookingDialog } from '@/components/client/new-booking-dialog'
 import { describeCondition } from '@/lib/conditions'
-import { DEFAULT_BLOCK } from '@/lib/pax-files'
+import { orderRooms } from '@/lib/pax-files'
 import {
   parseOrderWorkbook,
   type Evidence,
@@ -97,8 +97,9 @@ function toForm(order: ParsedOrder, citiesInUse: readonly string[]): BookingForm
       requestNote: s.note ?? '',
       noteOpen: Boolean(s.note),
     })),
-    // Standard block requested from the hotels when the order arrives; adjusted later from status sheets / rooming lists.
-    rooms: { ...DEFAULT_BLOCK },
+    // Standard block requested from the hotels when the order arrives; a head count already on the order that
+    // needs more twins (guests ÷ 2 rounded up + 2 spare) asks for them at once. Status sheets / rooming lists follow.
+    rooms: orderRooms(order.pax),
     breakfast: true,
     // The title line is the product page link: kept apart from the requests so it never reaches hotel emails.
     requests: '',

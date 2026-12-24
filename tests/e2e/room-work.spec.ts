@@ -96,8 +96,13 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   await reply.getByLabel('위약금 사유').fill('추가 4실 요금 인상분')
   await reply.getByRole('button', { name: '회신 저장' }).click()
   await expect(reply).toBeHidden()
-  await expect(dialog).toContainText('호텔 반영 완료')
-  await expect(dialog).toContainText('D-14')
+  // The only hotel said yes: the change is done by itself, no button to press.
+  await expect(dialog).toBeHidden()
+  await expect
+    .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data)
+    .toMatchObject({ rooms: { single: 3, twin: 14, triple: 0 } })
+  expect((await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomChange).toBeUndefined()
+  expect((await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].release).toMatchObject({ days: 14 })
 
   await expect
     .poll(async () => (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.penalties?.[0])
@@ -107,9 +112,6 @@ test('an urgent room change cannot be skipped; the hotel answer with a penalty r
   // The hotel's usual release follows the email; its own terms sheet is kept.
   expect(hotel).toMatchObject({ releaseDays: 14, cancellationPolicy: 'Sin gastos hasta 15 dias antes' })
 
-  // Every hotel answered yes: the change is applied, and the warning is gone.
-  await dialog.getByRole('button', { name: '변경 확정' }).click()
-  await expect(dialog).toBeHidden()
   await staffCtx.close()
 
   // The agency is told at once, sees the penalty on its booking, and never operations' work.
@@ -302,6 +304,8 @@ test('a room change closed unapplied is flagged until reopened; closing it needs
   await expect(row.getByRole('alert').filter({ hasText: '규칙과 다름' })).toHaveCount(0)
   const history = (await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.roomHistory
   expect(history.at(-1)).toMatchObject({ source: 'dismissed', note: '고객사가 15실 유지 요청', rooms: { twin: 12 } })
+  // Not applied: the booking holds what the hotel holds again.
+  expect((await state()).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.rooms).toEqual({ single: 3, twin: 15, triple: 0 })
   await ctx.close()
 })
 

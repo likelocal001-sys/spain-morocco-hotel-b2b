@@ -768,6 +768,9 @@ test.describe('weekly status sheet and rooming lists', () => {
     expect(data('E2E-1').roomChange).toBeUndefined()
     expect(data('E2E-2').roomChange.to).toEqual({ single: 3, twin: 19, triple: 0 })
     expect(data('E2E-3').roomChange.to).toEqual({ single: 3, twin: 13, triple: 0 })
+    // The booking follows the latest sheet at once; the hotels are then asked for it.
+    expect(data('E2E-2').rooms).toEqual({ single: 3, twin: 19, triple: 0 })
+    expect(data('E2E-3').rooms).toEqual({ single: 3, twin: 13, triple: 0 })
 
     // The final rooming list goes on the group's own row.
     const rooming = await xlsx([

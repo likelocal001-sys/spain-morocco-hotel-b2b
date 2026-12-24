@@ -16,6 +16,8 @@ import { staffRef } from '@/lib/assignee'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { confirmSchedule } from '@/lib/confirm-mail'
 import { recordFiles } from '@/lib/hotel-approval'
+import { stayRooms, stayRoomsPending } from '@/lib/stay-rooms'
+import { formatRooms } from '@/lib/room-change'
 import { formatDate, nightsBetween } from '@/lib/format'
 import { cityCurrency, currencyLabel, currencyMessage, type Currency } from '@/lib/currency'
 import { Money, useMoneyText } from '@/components/money'
@@ -67,7 +69,9 @@ export function StayQuoteDialog({
   const cur = cityCurrency(stay.city)
   const money = useMoneyText()
   const current = reservation.negotiation?.[stay.id]
-  const rooms = reservation.rooms
+  // What this hotel holds (a room change not yet accepted by it is shown apart).
+  const rooms = stayRooms(reservation, stay)
+  const pendingRooms = stayRoomsPending(reservation, stay)
   const used = TYPES.filter((k) => rooms[k] > 0)
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
   // A quote already given for this booking is shown again; otherwise the rates start empty, so the rates of
@@ -250,6 +254,11 @@ export function StayQuoteDialog({
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-xs font-semibold">{currencyLabel(t.sq.rates, cur)}</legend>
             {cur === 'MAD' && <p className="mb-1 text-[11px] font-medium text-brand">{t.madNotice}</p>}
+            {pendingRooms && (
+              <p role="status" className="mb-1 rounded-sm border border-warning/60 bg-warning/10 px-2 py-1 text-[11px] font-medium">
+                {t.sq.pendingRooms(formatRooms(rooms), formatRooms(pendingRooms))}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {used.map((k) => {
                 const v = draft.rates[k]

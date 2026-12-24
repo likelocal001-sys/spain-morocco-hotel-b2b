@@ -41,6 +41,8 @@ export interface ParsedOrder {
   schedule: ScheduleDay[]
   /** 항공 스케줄 lines. */
   flights: OrderFlight[]
+  /** Head count written on the order ("1. PAX : 25PAX", "인원 : 25명"), when there is one. */
+  pax?: number
 }
 
 export interface ExcelNight {
@@ -534,7 +536,7 @@ export function parseOrderGrid(grid: Grid, sheet: string, merges: string[] = [],
 
   const schedule = readSchedule(grid, year, marks)
   const flights = readFlights(grid, year)
-  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights }
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights, ...withPax(grid) }
 }
 
 type MergeRange = NonNullable<ReturnType<typeof parseRange>>
@@ -612,6 +614,25 @@ function evidenceOf(
   const evidence = conditions.map((c) => evidenceFor(c.id, snippets[c.id]))
   if (starsSnippet) evidence.push(evidenceFor('stars', starsSnippet))
   return evidence
+}
+
+/**
+ * The head count on the order: a "PAX" or "인원" line ("1. PAX : 25PAX, 12TWN+1SGL", "인원: 25명"). Only a line
+ * whose label is the head count is read, so "가이드 1명" or a flight number is not taken for it.
+ */
+export function readPax(grid: Grid): number | undefined {
+  for (const row of grid) {
+    const line = row.map(text).filter(Boolean).join(' ')
+    if (!/^\s*(?:\d+\s*[.)]\s*)?(?:PAX|총?\s*인원)/i.test(line)) continue
+    const n = line.match(/(\d{1,3})\s*(?:PAX|명|인)/i)?.[1] ?? line.match(/(?:PAX|인원)\s*[:：]?\s*(\d{1,3})\b/i)?.[1]
+    if (n && Number(n) > 0) return Number(n)
+  }
+  return undefined
+}
+
+const withPax = (grid: Grid) => {
+  const pax = readPax(grid)
+  return pax ? { pax } : {}
 }
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
@@ -750,7 +771,7 @@ export function parseBookingSheet(grid: Grid, sheet: string, merges: string[] = 
     }
   }
 
-  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights }
+  return { sheet, groupName, title, stays, conditions, hotelText, warnings, nights: excelNights, area, evidence, schedule, flights, ...withPax(grid) }
 }
 
 /** Grid for one exceljs worksheet. Merged cells repeat the master value. */

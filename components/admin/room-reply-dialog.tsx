@@ -11,7 +11,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { cityCurrency } from '@/lib/currency'
 import type { HotelGroup } from '@/lib/hotel-emails'
 import { validReleaseDays } from '@/lib/stay-quote'
-import { workOf } from '@/lib/room-work'
+import { allHotelsAccepted, workOf } from '@/lib/room-work'
+import { applyRoomChange } from '@/lib/room-change'
+import { getStays } from '@/lib/format'
+import { groupStaysByHotel } from './spanish-email-dialog'
 import { useApp } from '@/lib/store'
 import type { CheckRecord, HotelPenalty, Reservation, RoomWorkReply } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -25,7 +28,7 @@ import { recordFiles } from '@/lib/hotel-approval'
  * A penalty is told to the agency at once (a Moroccan hotel's only to the manager).
  */
 export function RoomReplyDialog({ reservation: r, group, onClose }: { reservation: Reservation; group: HotelGroup; onClose: () => void }) {
-  const { t, profile, updateReservation, saveHotel } = useApp()
+  const { t, profile, updateReservation, saveHotel, hotelById } = useApp()
   const hotel = group.hotel!
   const cur = cityCurrency(group.stays[0].city)
   const [result, setResult] = useState<RoomWorkReply['result'] | null>(null)
@@ -81,15 +84,24 @@ export function RoomReplyDialog({ reservation: r, group, onClose }: { reservatio
     // The terms of this email are the stays' terms from now on.
     const negotiation = { ...r.negotiation }
     for (const st of group.stays) if (negotiation[st.id]) negotiation[st.id] = { ...negotiation[st.id], release: reply.release }
+    const next: Reservation = { ...r, negotiation, roomWork: { changeAt: r.roomChange.requestedAt, hotels } }
+    // The last hotel said yes: the change is done, no button to press.
+    const done = allHotelsAccepted(next, groupStaysByHotel(getStays(r), hotelById).filter((g) => g.hotel))
     updateReservation(r.id, {
       negotiation,
-      roomWork: { changeAt: r.roomChange.requestedAt, hotels },
+      roomWork: next.roomWork,
       ...(penalty ? { penalties: [...(r.penalties ?? []), penalty] } : {}),
+      ...(done
+        ? {
+            ...applyRoomChange(next),
+            ...(r.roomChange.source === 'rooming' ? { roomsFinal: { at, fileName: r.roomChange.fileName } } : {}),
+          }
+        : {}),
     })
     // The hotel's record follows its latest email, keeping its season table and full terms sheet.
     const patch = hotelTermsPatch(hotel, days!, policy.trim())
     if (patch) saveHotel({ ...hotel, ...patch })
-    toast.success(penalty ? t.rwPenaltySent : t.rwReplySaved)
+    toast.success(penalty ? t.rwPenaltySent : t.rwReplySaved, done ? { description: t.roomChangeApplied } : undefined)
     onClose()
   }
 

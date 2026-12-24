@@ -5,6 +5,7 @@ import { CheckCheck, Mail, Receipt, Wallet } from 'lucide-react'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { PayDone, type BookedStay } from '@/components/finance/ledger-views'
 import { RoomBreakdown } from '@/components/finance/room-breakdown'
+import { InvoiceVersionLinks } from '@/components/invoice-versions'
 import { useMoneyText } from '@/components/money'
 import { Button } from '@/components/ui/button'
 import { depositLines, type DepositLine } from '@/lib/deposits'
@@ -123,8 +124,8 @@ export function DepositList({
                         )}
                       </td>
                       <td className="px-2 py-1.5">
-                        {l.invoice.length > 0 ? (
-                          <EvidenceLinks files={l.invoice} label={t.fin.depInvoiceOpen} icon={Receipt} className="text-xs" />
+                        {l.invoiceVersions.length > 0 ? (
+                          <InvoiceVersionLinks versions={l.invoiceVersions} city={l.stay.city} className="text-xs" />
                         ) : (
                           <span className="block text-[10px] text-muted-foreground">{t.fin.depNoInvoice}</span>
                         )}

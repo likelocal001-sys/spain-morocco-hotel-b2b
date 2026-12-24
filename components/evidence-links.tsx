@@ -72,6 +72,8 @@ export function EvidenceLinks({
 }
 
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i
+/** Shown in the page; anything else (a Word file) is opened in its own tab. */
+const PREVIEW = /\.(png|jpe?g|webp|gif|bmp|pdf)$/i
 
 /** The email's screenshots shown in the page, one under the other, each with a link to open it in a new tab. */
 export function EvidenceViewer({ files, title, start = 0, onClose }: { files: AttachedFile[]; title: string; start?: number; onClose: () => void }) {
@@ -123,6 +125,17 @@ export function EvidenceViewer({ files, title, start = 0, onClose }: { files: At
                   <div className="h-40 animate-pulse rounded-md bg-muted" />
                 ) : !url ? (
                   <p className="rounded-md bg-muted px-3 py-6 text-center text-xs text-muted-foreground">{t.downloadFailed}</p>
+                ) : !PREVIEW.test(file.name) ? (
+                  // A Word file cannot be shown in the page: opened in a new tab (downloaded) instead.
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-1.5 rounded-md border bg-muted px-3 py-6 text-sm font-medium text-primary hover:underline"
+                  >
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                    {t.evidenceOpenFile(file.name)}
+                  </a>
                 ) : IMAGE.test(file.name) ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={url} alt={file.name} className="w-full rounded-md border bg-white" />

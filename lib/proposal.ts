@@ -163,16 +163,19 @@ export function approveProposal(r: Reservation, rev: Revision, by: { id: string;
     if (!n || !changed.has(stay.id)) continue
     // The hotel's invoice was for the old details: a new one is needed.
     const checks = { ...n.checks }
+    // Kept as an earlier invoice: finance sees every proforma the hotel sent.
+    const old = n.steps.includes('invoiceReceived') ? checks.invoiceReceived : undefined
     delete checks.invoiceReceived
     const steps = n.steps.filter((x) => x !== 'invoiceReceived')
+    const invoiceHistory = old ? [...(n.invoiceHistory ?? []), old] : n.invoiceHistory
     if (resecure.has(stay.id)) {
       delete checks.optionHeld
-      negotiation[stay.id] = { ...n, steps: steps.filter((x) => x !== 'optionHeld'), checks }
+      negotiation[stay.id] = { ...n, steps: steps.filter((x) => x !== 'optionHeld'), checks, invoiceHistory }
     } else if (stay.hotelId && proofs[stay.hotelId]?.evidence && n.steps.includes('optionHeld')) {
       // Same hotel, new details: the hotel's confirmation of the change is now the block's proof.
-      negotiation[stay.id] = { ...n, steps, checks: { ...checks, optionHeld: proofs[stay.hotelId] as CheckRecord } }
+      negotiation[stay.id] = { ...n, steps, checks: { ...checks, optionHeld: proofs[stay.hotelId] as CheckRecord }, invoiceHistory }
     } else {
-      negotiation[stay.id] = { ...n, steps, checks }
+      negotiation[stay.id] = { ...n, steps, checks, invoiceHistory }
     }
   }
   const priced = repriceStays({ ...after, negotiation })

@@ -182,7 +182,7 @@ test.describe('finance members and hotel credit', () => {
     // On the confirmation schedule the hotel's date is the D-30 automatic confirmation.
     await expect(row).toContainText('02.08')
     await expect(row).toContainText('호텔 확정 기한')
-    await expect(row.getByRole('button', { name: /인보이스 보기/ })).toBeVisible()
+    await expect(row.getByRole('group', { name: '인보이스' }).getByRole('button', { name: /인보이스 1 .*최신/ })).toBeVisible()
     await expect(row).toContainText('미납')
     // Under the amount: the rooms, each type's rate × rooms × nights, and the total.
     const rooms = row.getByTestId('room-breakdown')
@@ -192,7 +192,7 @@ test.describe('finance members and hotel credit', () => {
     await expect(rooms).toContainText('객실 총액 €2,160.00')
     // The hotel's settlement below has the same: the invoice and the rooms.
     const settle = page.getByRole('dialog').getByRole('region', { name: 'Hotel Prueba' }).getByRole('row').filter({ hasText: 'Claim Group' })
-    await expect(settle.getByRole('button', { name: '인보이스 보기' })).toBeVisible()
+    await expect(settle.getByRole('group', { name: '인보이스' }).getByRole('button', { name: /인보이스 1 / })).toBeVisible()
     await expect(settle.getByTestId('room-breakdown')).toContainText('객실 총액 €2,160.00')
     await page.screenshot({ path: 'test-results/deposits.png', fullPage: true })
     await row.getByRole('button', { name: '송금 완료' }).click()

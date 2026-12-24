@@ -295,7 +295,8 @@ export function assignHotelPatch(
   if (before?.checks?.invoiceReceived && stays.find((s) => s.id === stayId)?.hotelId !== hotelId) {
     const checks = { ...before.checks }
     delete checks.invoiceReceived
-    negotiation = { ...negotiation, [stayId]: { ...before, steps: before.steps.filter((x) => x !== 'invoiceReceived'), checks } }
+    // The earlier hotel's invoices go with it.
+    negotiation = { ...negotiation, [stayId]: { ...before, steps: before.steps.filter((x) => x !== 'invoiceReceived'), checks, invoiceHistory: undefined } }
   }
   // Everything after the quote is that hotel's: its counter-offer, its block and the proof of it (step 4 is done
   // again with the new hotel's email), what the agency was shown, the confirmation date and chosen prices.

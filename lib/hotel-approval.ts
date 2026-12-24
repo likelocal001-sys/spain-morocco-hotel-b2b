@@ -8,9 +8,19 @@ import { stayRooms } from './stay-rooms'
 import { confirmSchedule } from './confirm-mail'
 import { getStays, isBlockSecured, nightsBetween } from './format'
 import { billTerms, stayBill } from './stay-bill'
-import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
+import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay, StayNegotiation } from './types'
 
 /** Every capture of an email, in order: the first file and any further screenshots. */
+/**
+ * Every invoice the stay's hotel sent, oldest first: the earlier ones, then the current one (step 5). Numbered
+ * 1, 2, 3… on screen.
+ */
+export function invoiceVersions(n?: Pick<StayNegotiation, 'steps' | 'checks' | 'invoiceHistory'>): CheckRecord[] {
+  if (!n) return []
+  const current = n.steps?.includes('invoiceReceived') ? n.checks?.invoiceReceived : undefined
+  return [...(n.invoiceHistory ?? []), ...(current ? [current] : [])].filter((v) => recordFiles(v).length > 0)
+}
+
 export function recordFiles(rec: Pick<CheckRecord, 'evidence' | 'extra'> | undefined): AttachedFile[] {
   return rec?.evidence ? [rec.evidence, ...(rec.extra ?? [])] : []
 }

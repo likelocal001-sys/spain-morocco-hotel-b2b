@@ -15,6 +15,9 @@ import type { HotelBalance } from '@/lib/ledger'
 import { useApp } from '@/lib/store'
 import type { useLedger } from '@/lib/use-ledger'
 import { cn } from '@/lib/utils'
+import type { RoomCounts } from '@/lib/types'
+
+const roomsTotal = (r: RoomCounts) => (r.single ?? 0) + (r.twin ?? 0) + (r.triple ?? 0)
 
 /**
  * "디파짓 납부 대상": every booked stay whose hotel asks for a deposit, in one table — group, hotel, %, amount,
@@ -51,7 +54,9 @@ export function DepositList({
         <h3 className="flex items-center gap-1.5 text-sm font-bold">
           <Wallet className="size-4" aria-hidden="true" />
           {t.fin.depTitle}
-          <span className="rounded-full bg-warning/30 px-2 font-mono text-xs">{t.fin.depCount(open.length, lines.length)}</span>
+          <span className="rounded-full bg-warning/30 px-2 font-mono text-xs">
+            {t.fin.depCount(open.filter((l) => l.state !== 'held').length, lines.length)}
+          </span>
         </h3>
         {lines.length > open.length && (
           <Button size="xs" variant="outline" aria-pressed={showPaid} onClick={() => setShowPaid((v) => !v)}>
@@ -79,7 +84,7 @@ export function DepositList({
             <tbody className="divide-y">
               {shown.map((l) => {
                 const k = key(l)
-                const late = l.state !== 'paid' && l.deadline !== undefined && l.deadline < today
+                const late = l.state !== 'paid' && l.state !== 'held' && l.deadline !== undefined && l.deadline < today
                 return (
                   <Fragment key={k}>
                     <tr className={cn('align-top', l.state === 'paid' && 'text-muted-foreground')}>
@@ -134,16 +139,45 @@ export function DepositList({
                         )}
                       </td>
                       <td className="px-2 py-1.5">
-                        {l.state === 'paid' ? (
-                          <span className="inline-flex items-center gap-1 rounded-sm bg-success/15 px-1.5 py-0.5 font-semibold text-success">
-                            <CheckCheck className="size-3.5" aria-hidden="true" />
-                            {t.fin.paidDone(formatShortDate(l.lastPaidOn ?? '', lang))}
+                        {l.state === 'held' && l.held ? (
+                          <span className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1 rounded-sm bg-success/15 px-1.5 py-0.5 font-semibold text-success">
+                              <CheckCheck className="size-3.5" aria-hidden="true" />
+                              {t.fin.depHeldPaid(money(l.held.paid, l.currency, lang))}
+                            </span>
+                            <span className="max-w-56 text-[10px] text-muted-foreground">
+                              {t.fin.depHeldWhy(roomsTotal(l.held.rooms), roomsTotal(l.reservation.rooms), money(l.held.amount, l.currency, lang))}
+                            </span>
+                            {l.amount !== undefined && l.amount !== l.held.paid && (
+                              <span className="max-w-56 text-[10px] font-semibold text-warning-foreground">
+                                {l.amount > l.held.paid
+                                  ? t.fin.depHeldMore(money(Math.round((l.amount - l.held.paid) * 100) / 100, l.currency, lang))
+                                  : t.fin.depHeldLess(money(Math.round((l.held.paid - l.amount) * 100) / 100, l.currency, lang))}
+                              </span>
+                            )}
+                          </span>
+                        ) : l.state === 'paid' ? (
+                          <span className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1 rounded-sm bg-success/15 px-1.5 py-0.5 font-semibold text-success">
+                              <CheckCheck className="size-3.5" aria-hidden="true" />
+                              {t.fin.paidDone(formatShortDate(l.lastPaidOn ?? '', lang))}
+                            </span>
+                            {l.held && (
+                              <span className="max-w-56 text-[10px] text-muted-foreground">
+                                {t.fin.depHeldWhy(roomsTotal(l.held.rooms), roomsTotal(l.reservation.rooms), money(l.held.amount, l.currency, lang))}
+                              </span>
+                            )}
                           </span>
                         ) : (
                           <span className="flex flex-col items-start gap-1">
                             <span className={cn('rounded-sm px-1.5 py-0.5 font-semibold', l.state === 'partial' ? 'bg-warning/20' : 'bg-destructive/10 text-destructive')}>
                               {l.state === 'partial' ? t.fin.depPartial(money(l.paid, l.currency, lang)) : t.fin.depUnpaid}
                             </span>
+                            {l.held && (
+                              <span className="max-w-56 text-[10px] text-muted-foreground">
+                                {t.fin.depHeldWhy(roomsTotal(l.held.rooms), roomsTotal(l.reservation.rooms), money(l.held.amount, l.currency, lang))}
+                              </span>
+                            )}
                             {canPay && paying !== k && (
                               <Button size="xs" onClick={() => setPaying(k)}>
                                 <Wallet aria-hidden="true" />

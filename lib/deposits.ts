@@ -3,7 +3,8 @@
 import { cityCurrency, type Currency } from './currency'
 import { confirmDeadline, expectedInvoice, internalCheck, invoiceVersions, recordFiles } from './hotel-approval'
 import type { LedgerEntry } from './ledger'
-import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
+import { stayRoomsHeld } from './stay-rooms'
+import type { AttachedFile, CheckRecord, Hotel, Reservation, RoomCounts, Stay } from './types'
 
 export interface DepositLine {
   reservation: Reservation
@@ -40,7 +41,13 @@ export interface DepositLine {
    */
   paid: number
   lastPaidOn?: string
-  state: 'unpaid' | 'partial' | 'paid'
+  /**
+   * The hotel has not accepted the open room change yet: its invoice and deposit are still for the rooms it holds.
+   * `amount` is this payment on those rooms, `paid` what was transferred towards it.
+   */
+  held?: { rooms: RoomCounts; amount: number; paid: number }
+  /** held: the deposit on the rooms the hotel holds is paid; the difference waits for the hotel to take the change. */
+  state: 'unpaid' | 'partial' | 'paid' | 'held'
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100
@@ -74,6 +81,10 @@ export function depositLines(
       (e) => e.kind === 'payment' && e.status !== 'void' && e.reservationId === r.id && e.stayId === stay.id,
     )
     let left = cents(payments.reduce((sum, e) => sum + e.amount + e.creditUsed, 0))
+    // A room change the hotel has not taken yet: its proforma (and the deposit paid on it) is for the rooms it holds.
+    const heldRooms = invoiced === undefined ? stayRoomsHeld(r, stay) : undefined
+    const heldTotal = heldRooms ? expectedInvoice({ ...r, rooms: heldRooms }, stay, hotelById(hotelId))?.total : undefined
+    let heldLeft = left
     const lastPaidOn = payments
       .map((e) => e.paidOn ?? e.createdAt.slice(0, 10))
       .sort()
@@ -86,6 +97,18 @@ export function depositLines(
       const partAmount = total === undefined ? undefined : cents((total * p.percent) / 100)
       const paid = partAmount === undefined ? (i === 0 ? left : 0) : cents(Math.min(left, partAmount))
       left = cents(left - paid)
+      const heldAmount = heldTotal === undefined ? undefined : cents((heldTotal * p.percent) / 100)
+      const heldPaid = heldAmount === undefined ? 0 : i === parts.length - 1 ? heldLeft : cents(Math.min(heldLeft, heldAmount))
+      heldLeft = cents(heldLeft - heldPaid)
+      const held = heldRooms && heldAmount !== undefined ? { rooms: heldRooms, amount: heldAmount, paid: heldPaid } : undefined
+      const state: DepositLine['state'] =
+        held && held.paid > 0 && held.paid >= held.amount
+          ? 'held'
+          : paid <= 0
+            ? 'unpaid'
+            : partAmount !== undefined && paid < partAmount
+              ? 'partial'
+              : 'paid'
       lines.push({
         reservation: r,
         stay,
@@ -103,12 +126,13 @@ export function depositLines(
         invoiceVersions: invoiceVersions(n),
         quoteMail: recordFiles(n?.quote),
         paid,
-        lastPaidOn: paid > 0 ? lastPaidOn : undefined,
-        state: paid <= 0 ? 'unpaid' : partAmount !== undefined && paid < partAmount ? 'partial' : 'paid',
+        lastPaidOn: paid > 0 || state === 'held' ? lastPaidOn : undefined,
+        held,
+        state,
       })
     })
   }
-  const rank = { unpaid: 0, partial: 0, paid: 1 }
+  const rank = { unpaid: 0, partial: 0, held: 1, paid: 1 }
   return lines.sort(
     (a, b) =>
       rank[a.state] - rank[b.state] ||

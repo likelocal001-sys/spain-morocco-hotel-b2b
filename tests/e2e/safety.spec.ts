@@ -2566,7 +2566,7 @@ test.describe('releasing a block the agency was asked to confirm', () => {
 
 test.describe('Moroccan hotels are checked inside', () => {
   test('the agency sees only the name and that it is confirmed; the manager checks it', async ({ browser }) => {
-    const me = { id: USERS.admin.id, name: 'Ops Uno' }
+    const said = { id: '33333333-3333-4333-8333-333333333333', name: 'Said' }
     const quote = (path: string) => ({ at: '2026-12-16T10:00:00Z', byId: 'x', byName: 'Ops', evidence: { name: 'cotizacion.png', size: 3, path } })
     const state = await mock('/__state')
     const ma = { id: 'h-ma', nameEs: 'Imperial Casablanca', city: 'Casablanca', stars: 4, contacts: [{ id: 'c', name: 'Reservas', email: 'res@imperial.test', phone: '' }], feeRate: 3, busParking: true, notes: '', rates: { single: 650, twin: 780 } }
@@ -2575,10 +2575,11 @@ test.describe('Moroccan hotels are checked inside', () => {
       id: 'E2E-2',
       patch: {
         status: 'in_progress',
-        assignee: me,
+        // Staff handle the booking and the city; the manager, who handles neither, still checks the hotel.
+        assignee: said,
         stays: [
-          { id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-11', stars: 4, hotelId: 'h-e2e', owner: me },
-          { id: 'E2E-2-s2', city: 'Casablanca', checkIn: '2027-03-11', checkOut: '2027-03-12', stars: 4, hotelId: 'h-ma', owner: me },
+          { id: 'E2E-2-s1', city: 'Madrid', checkIn: '2027-03-10', checkOut: '2027-03-11', stars: 4, hotelId: 'h-e2e', owner: said },
+          { id: 'E2E-2-s2', city: 'Casablanca', checkIn: '2027-03-11', checkOut: '2027-03-12', stars: 4, hotelId: 'h-ma', owner: said },
         ],
         negotiation: {
           'E2E-2-s1': { steps: ['optionHeld'], rates: { single: 85, twin: 105 }, deposit: 0, quote: quote('evidence/q1.png') },

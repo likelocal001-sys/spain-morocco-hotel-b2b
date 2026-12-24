@@ -38,6 +38,7 @@ import { cityCurrency, currencyLabel, formatMoney, type Currency } from '@/lib/c
 import { Money, useMoneyText } from '@/components/money'
 import { HotelMapButton, HotelMapEmbed, RouteLink } from '@/components/hotel-map'
 import { hasLocation } from '@/lib/maps'
+import { stayRooms } from '@/lib/stay-rooms'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { CheckItem } from './check-item'
@@ -377,7 +378,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
                 open={openIds.has(stay.id)}
                 onToggle={() => toggleStay(stay.id)}
                 reservation={r}
-                rooms={r.rooms}
+                rooms={stayRooms(r, stay)}
                 negotiation={r.negotiation?.[stay.id] ?? { steps: [] }}
                 onPatch={(changes, startsWork) => patchStay(stay.id, changes, startsWork)}
                 onAssignHotel={(hotelId) => assignHotel(stay.id, hotelId)}

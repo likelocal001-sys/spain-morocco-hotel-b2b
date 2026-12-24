@@ -488,6 +488,11 @@ export function twinsNeeded(pax: number) {
   return Math.ceil(Math.max(pax, 0) / 2) + SPARE_TWINS
 }
 
+/** The block asked for a new order: the standard block, with more twins when its head count needs them. */
+export function orderRooms(pax?: number): RoomCounts {
+  return pax && pax > 0 ? { ...DEFAULT_BLOCK, twin: Math.max(DEFAULT_BLOCK.twin, twinsNeeded(pax)) } : { ...DEFAULT_BLOCK }
+}
+
 /**
  * Core rule: twins held at a hotel are never reduced more than 32 days before departure,
  * unless the departure is confirmed (출확): then the head count is final and the block follows it.

@@ -205,3 +205,17 @@ test('order sheet: "N일차" schedule and formula dates (=B10, =B10+7, shared =C
     { day: 2, date: '2027-02-01', route: 'LIS - OPO CS' },
   ])
 })
+
+test('order sheet: the head count on the order asks for twins by the rule', async () => {
+  const { readPax } = await import('@/lib/excel-order')
+  const { orderRooms } = await import('@/lib/pax-files')
+  assert.equal(readPax([['1. PAX              ', null, ': 25PAX, 12TWN+1SGL']]), 25)
+  assert.equal(readPax([['인원 : 34명']]), 34)
+  assert.equal(readPax([['가이드 1명'], ['KE921']]), undefined)
+  // Over the standard block: guests ÷ 2 rounded up + 2 spare.
+  assert.deepEqual(orderRooms(34), { single: 3, twin: 19, triple: 0 })
+  // 29 guests already need 17 twins; 25 fit the standard 15.
+  assert.equal(orderRooms(29).twin, 17)
+  assert.equal(orderRooms(25).twin, 15)
+  assert.deepEqual(orderRooms(undefined), { single: 3, twin: 15, triple: 0 })
+})

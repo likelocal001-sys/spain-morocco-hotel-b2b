@@ -1,4 +1,5 @@
 import { cityCurrency, fromEUR } from './currency'
+import { stayRooms } from './stay-rooms'
 import type { BookingSnapshot, Lang, NegotiationStep, Reservation, RoomCounts, RoomType, Stay, StayNegotiation } from './types'
 
 export function toISODate(date: Date) {
@@ -164,9 +165,10 @@ export interface EstimateBreakdown {
 export function stayEstimateBreakdown(r: Reservation, stay: Stay): EstimateBreakdown {
   const n = r.negotiation?.[stay.id]
   const nights = nightsBetween(stay.checkIn, stay.checkOut)
-  const lines = RATE_TYPES.filter((k) => r.rooms[k] > 0).map((k) => ({
+  const rooms = stayRooms(r, stay)
+  const lines = RATE_TYPES.filter((k) => rooms[k] > 0).map((k) => ({
     type: k,
-    rooms: r.rooms[k],
+    rooms: rooms[k],
     rate: n?.rates?.[k] ?? n?.rate,
   }))
   const perNight = lines.reduce((sum, l) => sum + (l.rate ?? 0) * l.rooms, 0)

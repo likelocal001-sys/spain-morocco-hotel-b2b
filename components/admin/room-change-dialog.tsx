@@ -274,6 +274,8 @@ export function RoomChangeDialog({ reservationId, onClose }: { reservationId: st
                 disabled={dismissNote.trim().length < 3}
                 onClick={() => {
                   updateReservation(r.id, {
+                    // Not applied: the booking goes back to what the hotels hold.
+                    rooms: change.from,
                     roomChange: undefined,
                     roomHistory: [
                       ...(r.roomHistory ?? []),

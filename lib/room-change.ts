@@ -39,24 +39,30 @@ export function buildRoomUpdate(
     tc: next.tc ?? r.tc,
     roomHistory: [...(r.roomHistory ?? []), version],
   }
+  // The booking's rooms follow the latest document at once; each hotel is then asked for them (the open change),
+  // and what a hotel not updated yet still holds is the change's `from`.
+  const open = r.roomChange?.status === 'open' ? r.roomChange : undefined
+  const held = open ? open.from : r.rooms
   const changed = roomDiff(r.rooms, next.rooms).length > 0
-  if (changed) {
+  if (!changed) return patch
+  patch.rooms = next.rooms
+  if (!roomDiff(held, next.rooms).length) {
+    // Back to what the hotels already hold: nothing left to change.
+    patch.roomChange = undefined
+  } else {
     patch.roomChange = {
       status: 'open',
       requestedAt: at,
       requestedBy,
       source: next.source,
       fileName: next.fileName,
-      from: r.rooms,
+      from: held,
       to: next.rooms,
       pax: next.pax,
       tc: next.tc,
       // A new target needs every hotel updated again.
       hotelUpdated: {},
     }
-  } else if (r.roomChange) {
-    // Back to what the hotels already hold: nothing left to change.
-    patch.roomChange = undefined
   }
   return patch
 }
@@ -84,7 +90,8 @@ export function repriceStays(next: Reservation): Pick<Reservation, 'negotiation'
 /** Apply an open room change once the hotels are updated: new rooms, re-priced stays, history. */
 export function applyRoomChange(r: Reservation): Partial<Reservation> {
   const change = r.roomChange!
-  const { negotiation, finalAmount } = repriceStays({ ...r, rooms: change.to })
+  // Every hotel holds the new rooms now.
+  const { negotiation, finalAmount } = repriceStays({ ...r, rooms: change.to, roomChange: undefined })
   return {
     rooms: change.to,
     negotiation,

@@ -250,7 +250,7 @@ test('a staff member answers finance about a disputed amount from the notice (th
   await expect
     .poll(async () => (await mock('/__state')).hotel_ledger[0])
     .toMatchObject({ status: 'pending', note: '디파짓은 호텔 금액에서 빠지지 않습니다. 디파짓 정산 후 남은 금액을 보내주세요.' })
-  await expect(dialog).toContainText('운영팀 답변')
+  await expect(dialog).toContainText('운영팀: “디파짓은')
   await expect.poll(async () => (await mock('/__state')).notifications.find((n: { id: number }) => n.id === 900).read_at).not.toBeNull()
   await ctx.close()
 })

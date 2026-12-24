@@ -70,6 +70,8 @@ export interface InvoiceCheck {
   expected?: number
   /** The totals differed: only the manager may accept it, with the reason. */
   mismatch?: { reason: string; byId: string; byName: string }
+  /** Operations' memo on this invoice (why the amount changed, what the hotel corrected): finance reads it too. */
+  note?: string
 }
 
 /** What a hotel answered to one request of a stay. */

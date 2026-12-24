@@ -1106,6 +1106,7 @@ function InvoiceCheckLine({
           <span className="font-medium text-destructive">{t.ic.title}</span>
         )}
         {check?.mismatch && <span className="font-medium text-destructive">{t.ic.accepted(check.mismatch.byName, check.mismatch.reason)}</span>}
+        {check?.note && <span className="basis-full whitespace-pre-wrap text-muted-foreground">{t.ic.noteShown(check.note)}</span>}
         <Button type="button" variant="outline" size="xs" onClick={onEdit}>
           {t.ic.edit}
         </Button>

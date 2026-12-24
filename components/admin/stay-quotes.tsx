@@ -23,6 +23,8 @@ import { MIN_PLAUSIBLE_RATE } from '@/lib/inquiries'
 import { useApp } from '@/lib/store'
 import { blockShortfall, missingRates, quoteNightly, sortQuotes, stayQuoteFromRow, type QuoteBoard, type StayQuote, type StayQuoteRow } from '@/lib/stay-quotes'
 import { noDepositGroup } from '@/lib/hotel-deposit'
+import { staffRef } from '@/lib/assignee'
+import { withPriceLog } from '@/lib/hotel-price-log'
 import { createClient } from '@/lib/supabase/client'
 import type { Reservation, RoomCounts, RoomType, Stay } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -242,7 +244,7 @@ function QuoteDialog({
   onSaved: () => void
   onClose: () => void
 }) {
-  const { t, lang, hotels } = useApp()
+  const { t, lang, hotels, saveHotel, profile } = useApp()
   const cur = cityCurrency(stay.city)
   const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
   const [hotelId, setHotelId] = useState(quote?.hotelId ?? '')
@@ -305,6 +307,25 @@ function QuoteDialog({
       : await db.insert({ ...row, reservation_id: reservation.id, stay_id: stay.id, hotel_id: hotelId })
     setSaving(false)
     if (error) return void toast.error(error.code === '23505' ? t.cq.duplicate : t.saveFailed)
+    // The hotel's notes keep every price it gave, by date (prices change from group to group).
+    const h = hotels.find((x) => x.id === hotelId)
+    const logged =
+      h &&
+      withPriceLog(h, {
+        on: new Date().toISOString().slice(0, 10),
+        group: reservation.groupName,
+        checkIn: stay.checkIn,
+        checkOut: stay.checkOut,
+        rates: row.rates,
+        currency: cur,
+        board: board ?? undefined,
+        vatIncluded: vat == null ? undefined : vat === 'in',
+        foc: every && free ? { every, free } : undefined,
+        deposit: depositN ?? undefined,
+        source: 'quote',
+        by: staffRef(profile).name,
+      })
+    if (logged) saveHotel(logged)
     toast.success(t.cq.saved)
     onSaved()
     onClose()

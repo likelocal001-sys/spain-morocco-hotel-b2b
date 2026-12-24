@@ -2,7 +2,7 @@
 
 // The hotel's quote for one booking: the rates for these dates, the deposit it asks for and its email (as the
 // agency will see it), checked like the hotel rates before anything is saved.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ClipboardPaste, Paperclip, Plus, X } from 'lucide-react'
 import { EvidenceFileList, MAX_CAPTURES, splitFiles } from '@/components/evidence-links'
 import { toast } from 'sonner'
@@ -28,6 +28,9 @@ import { vatLabel } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
 import { hotelTermsPatch } from '@/lib/release-terms'
+import { withPriceLog } from '@/lib/hotel-price-log'
+import { quoteDiffs, type QuoteDiff } from '@/lib/stay-quotes'
+import { useStayQuotes } from './stay-quotes'
 import type { AttachedFile, FocRule, Hotel, Reservation, RoomType, Stay, StayNegotiation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -127,6 +130,22 @@ export function StayQuoteDialog({
         }
     return noDeposit ? { ...start, depositChoice: 'none', depositParts: undefined } : start
   })
+  // The answer chosen in the comparison table: its VAT and FOC fill in what is still empty, and what is typed
+  // from the hotel's conditions email is checked against it.
+  const { quotes } = useStayQuotes(reservation.id)
+  const candidate = quotes.find((q) => q.stayId === stay.id && q.hotelId === hotel.id)
+  const filled = useRef(false)
+  useEffect(() => {
+    if (!candidate || filled.current) return
+    filled.current = true
+    setDraft((d) => ({
+      ...d,
+      ...(!current?.quote && candidate.vatIncluded != null ? { vatIncluded: candidate.vatIncluded } : {}),
+      ...(!current?.quote && candidate.foc && !d.focNone && !(d.foc?.every && d.foc?.free)
+        ? { foc: { ...d.foc, every: candidate.foc.every, free: candidate.foc.free } }
+        : {}),
+    }))
+  }, [candidate, current?.quote])
   const key = JSON.stringify(draft)
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
   const confirmed = confirmedKey === key
@@ -144,6 +163,11 @@ export function StayQuoteDialog({
   )
   const total = bill?.total
   const deposit = depositOf(draft)
+  const diffs = quoteDiffs(
+    { rates: draft.rates, vatIncluded: draft.vatIncluded, foc: draft.foc, focNone: draft.focNone, deposit: draft.depositChoice ? deposit : undefined },
+    candidate,
+    used,
+  )
 
   const P = t.sq.problem
   const room = (k: RoomType) => t.rtRoom[k]
@@ -155,6 +179,20 @@ export function StayQuoteDialog({
         return currencyMessage((v) => P.rateRange(room(p.type), v), money(p.value, cur, lang), cur)
       default:
         return P[p.code]
+    }
+  }
+
+  const diffText = (d: QuoteDiff) => {
+    const focText = (f?: { every: number; free: number }) => (f ? `${f.free}/${f.every}` : t.focBasisNone)
+    switch (d.code) {
+      case 'rate':
+        return t.sq.diffRate(room(d.type), money(d.quoted, cur, lang), money(d.typed, cur, lang))
+      case 'vat':
+        return t.sq.diffVat(d.quoted ? t.rtIncluded : t.rtExtra, d.typed ? t.rtIncluded : t.rtExtra)
+      case 'foc':
+        return t.sq.diffFoc(focText(d.quoted), focText(d.typed))
+      case 'deposit':
+        return t.sq.diffDeposit(d.quoted, d.typed)
     }
   }
 
@@ -219,9 +257,26 @@ export function StayQuoteDialog({
           ...(draft.mailUrl?.trim() ? { mailUrl: draft.mailUrl.trim() } : {}),
         },
       })
-      // The hotel's record follows its latest email, keeping its season table and full terms sheet.
+      // The hotel's record follows its latest email, keeping its season table and full terms sheet; its notes
+      // keep every price it gave, by date.
       const patch = hotelTermsPatch(hotel, draft.releaseDays!, draft.cancelPolicy!.trim())
-      if (patch) saveHotel({ ...hotel, ...patch })
+      const termed = patch ? { ...hotel, ...patch } : hotel
+      const logged = withPriceLog(termed, {
+        on: new Date().toISOString().slice(0, 10),
+        group: reservation.groupName,
+        checkIn: stay.checkIn,
+        checkOut: stay.checkOut,
+        rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
+        currency: cur,
+        board: candidate?.board,
+        vatIncluded: draft.vatIncluded,
+        foc: draft.focNone ? undefined : draft.foc,
+        focNone: draft.focNone,
+        deposit,
+        source: 'block',
+        by: by.name,
+      })
+      if (patch || logged) saveHotel(logged ?? termed)
       onClose()
     } finally {
       setSaving(false)
@@ -489,6 +544,17 @@ export function StayQuoteDialog({
                     {formatDate(p.due, lang)}
                   </p>
                 ))}
+              {diffs.length > 0 && (
+                <div role="alert" className="rounded-sm border border-warning/60 bg-warning/10 px-2 py-1.5 text-[11px]">
+                  <p className="font-semibold">{t.sq.diffTitle}</p>
+                  <ul className="list-disc pl-4">
+                    {diffs.map((d, i) => (
+                      <li key={i}>{diffText(d)}</li>
+                    ))}
+                  </ul>
+                  <p className="text-muted-foreground">{t.sq.diffHint}</p>
+                </div>
+              )}
               <label className="mt-1 flex items-start gap-2 text-xs font-medium">
                 <Checkbox
                   checked={confirmed}

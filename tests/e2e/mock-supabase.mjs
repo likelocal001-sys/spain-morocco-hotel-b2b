@@ -268,6 +268,24 @@ function ledgerStay(reservation, stayId) {
   return { row, stay, base: { agency_id: row.agency_id, hotel_id: stay.hotelId, hotel_name: hotel?.nameEs ?? '', reservation_id: row.id, stay_id: stayId, group_name: row.data.groupName, check_in: stay.checkIn, city: stay.city } }
 }
 
+/** Like public.ledger_invoice_charges: a checked invoice total becomes a pending charge for the agency's finance. */
+function ledgerInvoiceCharges(row) {
+  if (row.status === 'cancelled') return
+  for (const stay of row.data.stays ?? []) {
+    const neg = row.data.negotiation?.[stay.id]
+    const chk = neg?.checks?.invoiceReceived
+    const total = chk?.invoice?.total
+    if (!stay.hotelId || isMorocco(stay.city) || !neg?.steps?.includes('invoiceReceived') || typeof total !== 'number' || total <= 0) continue
+    if (state.hotel_ledger.some((e) => e.reservation_id === row.id && e.stay_id === stay.id && e.kind === 'charge' && e.status !== 'void')) continue
+    const files = [chk.evidence, ...(chk.extra ?? [])].filter((f) => f?.path && f?.name)
+    const st = ledgerStay(row.id, stay.id)
+    if (!files.length || !st) continue
+    ledgerInsert({ ...st.base, kind: 'charge', amount: Math.round(total * 100) / 100, status: 'pending', files, note: null, created_by_name: chk.byName ?? null }, { id: null, full_name: null })
+    for (const p of state.profiles.filter((x) => x.agency_id === st.base.agency_id && x.finance))
+      state.notifications.push({ id: state.notifications.length + 100, user_id: p.id, reservation_id: row.id, kind: 'ledger_charge', detail: { group: st.base.group_name, checkIn: st.base.check_in, stay: stay.id, city: st.base.city, amount: total }, created_at: new Date().toISOString(), read_at: null })
+  }
+}
+
 function ledgerInsert(entry, user) {
   const row = {
     id: state.hotel_ledger.length + 1,
@@ -815,6 +833,7 @@ async function handle(req, res) {
         if (table === 'reservations' && user.role !== 'client') row.status = body.data.status ?? row.status
       }
       if ('version' in row) row.version += 1
+      if (table === 'reservations' && body.data?.negotiation) ledgerInvoiceCharges(row)
       // Like reservation_notify_penalty: a new penalty goes to the manager, and to the agency unless Moroccan.
       if (table === 'reservations' && staffBefore) {
         const known = new Set((staffBefore.get(row.id) ?? []).map((p) => p.id))

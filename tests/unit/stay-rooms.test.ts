@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildRoomUpdate } from '@/lib/room-change'
-import { stayRooms, stayRoomsPending } from '@/lib/stay-rooms'
+import { stayRooms, stayRoomsHeld } from '@/lib/stay-rooms'
 import type { Reservation } from '@/lib/types'
 
 const base = {
@@ -14,22 +14,21 @@ const base = {
   ],
 } as unknown as Reservation
 
-test('the latest agency document sets the rooms at once; each hotel keeps what it holds until it accepts', () => {
+test('the latest agency document sets the rooms at once; a hotel not yet updated is flagged', () => {
   const up = buildRoomUpdate(base, { rooms: { single: 3, twin: 14, triple: 0 }, pax: 24, source: 'status' }, 'agency')
   assert.deepEqual(up.rooms, { single: 3, twin: 14, triple: 0 })
   assert.deepEqual(up.roomChange?.from, { single: 3, twin: 10, triple: 0 })
   const r = { ...base, ...up } as Reservation
-  // Nobody answered yet: both hotels still hold 10 twins.
-  assert.equal(stayRooms(r, r.stays![0]).twin, 10)
-  assert.equal(stayRoomsPending(r, r.stays![0])?.twin, 14)
-  // Hotel A accepted: its bill is on 14, hotel B's still on 10.
+  // Every figure uses the latest rooms; a hotel that has not accepted is flagged with what it still holds.
+  assert.equal(stayRooms(r, r.stays![0]).twin, 14)
+  assert.equal(stayRoomsHeld(r, r.stays![0])?.twin, 10)
   const accepted = {
     ...r,
     roomWork: { changeAt: r.roomChange!.requestedAt, hotels: { 'h-a': { reply: { result: 'accepted' } } } },
   } as unknown as Reservation
-  assert.equal(stayRooms(accepted, accepted.stays![0]).twin, 14)
-  assert.equal(stayRoomsPending(accepted, accepted.stays![0]), undefined)
-  assert.equal(stayRooms(accepted, accepted.stays![1]).twin, 10)
+  assert.equal(stayRoomsHeld(accepted, accepted.stays![0]), undefined)
+  assert.equal(stayRoomsHeld(accepted, accepted.stays![1])?.twin, 10)
+  assert.equal(stayRooms(accepted, accepted.stays![1]).twin, 14)
 
   // A newer sheet: still measured from what the hotels hold (10), the booking follows the newest (16).
   const again = buildRoomUpdate(r, { rooms: { single: 3, twin: 16, triple: 0 }, pax: 28, source: 'status' }, 'agency')

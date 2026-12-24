@@ -89,3 +89,22 @@ test('deposits: a deposit paid in two times is two lines; what was paid fills th
     [1, 'paid', 660],
   ])
 })
+
+test('deposits: a room change the hotel has not taken yet: the deposit paid on its invoice (rooms it holds) is paid', () => {
+  // The agency went from 10 to 14 twins; the hotel still holds 10 and invoiced the deposit on them.
+  const changed = {
+    ...r,
+    rooms: { single: 2, twin: 14, triple: 0 },
+    roomChange: { status: 'open', from: { single: 2, twin: 10, triple: 0 }, to: { single: 2, twin: 14, triple: 0 }, requestedAt: 'x', hotelUpdated: {} },
+  } as unknown as Reservation
+  const stays = [{ reservation: changed, stay: changed.stays![0], hotelId: 'h1', hotelName: 'Hotel Uno' }]
+  const lines = (entries: LedgerEntry[]) => depositLines(stays, entries, () => hotel)
+  // Now: (2 × 75 + 14 × 95) × 2 = 2960 → 1480; held: 2200 → 1100.
+  const [none] = lines([])
+  assert.equal(none.amount, 1480)
+  assert.deepEqual([none.state, none.held?.amount], ['unpaid', 1100])
+  const [paid] = lines([pay(1100)])
+  assert.deepEqual([paid.state, paid.held?.paid, paid.held?.rooms.twin], ['held', 1100, 10])
+  // Less than the hotel's invoice asks: still partly paid.
+  assert.equal(lines([pay(900)])[0].state, 'partial')
+})

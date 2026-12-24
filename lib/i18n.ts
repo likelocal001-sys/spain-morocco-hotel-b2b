@@ -1033,6 +1033,11 @@ const ko = {
     depQuoteMail: '호텔 조건 메일',
     depUnpaid: '미납',
     depPartial: (paid: string) => `일부 송금 ${paid}`,
+    depHeldPaid: (paid: string) => `호텔 인보이스 기준 완납 ${paid}`,
+    depHeldWhy: (held: number, now: number, amount: string) =>
+      `호텔은 아직 객실 변경(${held}실 → ${now}실)을 받지 않아, 지금 인보이스·디파짓은 ${held}실 기준(${amount})입니다.`,
+    depHeldMore: (more: string) => `호텔이 변경을 받으면 디파짓 ${more} 추가 → 새 인보이스를 받아 다시 송금`,
+    depHeldLess: (less: string) => `호텔이 변경을 받으면 ${less} 더 낸 것 → 다음 송금에서 크레딧으로`,
     agreement: '호텔의 크레딧 차감 동의 메일 (크레딧 사용 시 필수)',
     note: '메모',
     pick: '파일 선택',
@@ -3161,6 +3166,11 @@ const es: Dict = {
     depQuoteMail: 'Email de condiciones',
     depUnpaid: 'Pendiente',
     depPartial: (paid: string) => `Pagado en parte ${paid}`,
+    depHeldPaid: (paid: string) => `Pagado según la factura del hotel ${paid}`,
+    depHeldWhy: (held: number, now: number, amount: string) =>
+      `El hotel aún no aceptó el cambio de habitaciones (${held} → ${now}): su factura y el depósito son por ${held} habitaciones (${amount}).`,
+    depHeldMore: (more: string) => `Cuando el hotel acepte el cambio: ${more} más de depósito → nueva factura y nueva transferencia`,
+    depHeldLess: (less: string) => `Cuando el hotel acepte el cambio: ${less} pagados de más → crédito para el siguiente pago`,
     agreement: 'Email del hotel aceptando el descuento del crédito (obligatorio si usa crédito)',
     note: 'Nota',
     pick: 'Elegir archivo',

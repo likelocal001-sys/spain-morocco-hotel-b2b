@@ -1,6 +1,7 @@
 'use client'
 
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { mutate as mutateSWR } from 'swr'
 import { Ban, CheckCheck, FileText, Mail, Receipt, Scale, Send, TriangleAlert, Wallet } from 'lucide-react'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { FileField } from '@/components/finance/file-field'
@@ -60,8 +61,89 @@ function stayLabel(group: string | null, city: string | null, checkIn: string | 
 }
 
 /** One movement of the ledger, with what can be done to it. */
+/** Where the final proforma went: the finance team's mailbox, or still waiting (with a resend when it failed). */
+function ProformaMailLine({ e, ledger, canResend }: { e: LedgerEntry; ledger: Ledger; canResend: boolean }) {
+  const { t, lang } = useApp()
+  const [busy, setBusy] = useState(false)
+  const st = e.emailStatus
+  const text =
+    st === 'sent'
+      ? t.fin.pmSent(e.emailTo ?? '')
+      : st === 'failed'
+        ? t.fin.pmFailed
+        : st === 'sending'
+          ? t.fin.pmSending
+          : st === 'manual'
+            ? t.fin.pmManual
+            : t.fin.pmPending
+  return (
+    <span className={cn('flex flex-wrap items-center gap-x-2', st === 'sent' ? 'text-success' : st === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
+      <Mail className="size-3" aria-hidden="true" />
+      <span>
+        {text}
+        {st === 'sent' && e.emailedAt ? ` · ${formatShortDate(e.emailedAt.slice(0, 10), lang)}` : ''}
+      </span>
+      {canResend && (st === 'failed' || st === 'sent') && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-[11px]"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            await ledger.resendProforma(e.id)
+            setBusy(false)
+          }}
+        >
+          {t.fin.pmResend}
+        </Button>
+      )}
+    </span>
+  )
+}
+
+/** The agency's finance team mailbox, where the final proformas go. */
+export function FinanceEmailField({ agencyId, ledger }: { agencyId: string; ledger: Ledger }) {
+  const { t, agencies } = useApp()
+  const saved = agencies.find((a) => a.id === agencyId)?.financeEmail ?? ''
+  const [value, setValue] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setValue(saved), [saved])
+  return (
+    <section className="flex flex-col gap-1 rounded-md border bg-card p-3">
+      <Label htmlFor="fin-email" className="flex items-center gap-1 text-xs font-semibold">
+        <Mail className="size-3.5" aria-hidden="true" />
+        {t.fin.pmEmailLabel}
+      </Label>
+      <span className="flex gap-2">
+        <Input
+          id="fin-email"
+          type="email"
+          value={value}
+          placeholder={t.fin.pmEmailPh}
+          onChange={(ev) => setValue(ev.target.value)}
+          className="h-8 max-w-sm text-sm"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || value.trim().toLowerCase() === saved}
+          onClick={async () => {
+            setBusy(true)
+            if (await ledger.setFinanceEmail(agencyId, value)) await mutateSWR('agencies')
+            setBusy(false)
+          }}
+        >
+          {t.fin.pmEmailSave}
+        </Button>
+      </span>
+      <span className="text-[11px] text-muted-foreground">{t.fin.pmEmailHint}</span>
+    </section>
+  )
+}
+
 function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger; mode: 'agency' | 'ops'; onVoid: (e: LedgerEntry) => void }) {
-  const { t, lang, role } = useApp()
+  const { t, lang, role, profile } = useApp()
   const cur = cityCurrency(e.city)
   const money = useMoneyText()
   const void_ = e.status === 'void'
@@ -92,6 +174,9 @@ function EntryItem({ e, ledger, mode, onVoid }: { e: LedgerEntry; ledger: Ledger
         <span className={cn('whitespace-pre-wrap', e.status === 'disputed' ? 'text-destructive' : 'text-muted-foreground')}>
           {e.decidedByName}: “{e.decideNote}”
         </span>
+      )}
+      {e.kind === 'charge' && e.status === 'confirmed' && e.emailStatus && (
+        <ProformaMailLine e={e} ledger={ledger} canResend={mode === 'ops' || Boolean(profile.finance)} />
       )}
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <EvidenceLinks

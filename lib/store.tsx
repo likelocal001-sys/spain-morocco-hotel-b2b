@@ -165,6 +165,7 @@ interface AgencyRow {
   billing?: Agency['billing'] | null
   billing_pending?: Agency['billingPending'] | null
   billing_log?: Agency['billingLog'] | null
+  finance_email?: string | null
 }
 
 const agencyFromRow = (a: AgencyRow): Agency => ({
@@ -174,12 +175,13 @@ const agencyFromRow = (a: AgencyRow): Agency => ({
   billing: a.billing ?? undefined,
   billingPending: a.billing_pending ?? undefined,
   billingLog: a.billing_log ?? [],
+  financeEmail: a.finance_email ?? undefined,
 })
 
 async function fetchAgencies(): Promise<Agency[]> {
   const { data, error } = await supabase()
     .from('agencies')
-    .select('id, name_ko, name_es, billing, billing_pending, billing_log')
+    .select('id, name_ko, name_es, billing, billing_pending, billing_log, finance_email')
     .order('name_ko')
   if (error) throw error
   return data.map(agencyFromRow)

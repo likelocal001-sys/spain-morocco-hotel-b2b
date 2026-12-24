@@ -27,6 +27,9 @@ const row = (patch: Partial<LedgerEntry>): LedgerEntry => ({
   decidedAt: null,
   decideNote: null,
   paidOn: null,
+  emailStatus: null,
+  emailTo: null,
+  emailedAt: null,
   ...patch,
 })
 

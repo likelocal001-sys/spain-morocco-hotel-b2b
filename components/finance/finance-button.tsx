@@ -9,6 +9,7 @@ import { useMoneyText } from '@/components/money'
 import { cn } from '@/lib/utils'
 import {
   bookedStays,
+  FinanceEmailField,
   HotelLedgerCard,
   PendingCharges,
   useHotelGroups,
@@ -74,6 +75,7 @@ function FinanceDialog({ ledger, onClose }: { ledger: ReturnType<typeof useLedge
         </DialogHeader>
         <div className="-mx-1 flex flex-1 flex-col gap-3 overflow-y-auto px-1">
           <PendingCharges entries={ledger.entries} ledger={ledger} stays={stays} />
+          {currentAgencyId && <FinanceEmailField agencyId={currentAgencyId} ledger={ledger} />}
           <DepositList stays={stays} ledger={ledger} canPay />
           <h3 className="text-sm font-bold">{t.fin.hotels}</h3>
           {groups.length === 0 ? (

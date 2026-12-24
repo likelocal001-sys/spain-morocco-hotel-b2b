@@ -719,6 +719,8 @@ export interface Agency {
   billing?: AgencyBilling
   billingPending?: AgencyBillingPending
   billingLog?: AgencyBillingLogEntry[]
+  /** The finance team's mailbox: final proformas go there (else the billing email). */
+  financeEmail?: string
 }
 
 export interface ConfirmMail {

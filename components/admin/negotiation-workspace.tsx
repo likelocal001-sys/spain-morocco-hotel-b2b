@@ -38,7 +38,8 @@ import { cityCurrency, currencyLabel, formatMoney, type Currency } from '@/lib/c
 import { Money, useMoneyText } from '@/components/money'
 import { HotelMapButton, HotelMapEmbed, RouteLink } from '@/components/hotel-map'
 import { hasLocation } from '@/lib/maps'
-import { stayRooms } from '@/lib/stay-rooms'
+import { stayRooms, stayRoomsHeld } from '@/lib/stay-rooms'
+import { formatRooms } from '@/lib/room-change'
 import { useApp } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { CheckItem } from './check-item'
@@ -528,6 +529,7 @@ function StayCard({
   const confirmDays = daysToConfirm(reservation, stay.id)
   const rateFor = (type: RoomType) => negotiation.rates?.[type] ?? negotiation.rate
   const cur = cityCurrency(stay.city)
+  const heldRooms = stayRoomsHeld(reservation, stay)
   const perNight = ROOM_TYPES.reduce((sum, { key }) => sum + (rateFor(key) ?? 0) * rooms[key], 0)
   // As the hotel will invoice it: free rooms (FOC) off, VAT added when the rates have none.
   const bill =
@@ -770,6 +772,12 @@ function StayCard({
             {approval === 'rejected' && (
               <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] font-semibold text-destructive text-pretty">
                 {(reservation.hotelRejections?.[stay.id]?.internal ? t.rejectedInternal : t.rejectedFind)(reservation.hotelRejections?.[stay.id]?.note ?? '')}
+              </p>
+            )}
+            {/* The hotel has not taken the agency's latest rooms yet: the amounts already use them. */}
+            {heldRooms && (
+              <p role="status" className="rounded-md border border-warning/60 bg-warning/10 px-2.5 py-1.5 text-[11px] font-semibold text-pretty">
+                {t.sq.pendingRooms(formatRooms(heldRooms), formatRooms(rooms))}
               </p>
             )}
             <div className="grid grid-cols-3 gap-2">

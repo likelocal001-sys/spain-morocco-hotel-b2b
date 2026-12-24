@@ -176,6 +176,8 @@ export interface StayNegotiation {
   ratesSource?: 'candidate'
   /** The quote's rates include VAT (true) or have it added (false), as the hotel's email says. */
   vatIncluded?: boolean
+  /** Meals in this quote's rates, as the hotel's email says: room only, breakfast, half board. */
+  board?: 'ro' | 'bb' | 'hb'
   /** This booking's free-room rule from the hotel's email (it can differ by season or request); else the hotel's. */
   foc?: FocRule
   /** This booking's email gives no free rooms, whatever the hotel's usual rule. */

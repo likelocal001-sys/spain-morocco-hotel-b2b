@@ -52,3 +52,19 @@ test("every price a hotel gave is kept in its notes by date, once", () => {
   assert.equal(twice.notes.split('\n').length, 5)
   assert.match(twice.notes, /SGL 60 \/ TWN 70 EUR .* mail \(bouguidou said\)$/)
 })
+
+test('an empty hotel record is filled from the first conditions email, never overwritten', async () => {
+  const { fillEmptyHotelTerms } = await import('../../lib/hotel-terms')
+  const terms = { rates: { single: 57.5, twin: 67 }, vatIncluded: true, board: 'bb' as const, foc: { every: 20, free: 1, basis: 'persons' as const }, cityTax: { amount: 0, included: true } }
+  const out = fillEmptyHotelTerms(bare, terms)!
+  assert.deepEqual(out.filled, ['rates', 'vat', 'board', 'foc', 'cityTax'])
+  assert.equal(out.hotel.rates?.twin, 67)
+  assert.equal(out.hotel.ratesIncludeBreakfast, true)
+  // Filled once: a later email with other prices changes nothing in the record.
+  assert.equal(fillEmptyHotelTerms(out.hotel, { ...terms, rates: { twin: 90 }, board: 'ro' }), undefined)
+  // A record with some fields keeps them; only the empty ones are filled.
+  const some = fillEmptyHotelTerms({ ...bare, ratesIncludeVat: false, rates: { twin: 80 } }, terms)!
+  assert.deepEqual(some.filled, ['board', 'foc', 'cityTax'])
+  assert.equal(some.hotel.ratesIncludeVat, false)
+  assert.equal(some.hotel.rates?.twin, 80)
+})

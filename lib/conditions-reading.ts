@@ -215,6 +215,7 @@ export function conditionsToDraft(c: ConditionsReading, ctx: { checkIn: string; 
   const rates = roomRates(c)
   if (Object.keys(rates).length) out.rates = rates
   if (c.vatIncluded != null) out.vatIncluded = c.vatIncluded
+  if (c.board === 'ro' || c.board === 'bb' || c.board === 'hb') out.board = c.board
   if (c.noFoc) out.focNone = true
   else if (c.focEvery && c.focFree) {
     const foc: FocRule = {

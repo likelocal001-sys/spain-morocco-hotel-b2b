@@ -24,7 +24,7 @@ import { Money, useMoneyText } from '@/components/money'
 import { noDepositGroup } from '@/lib/hotel-deposit'
 import { checkQuote, depositOf, depositScheduleOf, type QuoteDraft, type QuoteProblem } from '@/lib/stay-quote'
 import { billTerms, stayBill } from '@/lib/stay-bill'
-import { vatLabel } from '@/lib/hotel-terms'
+import { fillEmptyHotelTerms, vatLabel } from '@/lib/hotel-terms'
 import { useApp } from '@/lib/store'
 import { ReleaseTermsFields, stageText, stagesToSave } from './release-terms-fields'
 import { ConditionsReader } from './conditions-reader'
@@ -38,7 +38,7 @@ import { cn } from '@/lib/utils'
 const TYPES: RoomType[] = ['single', 'twin', 'triple']
 
 /** What a saved quote writes onto the stay's negotiation. */
-export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release' | 'vatIncluded' | 'foc' | 'focNone' | 'cityTax'>
+export type QuotePatch = Pick<StayNegotiation, 'rates' | 'rate' | 'deposit' | 'depositSchedule' | 'quote' | 'confirmBy' | 'release' | 'vatIncluded' | 'board' | 'foc' | 'focNone' | 'cityTax'>
 
 const num = (v: string) => (v.trim() === '' ? undefined : Number(v))
 
@@ -95,6 +95,9 @@ export function StayQuoteDialog({
       cityTax: tax && (tax.amount || tax.included) ? tax : undefined,
     }
   })()
+  // The hotel's usual meals, offered until this email says otherwise.
+  const hotelBoard: QuoteDraft['board'] =
+    hotel.ratesIncludeBreakfast == null ? undefined : !hotel.ratesIncludeBreakfast ? 'ro' : hotel.ratesIncludeDinner ? 'hb' : 'bb'
   const [draft, setDraft] = useState<QuoteDraft>(() => {
     const start: QuoteDraft = current?.quote
       ? {
@@ -108,6 +111,7 @@ export function StayQuoteDialog({
                 : [{ percent: current.deposit }]
               : undefined,
           vatIncluded: current.vatIncluded ?? hotel.ratesIncludeVat,
+          board: current.board ?? hotelBoard,
           ...priceTerms,
           evidence: current.quote.evidence,
           extra: current.quote.extra,
@@ -126,6 +130,7 @@ export function StayQuoteDialog({
           confirmBy: defaultConfirmBy(reservation),
           // The hotel's usual terms say whether its rates carry VAT; staff check it against this email.
           vatIncluded: hotel.ratesIncludeVat,
+          board: current?.board ?? hotelBoard,
           ...priceTerms,
           ...fromBlock,
         }
@@ -142,6 +147,7 @@ export function StayQuoteDialog({
     setDraft((d) => ({
       ...d,
       ...(!current?.quote && candidate.vatIncluded != null ? { vatIncluded: candidate.vatIncluded } : {}),
+      ...(!current?.quote && !current?.board && candidate.board ? { board: candidate.board } : {}),
       ...(!current?.quote && candidate.foc && !d.focNone && !(d.foc?.every && d.foc?.free)
         ? { foc: { ...d.foc, every: candidate.foc.every, free: candidate.foc.free } }
         : {}),
@@ -165,7 +171,7 @@ export function StayQuoteDialog({
   const total = bill?.total
   const deposit = depositOf(draft)
   const diffs = quoteDiffs(
-    { rates: draft.rates, vatIncluded: draft.vatIncluded, foc: draft.foc, focNone: draft.focNone, deposit: draft.depositChoice ? deposit : undefined },
+    { rates: draft.rates, vatIncluded: draft.vatIncluded, board: draft.board, foc: draft.foc, focNone: draft.focNone, deposit: draft.depositChoice ? deposit : undefined },
     candidate,
     used,
   )
@@ -183,6 +189,7 @@ export function StayQuoteDialog({
     }
   }
 
+  const boardName = (b: 'ro' | 'bb' | 'hb') => (b === 'ro' ? t.sq.boardRo : b === 'hb' ? t.sq.boardHb : t.sq.boardBb)
   const diffText = (d: QuoteDiff) => {
     const focText = (f?: { every: number; free: number }) => (f ? `${f.free}/${f.every}` : t.focBasisNone)
     switch (d.code) {
@@ -194,6 +201,8 @@ export function StayQuoteDialog({
         return t.sq.diffFoc(focText(d.quoted), focText(d.typed))
       case 'deposit':
         return t.sq.diffDeposit(d.quoted, d.typed)
+      case 'board':
+        return t.sq.diffBoard(boardName(d.quoted), boardName(d.typed))
     }
   }
 
@@ -235,6 +244,7 @@ export function StayQuoteDialog({
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         rate: undefined,
         vatIncluded: draft.vatIncluded,
+        board: draft.board,
         foc: draft.focNone ? undefined : draft.foc,
         focNone: draft.focNone || undefined,
         // "None" is kept as a zero tax, so the hotel's usual tax does not come back for this booking.
@@ -269,7 +279,7 @@ export function StayQuoteDialog({
         checkOut: stay.checkOut,
         rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
         currency: cur,
-        board: candidate?.board,
+        board: draft.board ?? candidate?.board,
         vatIncluded: draft.vatIncluded,
         foc: draft.focNone ? undefined : draft.foc,
         focNone: draft.focNone,
@@ -277,7 +287,18 @@ export function StayQuoteDialog({
         source: 'block',
         by: by.name,
       })
-      if (patch || logged) saveHotel(logged ?? termed)
+      // A hotel record with empty price fields gets them from this email (its filled fields are never changed).
+      const fill = fillEmptyHotelTerms(logged ?? termed, {
+        rates: Object.fromEntries(used.map((k) => [k, draft.rates[k]])),
+        vatIncluded: draft.vatIncluded,
+        board: draft.board,
+        foc: draft.focNone ? undefined : draft.foc,
+        focNone: draft.focNone,
+        cityTax: draft.cityTaxNone ? { amount: 0 } : draft.cityTax,
+        evidence: draft.evidence,
+      })
+      if (patch || logged || fill) saveHotel(fill?.hotel ?? logged ?? termed)
+      if (fill) toast.info(t.sq.hotelFilled(fill.filled.map((f) => t.sq.hotelFields[f]).join(', ')), { duration: 8000 })
       onClose()
     } finally {
       setSaving(false)
@@ -376,6 +397,22 @@ export function StayQuoteDialog({
                 ]}
               />
               <p className="text-[11px] text-muted-foreground">{t.sq.vatHint}</p>
+            </div>
+            <div className="mt-1 flex flex-col gap-1">
+              <span className={cn('text-xs font-medium', has('board') && 'text-destructive')}>{t.sq.boardTitle}</span>
+              <ChoiceButtons
+                size="xs"
+                label={t.sq.boardTitle}
+                value={draft.board}
+                invalid={has('board')}
+                onChange={(v) => setDraft((d) => ({ ...d, board: v }))}
+                options={[
+                  { value: 'ro', label: t.sq.boardRo },
+                  { value: 'bb', label: t.sq.boardBb },
+                  { value: 'hb', label: t.sq.boardHb },
+                ]}
+              />
+              <p className="text-[11px] text-muted-foreground">{t.sq.boardHint}</p>
             </div>
             <QuotePriceTerms draft={draft} setDraft={setDraft} focBad={has('foc')} taxBad={has('cityTax')} />
           </fieldset>

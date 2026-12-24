@@ -13,6 +13,8 @@ export interface QuoteDraft {
   rates: Partial<Record<RoomType, number>>
   /** The rates include VAT (true) or it is added (false): from the hotel's email, always chosen. */
   vatIncluded?: boolean
+  /** Meals in the rates (always chosen): room only, breakfast, half board. */
+  board?: 'ro' | 'bb' | 'hb'
   /** This email's free-room rule, or none (chosen): prefilled from the hotel, checked against the email. */
   foc?: FocRule
   focNone?: boolean
@@ -40,6 +42,7 @@ export type QuoteProblem =
   | { code: 'rate'; type: RoomType }
   | { code: 'rateRange'; type: RoomType; value: number }
   | { code: 'vat' }
+  | { code: 'board' }
   | { code: 'foc' }
   | { code: 'cityTax' }
   | { code: 'deposit' }
@@ -78,6 +81,7 @@ export function checkQuote(
     else if (v < RATE.min || v > RATE.max) problems.push({ code: 'rateRange', type, value: v })
   }
   if (q.vatIncluded == null) problems.push({ code: 'vat' })
+  if (!q.board) problems.push({ code: 'board' })
   if (!q.focNone && !((q.foc?.every ?? 0) > 0 && (q.foc?.free ?? 0) > 0)) problems.push({ code: 'foc' })
   if (!q.cityTaxNone && !(q.cityTax && (q.cityTax.included || q.cityTax.amount > 0))) problems.push({ code: 'cityTax' })
   if (!q.depositChoice) problems.push({ code: 'deposit' })

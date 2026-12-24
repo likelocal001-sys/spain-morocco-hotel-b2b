@@ -41,9 +41,12 @@ export function redactInvoiceText(text: string, strip: string[] = []): string[] 
     if (!line) continue
     if (SECRET_LINE.test(line)) continue
     // Account and registration numbers: a long run of digits, even when printed in groups (FR76 1131 5000 …).
-    if (/\d{9,}/.test(line.replace(/[\s.-]/g, '').replace(/[.,]\d{2}(?!\d)/g, ''))) {
+    // Dates (22-01-2027) and occupancies (2/0/0) side by side are not one.
+    const digits = line.replace(/\b(?:\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2}|\d\/\d\/\d)\b/g, ' ')
+    if (/\d{9,}/.test(digits.replace(/[\s.-]/g, '').replace(/[.,]\d{2}(?!\d)/g, ''))) {
       // Only refuse it when the long run is not just amounts side by side.
-      const spaced = line.replace(/\d[\d .]*[.,]\d{2}(?!\d)/g, ' ')
+      // An amount's thousands come in threes (1 315,00 · 12.480,50): four-digit groups are an account's.
+      const spaced = digits.replace(/(?<![\d .])(?:\d{1,3}(?:[ .']\d{3})+|\d+)[.,]\d{2}(?!\d)/g, ' ')
       if (/\d{9,}/.test(spaced.replace(/[\s.-]/g, ''))) continue
     }
     if (/[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,}/.test(line)) continue // IBAN anywhere in the line

@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server'
-import { extractText, getDocumentProxy } from 'unpdf'
 import { GEMINI, geminiError, modelsToTry } from '@/lib/gemini'
 import { parseReading, redactInvoiceText, unverifiedAmounts } from '@/lib/invoice-reading'
+import { INVOICE_EXT, InvoiceTextError, invoiceText } from '@/lib/invoice-text'
 import { createClient } from '@/lib/supabase/server'
 
 /**
- * Reads a hotel's proforma invoice (a PDF attached to the stay) into a table of lines for the invoice check.
+ * Reads a hotel's proforma invoice (a PDF, scan, screenshot, Word or Excel file attached to the stay) into a table
+ * of lines for the invoice check.
  *
- * The PDF's text is taken out here and cut down to the lines with prices, quantities, dates and percents; bank
- * details, tax and company numbers, addresses, contacts and this booking's names are removed. Only those lines go
- * to Gemini, which turns them into JSON. Scanned invoices (no text) are not sent: staff read them by hand.
+ * The text is taken out here (scans and pictures by OCR on this server: lib/invoice-text.ts) and cut down to the
+ * lines with prices, quantities, dates and percents; bank details, tax and company numbers, addresses, contacts
+ * and this booking's names are removed. Only those lines go to Gemini, which turns them into JSON; never the file.
  * Operations users only; the file is read with the user's own rights.
  */
 export const maxDuration = 60
@@ -55,8 +56,10 @@ const PROMPT = [
   'These are the lines of a hotel proforma invoice for a group (French, Spanish, Portuguese or English).',
   'Turn them into JSON. Copy the numbers exactly as written (decimal comma means decimal point); never compute or round.',
   'One entry per billed line, in order, without the subtotal/VAT summary lines:',
+  'The text may come from OCR: ignore stray characters such as | [ ] around values.',
   '- kind "room" for rooms. roomType: "single" (single, individual, "double usage individuel", "doble uso individual"),',
   '  "twin" (twin, double, doble, "deux lits", "lits jumeaux", matrimonial), "triple"; otherwise "unknown".',
+  '  An occupancy column like 1/0/0, 2/0/0, 3/0/0 (adults/children/babies) means single, twin, triple.',
   '  quantity = rooms on the line, nights = nights the line covers (1 when the line is one date), unitPrice = price of',
   '  one room per night as printed with VAT (TTC), unitPriceNet = without VAT (HT) if printed, amount = line total with VAT.',
   '  A free room (gratuité, gratuidad, FOC, price 0) is a room line with unitPrice 0.',
@@ -83,7 +86,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'bad_request' }, { status: 400 })
   }
   const path = typeof body.path === 'string' ? body.path : ''
-  if (!/^evidence\/[\w-]+\.pdf$/i.test(path)) return NextResponse.json({ error: 'not_pdf' }, { status: 400 })
+  if (!/^evidence\/[\w-]+\.\w+$/.test(path) || !INVOICE_EXT.test(path)) return NextResponse.json({ error: 'unsupported' }, { status: 400 })
   const strip = (Array.isArray(body.strip) ? body.strip : []).filter((s): s is string => typeof s === 'string').slice(0, 10)
 
   const key = process.env.GEMINI_API_KEY
@@ -93,14 +96,14 @@ export async function POST(req: Request) {
   if (error || !file) return NextResponse.json({ error: 'not_found' }, { status: 404 })
 
   let text = ''
+  let via = 'pdf'
   try {
-    const pdf = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()))
-    text = (await extractText(pdf, { mergePages: true })).text
-  } catch {
-    return NextResponse.json({ error: 'unreadable' }, { status: 422 })
+    ;({ text, via } = await invoiceText(new Uint8Array(await file.arrayBuffer()), path))
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof InvoiceTextError ? e.code : 'unreadable' }, { status: 422 })
   }
   const lines = redactInvoiceText(text, strip)
-  // A scan has no text to read: nothing is sent.
+  // Nothing legible: nothing is sent.
   if (lines.length < 3) return NextResponse.json({ error: 'no_text' }, { status: 422 })
   const sent = lines.join('\n')
 
@@ -130,7 +133,7 @@ export async function POST(req: Request) {
       }
       const reading = parseReading(parsed)
       if (!reading) continue
-      return NextResponse.json({ reading, unverified: unverifiedAmounts(reading, sent), sentLines: lines.length })
+      return NextResponse.json({ reading, unverified: unverifiedAmounts(reading, sent), sentLines: lines.length, via })
     }
     return NextResponse.json({ error: 'no_reading' }, { status: 502 })
   } catch {

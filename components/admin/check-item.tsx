@@ -203,7 +203,7 @@ export function CheckItem({
         <input
           ref={fileRef}
           type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xlsx"
           multiple={multiple}
           className="sr-only"
           tabIndex={-1}

@@ -118,6 +118,7 @@ function initialState() {
     attendance_settings: [
       { id: 1, work_start: '00:00:00', work_end: '23:59:00', grace_minutes: 0, timezone: 'Africa/Casablanca', workdays: [0, 1, 2, 3, 4, 5, 6], allowed_networks: ['41.92.115.23/32'], require_device: true },
     ],
+    ops_settings: [{ id: 1, invoice_ai: true, updated_at: '2026-12-01T00:00:00Z' }],
     attendance: [],
     attendance_devices: [],
     attendance_rejections: [],

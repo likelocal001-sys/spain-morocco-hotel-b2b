@@ -3,6 +3,7 @@
   "crons": [
     { "path": "/api/cron/hotel-confirm", "schedule": "20 6 * * *" },
     { "path": "/api/cron/backup", "schedule": "17 2 * * *" },
-    { "path": "/api/cron/fx", "schedule": "0 11 * * *" }
+    { "path": "/api/cron/fx", "schedule": "0 11 * * *" },
+    { "path": "/api/cron/proforma-mail", "schedule": "40 7 * * *" }
   ]
 }

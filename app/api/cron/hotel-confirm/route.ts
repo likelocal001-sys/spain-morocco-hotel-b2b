@@ -2,6 +2,7 @@ import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { dailyFx } from '@/lib/fx-server'
 import { buildConfirmMail, mailboxAllowed, pickSender, type StaffMailbox } from '@/lib/confirm-mail'
+import { graphToken } from '@/lib/ms-graph'
 import { createClient } from '@/lib/supabase/server'
 import type { Hotel, Reservation } from '@/lib/types'
 
@@ -22,22 +23,6 @@ import type { Hotel, Reservation } from '@/lib/types'
 export const maxDuration = 60
 
 const APP_URL = process.env.APP_URL ?? 'https://hotel.likelocal.co.kr'
-
-async function graphToken() {
-  const { MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET } = process.env
-  if (!MS_TENANT_ID || !MS_CLIENT_ID || !MS_CLIENT_SECRET) return undefined
-  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(MS_TENANT_ID)}/oauth2/v2.0/token`, {
-    method: 'POST',
-    body: new URLSearchParams({
-      client_id: MS_CLIENT_ID,
-      client_secret: MS_CLIENT_SECRET,
-      scope: 'https://graph.microsoft.com/.default',
-      grant_type: 'client_credentials',
-    }),
-  })
-  if (!res.ok) throw new Error(`graph_token_${res.status}`)
-  return ((await res.json()) as { access_token: string }).access_token
-}
 
 const titleCase = (name: string) => name.replace(/\b\p{L}/gu, (c) => c.toUpperCase())
 

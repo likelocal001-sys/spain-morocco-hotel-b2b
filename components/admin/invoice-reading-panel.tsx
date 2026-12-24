@@ -71,7 +71,7 @@ export function InvoiceReadingPanel({
       case 'rate':
         return { text: A.rate(t.rtRoom[c.type], m(c.system), c.invoice.map(m).join(', ')), fix: A.rateFix }
       case 'foc':
-        return { text: A.foc(c.system, c.invoice), fix: c.invoice < c.system ? A.focMissing : A.focExtra }
+        return { text: (c.place ? A.focBeds : A.foc)(c.system, c.invoice), fix: c.invoice < c.system ? A.focMissing : A.focExtra }
       case 'cityTax':
         return { text: A.cityTax(m(c.amount), c.persons, c.pax), fix: A.cityTaxFix }
       case 'extra':

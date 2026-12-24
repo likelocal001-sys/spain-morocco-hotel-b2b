@@ -34,12 +34,14 @@ export function focFree(rule: FocRule | undefined, rooms: RoomCounts, rates: Par
   if (!rule || count <= 0) return undefined
   const booked = TYPES.filter((k) => rooms[k] > 0)
   // The rule's room type (a single by default) when the group books it, else the cheapest room booked.
-  const want = rule.roomType ?? 'single'
+  const want = rule.place ? 'twin' : (rule.roomType ?? 'single')
   const type =
     rooms[want] > 0
       ? want
       : [...booked].sort((a, b) => (rates[a] ?? Infinity) - (rates[b] ?? Infinity))[0]
   if (!type) return undefined
+  // A free bed in a twin: two of them make a room, so as many as there are beds in the twins booked.
+  if (rule.place && type === 'twin') return { type, rooms: Math.min(count, rooms.twin * 2), place: true as const }
   return { type, rooms: Math.min(count, rooms[type]) }
 }
 
@@ -48,7 +50,8 @@ export interface StayBill {
   lines: { type: RoomType; rooms: number; rate: number; amount: number }[]
   /** rooms × rate × nights before the free rooms. */
   gross: number
-  foc?: { type: RoomType; rooms: number; amount: number }
+  /** Free rooms, or with `place` free beds in twins (half a twin each). */
+  foc?: { type: RoomType; rooms: number; amount: number; place?: boolean }
   /** After the free rooms, before VAT is added. */
   net: number
   /** VAT added because the rates were without it (worked on the whole amount). */
@@ -78,7 +81,8 @@ export function stayBill(
   const grossC = Object.values(lineCents).reduce((s, c) => s + (c ?? 0), 0)
   if (!(grossC > 0)) return undefined
   const free = focFree(terms?.foc, rooms, rates)
-  const focC = free ? toCents(rates[free.type] ?? 0) * free.rooms * nights : 0
+  // A free bed is half the twin's price, a free room the whole price.
+  const focC = free ? (free.place ? Math.round(toCents(rates[free.type] ?? 0) / 2) : toCents(rates[free.type] ?? 0)) * free.rooms * nights : 0
   const netC = grossC - focC
   const foc = free ? { ...free, amount: fromCents(focC) } : undefined
   if (!(terms && terms.vatIncluded === false)) return { nights, lines, gross: fromCents(grossC), foc, net: fromCents(netC), total: fromCents(netC) }

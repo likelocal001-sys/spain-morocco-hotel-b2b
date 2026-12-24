@@ -334,7 +334,7 @@ function GroupHotelBill({ reservation, hotel }: { reservation: Reservation; hote
                 {foc && (
                   <tr className="border-t text-success">
                     <td className="py-1" colSpan={3}>
-                      {t.sq.focLine(foc.rooms, t.rtRoom[foc.type])}
+                      {foc.place ? t.sq.focBedLine(foc.rooms) : t.sq.focLine(foc.rooms, t.rtRoom[foc.type])}
                     </td>
                     <td className="py-1 text-right font-mono">
                       − <Money amount={foc.amount} currency={cur} lang={lang} />

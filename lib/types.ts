@@ -653,6 +653,8 @@ export interface FocRule {
   basis?: 'rooms' | 'persons'
   /** The room given free (the guide's or driver's): a single unless the hotel says otherwise. */
   roomType?: RoomType
+  /** One bed in a twin is free, not a whole room ("1 free cada 25 pax en DBL"): half the twin's price. */
+  place?: boolean
   note?: string
 }
 

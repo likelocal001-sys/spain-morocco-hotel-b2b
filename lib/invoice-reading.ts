@@ -169,7 +169,7 @@ export function unverifiedAmounts(reading: InvoiceReading, sent: string): number
 export type ReadingCheck =
   | { kind: 'rooms'; type: RoomType; ok: boolean; system: number; invoice: number }
   | { kind: 'rate'; type: RoomType; ok: boolean; system: number; invoice: number[] }
-  | { kind: 'foc'; ok: boolean; system: number; invoice: number; type?: RoomType }
+  | { kind: 'foc'; ok: boolean; system: number; invoice: number; type?: RoomType; place?: boolean }
   | { kind: 'cityTax'; ok: false; amount: number; persons?: number; pax: number }
   | { kind: 'extra'; ok: false; label: string; amount: number }
   | { kind: 'payments'; ok: boolean; system: DepositPart[]; invoice: InvoiceReading['payments'] }
@@ -202,17 +202,31 @@ export function compareReading(reading: InvoiceReading, ctx: ReadingContext): Re
   // A line per night and one line for the stay both come down to room-nights, divided by the stay's nights.
   const roomNights = (l: ReadingLine) => (l.quantity ?? 1) * (l.nights ?? 1)
   const asRooms = (roomNightCount: number) => Math.round((roomNightCount / nights) * 100) / 100
+  // A free bed in a twin (FOC "en DBL"): the twin billed at half its price is that bed. Some hotels print the free
+  // person on a line of its own at 0 next to it: that line is not a room. Without a half-price twin, a twin at 0 is two beds.
+  const bed = bill.foc?.place && rates.twin !== undefined ? rates.twin : undefined
+  const isTwin = (l: ReadingLine) => l.roomType === 'twin'
+  const unit = (l: ReadingLine) => cents(l.unitPrice ?? l.amount / Math.max(1, roomNights(l)))
+  const halfTwin = (l: ReadingLine) => bed !== undefined && isTwin(l) && paid(l) && Math.abs(unit(l) - Math.round(cents(bed) / 2)) <= 1
+  const halves = asRooms(roomLines.filter(halfTwin).reduce((s, l) => s + roomNights(l), 0))
+  const zeroTwins = asRooms(roomLines.filter((l) => !paid(l) && isTwin(l)).reduce((s, l) => s + roomNights(l), 0))
+  /** Twins at 0 that only name the free person beside a half-price twin. */
+  const placeholders = bed !== undefined && halves > 0 ? Math.min(zeroTwins, halves) : 0
   const freeOnInvoice =
-    asRooms(roomLines.filter((l) => !paid(l)).reduce((s, l) => s + roomNights(l), 0)) +
-    reading.lines.filter((l) => l.kind === 'discount').reduce((s, l) => s + (l.quantity ?? 1), 0)
+    bed !== undefined
+      ? halves > 0
+        ? halves + (zeroTwins - placeholders) * 2
+        : zeroTwins * 2
+      : asRooms(roomLines.filter((l) => !paid(l)).reduce((s, l) => s + roomNights(l), 0)) +
+        reading.lines.filter((l) => l.kind === 'discount').reduce((s, l) => s + (l.quantity ?? 1), 0)
 
   for (const type of TYPES) {
     const lines = roomLines.filter((l) => l.roomType === type)
     if (!(rooms[type] > 0) && lines.length === 0) continue
-    const invoiceRooms = asRooms(lines.reduce((s, l) => s + roomNights(l), 0))
+    const invoiceRooms = asRooms(lines.reduce((s, l) => s + roomNights(l), 0)) - (type === 'twin' ? placeholders : 0)
     out.push({ kind: 'rooms', type, ok: invoiceRooms === (rooms[type] ?? 0), system: rooms[type] ?? 0, invoice: invoiceRooms })
     const rate = rates[type]
-    const charged = lines.filter(paid)
+    const charged = lines.filter((l) => paid(l) && !halfTwin(l))
     if (rate !== undefined && charged.length) {
       const price = (l: ReadingLine) => l.unitPrice ?? Math.round((l.amount / Math.max(1, roomNights(l))) * 100) / 100
       out.push({
@@ -227,7 +241,7 @@ export function compareReading(reading: InvoiceReading, ctx: ReadingContext): Re
   }
 
   const focSystem = bill.foc?.rooms ?? 0
-  if (focSystem > 0 || freeOnInvoice > 0) out.push({ kind: 'foc', ok: freeOnInvoice === focSystem, system: focSystem, invoice: freeOnInvoice, type: bill.foc?.type })
+  if (focSystem > 0 || freeOnInvoice > 0) out.push({ kind: 'foc', ok: freeOnInvoice === focSystem, system: focSystem, invoice: freeOnInvoice, type: bill.foc?.type, ...(bed !== undefined ? { place: true } : {}) })
 
   const taxLines = reading.lines.filter((l) => l.kind === 'cityTax')
   const taxAmount = taxLines.reduce((s, l) => s + cents(l.amount), 0) / 100

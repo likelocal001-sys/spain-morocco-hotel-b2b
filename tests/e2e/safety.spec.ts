@@ -17,6 +17,7 @@ async function fillQuote(
   await q.locator('#sq-single').fill(single)
   await q.locator('#sq-twin').fill(twin)
   await q.getByRole('radiogroup', { name: '이 견적 요금의 IVA (필수)' }).getByText('포함', { exact: true }).click()
+  await q.getByRole('radiogroup', { name: '이 견적 요금의 식사 (필수)' }).getByText('조식 포함 (BB)', { exact: true }).click()
   const dep = q.getByRole('radiogroup', { name: '디파짓 (필수)' })
   if (deposit) {
     await dep.getByText('있음', { exact: true }).click()

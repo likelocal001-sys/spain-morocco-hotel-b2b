@@ -2,7 +2,7 @@ import { daysUntil, nightsBetween, totalRooms } from './format'
 import { releaseDaysFor } from './release-terms'
 import type { Dict } from './i18n'
 import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
-import type { BusAccess, FocRule, Hotel, HotelBank, Lang, RoomCounts, StayNegotiation } from './types'
+import type { AttachedFile, BusAccess, CityTax, FocRule, Hotel, HotelBank, Lang, RoomCounts, RoomType, StayNegotiation } from './types'
 
 const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
 
@@ -231,3 +231,50 @@ export const gapLabels = (t: Dict): Record<HotelInfoGap, string> => ({
   foc: t.gapFoc,
   bus: t.gapBus,
 })
+
+/** Terms from a hotel's email for one booking, to fill a hotel record that has none. */
+export interface FillTerms {
+  rates: Partial<Record<RoomType, number>>
+  vatIncluded?: boolean
+  board?: 'ro' | 'bb' | 'hb'
+  foc?: FocRule
+  focNone?: boolean
+  cityTax?: CityTax
+  evidence?: AttachedFile
+}
+
+export type FilledField = 'rates' | 'vat' | 'board' | 'foc' | 'cityTax'
+
+/**
+ * The hotel record with only its EMPTY price fields filled from this booking's email (never overwriting what it
+ * has): its usual rates, VAT, meals, FOC and city tax. Undefined when nothing was empty.
+ */
+export function fillEmptyHotelTerms(h: Hotel, e: FillTerms): { hotel: Hotel; filled: FilledField[] } | undefined {
+  const patch: Partial<Hotel> = {}
+  const filled: FilledField[] = []
+  const rates = Object.fromEntries(Object.entries(e.rates).filter(([, v]) => typeof v === 'number' && v > 0))
+  if (!((h.rates?.twin ?? 0) > 0) && Object.keys(rates).length) {
+    patch.rates = { ...h.rates, ...rates }
+    if (!h.ratesEvidence && e.evidence) patch.ratesEvidence = e.evidence
+    filled.push('rates')
+  }
+  if (h.ratesIncludeVat == null && e.vatIncluded != null) {
+    patch.ratesIncludeVat = e.vatIncluded
+    filled.push('vat')
+  }
+  if (h.ratesIncludeBreakfast == null && e.board) {
+    patch.ratesIncludeBreakfast = e.board !== 'ro'
+    if (e.board === 'hb') patch.ratesIncludeDinner = true
+    filled.push('board')
+  }
+  if (!h.foc && !h.focNone && (e.focNone || (e.foc && e.foc.every > 0 && e.foc.free > 0))) {
+    if (e.focNone) patch.focNone = true
+    else patch.foc = { ...e.foc! }
+    filled.push('foc')
+  }
+  if (!h.cityTax && e.cityTax) {
+    patch.cityTax = { ...e.cityTax }
+    filled.push('cityTax')
+  }
+  return filled.length ? { hotel: { ...h, ...patch }, filled } : undefined
+}

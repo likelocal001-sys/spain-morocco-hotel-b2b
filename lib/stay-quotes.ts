@@ -106,7 +106,7 @@ export function sortQuotes<Q extends Pick<StayQuote, 'rates' | 'createdAt'>>(quo
 export function chooseQuotePatch(
   r: Reservation,
   stayId: string,
-  quote: Pick<StayQuote, 'hotelId' | 'rates'> & Partial<Pick<StayQuote, 'deposit' | 'vatIncluded' | 'foc'>>,
+  quote: Pick<StayQuote, 'hotelId' | 'rates'> & Partial<Pick<StayQuote, 'deposit' | 'vatIncluded' | 'board' | 'foc'>>,
   hotelById: (id?: string) => Hotel | undefined,
   by: StaffRef,
   at = new Date().toISOString(),
@@ -137,6 +137,7 @@ export function chooseQuotePatch(
           : {}),
       // The VAT and free-room rule of this group's answer, until step 4's conditions email replaces them.
       ...(!current.quote && quote.vatIncluded != null ? { vatIncluded: quote.vatIncluded } : {}),
+      ...(!current.quote && quote.board ? { board: quote.board } : {}),
       ...(!current.quote && quote.foc ? { foc: { every: quote.foc.every, free: quote.foc.free }, focNone: undefined } : {}),
       ratesSource: 'candidate' as const,
     },
@@ -156,16 +157,18 @@ export type QuoteDiff =
   | { code: 'vat'; quoted: boolean; typed: boolean }
   | { code: 'foc'; quoted?: { every: number; free: number }; typed?: { every: number; free: number } }
   | { code: 'deposit'; quoted: number; typed: number }
+  | { code: 'board'; quoted: QuoteBoard; typed: QuoteBoard }
 
 export function quoteDiffs(
   typed: {
     rates: Partial<Record<RoomType, number>>
     vatIncluded?: boolean
+    board?: QuoteBoard
     foc?: { every: number; free: number }
     focNone?: boolean
     deposit?: number
   },
-  quote: Pick<StayQuote, 'rates' | 'vatIncluded' | 'foc' | 'deposit'> | undefined,
+  quote: Pick<StayQuote, 'rates' | 'vatIncluded' | 'board' | 'foc' | 'deposit'> | undefined,
   used: RoomType[],
 ): QuoteDiff[] {
   if (!quote) return []
@@ -180,6 +183,7 @@ export function quoteDiffs(
   const tf = typed.focNone ? undefined : typed.foc && typed.foc.every > 0 && typed.foc.free > 0 ? typed.foc : undefined
   if (quote.foc && (typed.focNone || tf) && (!tf || tf.every !== quote.foc.every || tf.free !== quote.foc.free))
     out.push({ code: 'foc', quoted: quote.foc, typed: tf && { every: tf.every, free: tf.free } })
+  if (quote.board && typed.board && quote.board !== typed.board) out.push({ code: 'board', quoted: quote.board, typed: typed.board })
   if (quote.deposit != null && typed.deposit != null && quote.deposit !== typed.deposit)
     out.push({ code: 'deposit', quoted: quote.deposit, typed: typed.deposit })
   return out

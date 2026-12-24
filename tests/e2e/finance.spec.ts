@@ -29,7 +29,7 @@ async function book(id: string, checkIn: string) {
 
 async function sendCharge(ops: Page, group: string, amount: string) {
   const card = ops.getByRole('region', { name: 'Hotel Prueba' })
-  await card.getByRole('listitem').filter({ hasText: group }).getByRole('button', { name: '호텔 최종 금액 전달' }).click()
+  await card.getByRole('row').filter({ hasText: group }).getByRole('button', { name: '호텔 최종 금액 전달' }).click()
   const dialog = ops.getByRole('dialog')
   await dialog.getByLabel('호텔 최종 금액 (€)').fill(amount)
   await dialog.getByLabel('호텔 인보이스 (필수)', { exact: true }).setInputFiles(pdf('invoice.pdf'))
@@ -83,7 +83,7 @@ test.describe('finance members and hotel credit', () => {
     await expect(agency.getByRole('alertdialog').filter({ hasText: '호텔 최종 금액 확인 요청' })).toHaveCount(0)
     const card = fin.getByRole('region', { name: 'Hotel Prueba' })
     // "송금 완료": today's date is already filled in; no receipt to upload, nothing is emailed.
-    const claim = card.getByRole('listitem').filter({ hasText: 'Claim Group' })
+    const claim = card.getByRole('row').filter({ hasText: 'Claim Group' })
     await claim.getByRole('button', { name: '송금 완료' }).click()
     const pay = card.getByRole('group', { name: '송금 완료' })
     await expect(pay.getByLabel('송금일')).toHaveValue(today())
@@ -112,7 +112,7 @@ test.describe('finance members and hotel credit', () => {
     await agency.reload()
     await agency.getByRole('alertdialog').getByRole('button', { name: '재경에서 확인' }).click()
     await fin.getByRole('button', { name: '금액 확인' }).click()
-    await card.getByRole('listitem').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 완료' }).click()
+    await card.getByRole('row').filter({ hasText: 'Conflict Group' }).getByRole('button', { name: '송금 완료' }).click()
     await expect(pay).toContainText(/이 호텔은 크레딧이 .*200.* 남았습니다/)
     await expect(pay.getByRole('textbox', { name: /크레딧 사용/ })).toHaveValue('200')
     await expect(pay.getByLabel('송금액 (€)')).toHaveValue('300')
@@ -184,7 +184,17 @@ test.describe('finance members and hotel credit', () => {
     await expect(row).toContainText('호텔 확정 기한')
     await expect(row.getByRole('button', { name: /인보이스 보기/ })).toBeVisible()
     await expect(row).toContainText('미납')
-    await page.screenshot({ path: 'test-results/deposits.png' })
+    // Under the amount: the rooms, each type's rate × rooms × nights, and the total.
+    const rooms = row.getByTestId('room-breakdown')
+    await expect(rooms).toContainText('(S × 1) + (D × 10) = 11실 · 2박')
+    await expect(rooms).toContainText('S 싱글 €80.00 × 1실 × 2박 = €160.00')
+    await expect(rooms).toContainText('D 트윈 €100.00 × 10실 × 2박 = €2,000.00')
+    await expect(rooms).toContainText('객실 총액 €2,160.00')
+    // The hotel's settlement below has the same: the invoice and the rooms.
+    const settle = page.getByRole('dialog').getByRole('region', { name: 'Hotel Prueba' }).getByRole('row').filter({ hasText: 'Claim Group' })
+    await expect(settle.getByRole('button', { name: '인보이스 보기' })).toBeVisible()
+    await expect(settle.getByTestId('room-breakdown')).toContainText('객실 총액 €2,160.00')
+    await page.screenshot({ path: 'test-results/deposits.png', fullPage: true })
     await row.getByRole('button', { name: '송금 완료' }).click()
     const form = table.getByRole('group', { name: /송금/ })
     await expect(form.getByLabel(/금액/).first()).toHaveValue('648')

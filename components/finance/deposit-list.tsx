@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { CheckCheck, Mail, Receipt, Wallet } from 'lucide-react'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { PayDone, type BookedStay } from '@/components/finance/ledger-views'
+import { RoomBreakdown } from '@/components/finance/room-breakdown'
 import { useMoneyText } from '@/components/money'
 import { Button } from '@/components/ui/button'
 import { depositLines, type DepositLine } from '@/lib/deposits'
@@ -105,6 +106,7 @@ export function DepositList({
                         ) : (
                           <span className="text-muted-foreground">{t.fin.depNoAmount}</span>
                         )}
+                        <RoomBreakdown reservation={l.reservation} stay={l.stay} hotelId={l.hotelId} className="items-end whitespace-nowrap text-right" />
                       </td>
                       <td className="px-2 py-1.5">
                         {l.deadline ? (

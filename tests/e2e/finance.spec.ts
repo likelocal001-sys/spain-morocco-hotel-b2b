@@ -212,3 +212,45 @@ test.describe('finance members and hotel credit', () => {
     await expect(page.getByRole('button', { name: /재경 · 호텔 정산 열기/ })).toHaveCount(0)
   })
 })
+
+test('a staff member answers finance about a disputed amount from the notice (the ledger tab is the manager\'s)', async ({ browser }) => {
+  await book('E2E-2', '2027-03-10')
+  const before = await mock('/__state')
+  const at = new Date().toISOString()
+  await mock('/__set', {
+    hotel_ledger: [
+      {
+        id: 1, agency_id: 'ag-1', hotel_id: 'h-e2e', hotel_name: 'Hotel Prueba', reservation_id: 'E2E-2', stay_id: 'E2E-2-s1',
+        group_name: 'Claim Group', check_in: '2027-03-10', city: 'Madrid', kind: 'charge', amount: 1278, credit_used: 0, status: 'disputed',
+        files: [{ name: 'invoice.pdf', path: 'evidence/e2e-hotel.png', size: 10 }], agreement_files: [], note: null, created_by: null,
+        created_by_name: 'Said', created_at: at, decided_by: null, decided_by_name: 'Agency Kim', decided_at: at,
+        decide_note: '디파짓 €383.40을 이미 보냈으니 남은 금액은 €894.60입니다.', paid_on: null,
+      },
+    ],
+    notifications: [
+      ...before.notifications,
+      { id: 900, user_id: '33333333-3333-4333-8333-333333333333', reservation_id: 'E2E-2', kind: 'ledger_disputed', detail: { group: 'Claim Group', checkIn: '2027-03-10', stay: 'E2E-2-s1', city: 'Madrid', amount: 1278, note: '디파짓 €383.40을 이미 보냈으니 남은 금액은 €894.60입니다.' }, created_at: at, read_at: null },
+    ],
+  })
+  const ctx = await browser.newContext()
+  await ctx.addInitScript(() => sessionStorage.setItem('ops-tab', 'todo'))
+  await signIn(ctx, 'staff')
+  const page = await ctx.newPage()
+  await page.goto('/')
+  // The clock-in reminder first (under a modal it is aria-hidden: found with hidden elements included).
+  const later = page.getByRole('dialog', { name: '아직 출근을 누르지 않았습니다', includeHidden: true }).getByRole('button', { name: /나중에/, includeHidden: true })
+  await later.waitFor()
+  await later.dispatchEvent('click')
+  await page.getByRole('button', { name: '정산·크레딧 열기' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Claim Group · 호텔 정산' })
+  await expect(dialog).toContainText('남은 금액은 €894.60입니다')
+  await expect(dialog.getByRole('button', { name: '예약 작업 열기 (인보이스 올리기)' })).toBeVisible()
+  await dialog.getByLabel('재경팀에 보낼 답변').fill('디파짓은 호텔 금액에서 빠지지 않습니다. 디파짓 정산 후 남은 금액을 보내주세요.')
+  await dialog.getByRole('button', { name: '답변 보내고 다시 확인 요청' }).click()
+  await expect
+    .poll(async () => (await mock('/__state')).hotel_ledger[0])
+    .toMatchObject({ status: 'pending', note: '디파짓은 호텔 금액에서 빠지지 않습니다. 디파짓 정산 후 남은 금액을 보내주세요.' })
+  await expect(dialog).toContainText('운영팀 답변')
+  await expect.poll(async () => (await mock('/__state')).notifications.find((n: { id: number }) => n.id === 900).read_at).not.toBeNull()
+  await ctx.close()
+})

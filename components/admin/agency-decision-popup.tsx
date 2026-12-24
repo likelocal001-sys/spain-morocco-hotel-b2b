@@ -5,6 +5,7 @@ import { CheckCheck, ChevronDown, ClipboardCheck, ShieldCheck, Landmark, Message
 import { toast } from 'sonner'
 import { HotelTalkDialog } from '@/components/hotel-talk'
 import { NegotiationWorkspace } from '@/components/admin/negotiation-workspace'
+import { StayLedgerDialog } from '@/components/finance/stay-ledger-dialog'
 import { Button } from '@/components/ui/button'
 import { cityCurrency } from '@/lib/currency'
 import { useMoneyText } from '@/components/money'
@@ -61,6 +62,7 @@ export function AgencyDecisionPopup({ embedded = false, stacked = false }: { emb
   const [chat, setChat] = useState<string | null>(null)
   // A Moroccan hotel the manager checks: its workspace opens right here.
   const [workspace, setWorkspace] = useState<string | null>(null)
+  const [settlement, setSettlement] = useState<{ reservationId: string; stayId?: string } | null>(null)
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('unsupported')
 
   useEffect(() => {
@@ -140,6 +142,16 @@ export function AgencyDecisionPopup({ embedded = false, stacked = false }: { emb
           onClose={() => setWorkspace(null)}
           onConfirm={() => setWorkspace(null)}
           onEmail={() => setWorkspace(null)}
+        />
+      )}
+      {settlement && !workspace && (
+        <StayLedgerDialog
+          {...settlement}
+          onClose={() => setSettlement(null)}
+          onOpenBooking={() => {
+            setWorkspace(settlement.reservationId)
+            setSettlement(null)
+          }}
         />
       )}
     </>
@@ -237,7 +249,15 @@ export function AgencyDecisionPopup({ embedded = false, stacked = false }: { emb
                     {reopen ? t.talkAckReopen : t.decisionPopupAck}
                   </Button>
                   {ledger && (
-                    <Button size="sm" onClick={() => window.dispatchEvent(new Event(OPEN_FINANCE_EVENT))}>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        // Operations: this stay's settlement right here (the ledger tab is the manager's).
+                        agency || !n.reservationId
+                          ? window.dispatchEvent(new Event(OPEN_FINANCE_EVENT))
+                          : setSettlement({ reservationId: n.reservationId, stayId: n.detail.stay })
+                      }
+                    >
                       <Landmark aria-hidden="true" />
                       {agency ? t.fin.popupOpen : t.fin.popupOpenOps}
                     </Button>

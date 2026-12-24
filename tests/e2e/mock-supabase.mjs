@@ -280,8 +280,8 @@ function ledgerInvoiceCharges(row) {
     const old = state.hotel_ledger.filter((e) => e.reservation_id === row.id && e.stay_id === stay.id && e.kind === 'charge' && e.status !== 'void').at(-1)
     if (old) {
       // A newer invoice takes the place of the one finance has not confirmed yet.
-      if (old.status === 'pending' && old.created_by == null && (old.amount !== Math.round(total * 100) / 100 || JSON.stringify(old.files) !== JSON.stringify(files)))
-        Object.assign(old, { amount: Math.round(total * 100) / 100, files, created_by_name: chk.byName ?? null })
+      if (['pending', 'disputed'].includes(old.status) && old.created_by == null && (old.amount !== Math.round(total * 100) / 100 || JSON.stringify(old.files) !== JSON.stringify(files)))
+        Object.assign(old, { amount: Math.round(total * 100) / 100, files, status: 'pending', created_by_name: chk.byName ?? null })
       continue
     }
     const st = ledgerStay(row.id, stay.id)
@@ -746,6 +746,13 @@ async function handle(req, res) {
         if (entry.kind !== 'charge' || entry.status !== 'pending') return fail('already decided')
         if (!args.p_ok && !String(args.p_note ?? '').trim()) return fail('note required')
         Object.assign(entry, { status: args.p_ok ? 'confirmed' : 'disputed', decided_by: user.id, decided_by_name: user.full_name, decided_at: new Date().toISOString(), decide_note: args.p_note ?? null })
+        return send(res, 200, null)
+      }
+      if (rpc[1] === 'ledger_answer_dispute') {
+        if (!ops) return fail('operations only')
+        if (!String(args.p_note ?? '').trim()) return fail('an answer is required')
+        if (entry?.kind !== 'charge' || entry.status !== 'disputed') return fail('not disputed')
+        Object.assign(entry, { status: 'pending', note: String(args.p_note).trim() })
         return send(res, 200, null)
       }
       if (rpc[1] === 'ledger_add_payment') {

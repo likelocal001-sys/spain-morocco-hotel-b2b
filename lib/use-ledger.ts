@@ -99,6 +99,16 @@ export function useLedger() {
       ),
     addAdjust: (agencyId: string, hotelId: string, amount: number, files: AttachedFile[], note: string) =>
       call('ledger_add_adjust', { p_agency: agencyId, p_hotel: hotelId, p_amount: amount, p_files: files, p_note: note }, t.fin.adjustSaved),
+    /** Operations answer finance's problem: the charge goes back to them to check. */
+    answerDispute: async (id: number, note: string) => {
+      const done = await call('ledger_answer_dispute', { p_id: id, p_note: note }, t.fin.sdSent)
+      const e = entries.find((x) => x.id === id)
+      const ids = notifications
+        .filter((n) => n.kind === 'ledger_disputed' && !n.readAt && e && n.reservationId === e.reservationId && n.detail.stay === e.stayId)
+        .map((n) => n.id)
+      if (done && ids.length) markNotificationsRead(ids)
+      return done
+    },
     voidEntry: (id: number, note: string) => call('ledger_void', { p_id: id, p_note: note }, t.fin.voided),
   }
 }

@@ -2,7 +2,7 @@ import { daysUntil, nightsBetween, totalRooms } from './format'
 import { releaseDaysFor } from './release-terms'
 import type { Dict } from './i18n'
 import { FALLBACK_FX, hotelCurrency, moneyText, type FxRate } from './currency'
-import type { BusAccess, FocRule, Hotel, HotelBank, Lang, RoomCounts } from './types'
+import type { BusAccess, FocRule, Hotel, HotelBank, Lang, RoomCounts, StayNegotiation } from './types'
 
 const span = (from?: string, to?: string) => (from || to ? `${from || '…'}–${to || '…'}` : '')
 
@@ -190,6 +190,27 @@ export function hotelInfoGaps(h: Hotel): HotelInfoGap[] {
 export const PRICE_GAPS: HotelInfoGap[] = ['rates', 'ratesBasis', 'vat', 'foc', 'cityTax']
 
 export const priceGaps = (h: Hotel) => hotelInfoGaps(h).filter((g) => PRICE_GAPS.includes(g))
+
+/**
+ * The price terms still unknown for one booking: the hotel's sheet, or this booking's own quote (rates, VAT, FOC,
+ * city tax from the hotel's email). Hotels change prices from group to group, so the booking's quote is enough.
+ */
+export function stayPriceGaps(
+  h: Hotel,
+  n?: Pick<StayNegotiation, 'rates' | 'rate' | 'vatIncluded' | 'foc' | 'focNone' | 'cityTax' | 'quote' | 'ratesSource'>,
+): HotelInfoGap[] {
+  const hasRates = Boolean(n?.rate) || Object.values(n?.rates ?? {}).some((v) => (v ?? 0) > 0)
+  return priceGaps(h).filter(
+    (g) =>
+      !(
+        (g === 'rates' && hasRates) ||
+        (g === 'ratesBasis' && (n?.quote || n?.ratesSource === 'candidate')) ||
+        (g === 'vat' && n?.vatIncluded != null) ||
+        (g === 'foc' && (n?.foc || n?.focNone)) ||
+        (g === 'cityTax' && n?.cityTax)
+      ),
+  )
+}
 
 export const gapLabels = (t: Dict): Record<HotelInfoGap, string> => ({
   address: t.gapAddress,

@@ -62,7 +62,7 @@ import { gradeNeed, openConditions, securingBreaks } from '@/lib/conditions'
 import { AssigneeControl, HandleGuard } from './assignee'
 import { canHandle, canHandleStay, canWork } from '@/lib/assignee'
 import { HotelTermsPanel } from './hotel-terms'
-import { byHotelName, gapLabels, hotelComplete, hotelInfoGaps, priceGaps } from '@/lib/hotel-terms'
+import { byHotelName, gapLabels, hotelComplete, hotelInfoGaps, priceGaps, stayPriceGaps } from '@/lib/hotel-terms'
 import { ClientProofPanel } from '@/components/client-proof'
 import { assignHotelPatch, MIN_PLAUSIBLE_RATE, runNightsToFollow } from '@/lib/inquiries'
 import { banFor, banLabel } from '@/lib/hotel-bans'
@@ -556,10 +556,11 @@ function StayCard({
   // A 5★ / Parador condition this hotel would leave impossible: its block may not be secured.
   const breaks = hotel && !secured ? securingBreaks(reservation, hotelById, { [stay.id]: hotel.id }) : []
   const condText = breaks.length ? t.condBreaks(breaks.map((c) => gradeNeed(c, t, lang)).join(', ')) : ''
-  // Without its price terms the system cannot tell what the hotel will invoice: no block until they are entered.
-  const missingPrice = hotel && !secured ? priceGaps(hotel) : []
-  const priceText = missingPrice.length ? t.priceGapsBlock(missingPrice.map((g) => gapLabels(t)[g]).join(', ')) : ''
-  const breaksText = condText || priceText
+  // Price terms the hotel's sheet lacks are taken from this booking's quote, and step 4 asks for the rest from
+  // the hotel's conditions email (rates, VAT, FOC, city tax): a hotel without them on file can still be blocked.
+  const missingPrice = hotel && !secured ? stayPriceGaps(hotel, negotiation) : []
+  const priceText = missingPrice.length ? t.priceGapsNote(missingPrice.map((g) => gapLabels(t)[g]).join(', ')) : ''
+  const breaksText = condText
   const [quoting, setQuoting] = useState(false)
   // Step 5: the invoice just attached (or the one there), waiting for its total to be checked.
   const [invoicing, setInvoicing] = useState<CheckRecord | null>(null)
@@ -884,6 +885,11 @@ function StayCard({
           {breaksText && (
             <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive">
               {breaksText}
+            </p>
+          )}
+          {priceText && (
+            <p role="note" className="rounded-md border border-warning/60 bg-warning/10 px-2.5 py-1.5 text-xs font-medium">
+              {priceText}
             </p>
           )}
           {hotel && negotiation.quote && !secured && (

@@ -106,7 +106,7 @@ export function sortQuotes<Q extends Pick<StayQuote, 'rates' | 'createdAt'>>(quo
 export function chooseQuotePatch(
   r: Reservation,
   stayId: string,
-  quote: Pick<StayQuote, 'hotelId' | 'rates'> & Partial<Pick<StayQuote, 'deposit'>>,
+  quote: Pick<StayQuote, 'hotelId' | 'rates'> & Partial<Pick<StayQuote, 'deposit' | 'vatIncluded' | 'foc'>>,
   hotelById: (id?: string) => Hotel | undefined,
   by: StaffRef,
   at = new Date().toISOString(),
@@ -135,6 +135,9 @@ export function chooseQuotePatch(
         : quote.deposit != null && !current.quote
           ? { deposit: quote.deposit }
           : {}),
+      // The VAT and free-room rule of this group's answer, until step 4's conditions email replaces them.
+      ...(!current.quote && quote.vatIncluded != null ? { vatIncluded: quote.vatIncluded } : {}),
+      ...(!current.quote && quote.foc ? { foc: { every: quote.foc.every, free: quote.foc.free }, focNone: undefined } : {}),
       ratesSource: 'candidate' as const,
     },
   }
@@ -145,4 +148,39 @@ export function chooseQuotePatch(
 export function blockShortfall(q: Pick<StayQuote, 'blockRooms'>, rooms: RoomCounts) {
   const need = rooms.single + rooms.twin + rooms.triple
   return q.blockRooms == null ? 0 : Math.max(0, need - q.blockRooms)
+}
+
+/** Where the conditions typed at step 4 differ from the answer chosen in the comparison table. */
+export type QuoteDiff =
+  | { code: 'rate'; type: RoomType; quoted: number; typed: number }
+  | { code: 'vat'; quoted: boolean; typed: boolean }
+  | { code: 'foc'; quoted?: { every: number; free: number }; typed?: { every: number; free: number } }
+  | { code: 'deposit'; quoted: number; typed: number }
+
+export function quoteDiffs(
+  typed: {
+    rates: Partial<Record<RoomType, number>>
+    vatIncluded?: boolean
+    foc?: { every: number; free: number }
+    focNone?: boolean
+    deposit?: number
+  },
+  quote: Pick<StayQuote, 'rates' | 'vatIncluded' | 'foc' | 'deposit'> | undefined,
+  used: RoomType[],
+): QuoteDiff[] {
+  if (!quote) return []
+  const out: QuoteDiff[] = []
+  for (const type of used) {
+    const q = quote.rates[type]
+    const v = typed.rates[type]
+    if (q != null && v != null && Math.abs(q - v) > 0.004) out.push({ code: 'rate', type, quoted: q, typed: v })
+  }
+  if (quote.vatIncluded != null && typed.vatIncluded != null && quote.vatIncluded !== typed.vatIncluded)
+    out.push({ code: 'vat', quoted: quote.vatIncluded, typed: typed.vatIncluded })
+  const tf = typed.focNone ? undefined : typed.foc && typed.foc.every > 0 && typed.foc.free > 0 ? typed.foc : undefined
+  if (quote.foc && (typed.focNone || tf) && (!tf || tf.every !== quote.foc.every || tf.free !== quote.foc.free))
+    out.push({ code: 'foc', quoted: quote.foc, typed: tf && { every: tf.every, free: tf.free } })
+  if (quote.deposit != null && typed.deposit != null && quote.deposit !== typed.deposit)
+    out.push({ code: 'deposit', quoted: quote.deposit, typed: typed.deposit })
+  return out
 }

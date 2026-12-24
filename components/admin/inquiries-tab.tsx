@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { canHandleStay, staffRef } from '@/lib/assignee'
 import { formatMonth, formatShortDate, getStays, nightsBetween } from '@/lib/format'
 import { paxLine, stayPeticiones } from '@/lib/hotel-emails'
-import { byHotelName, gapLabels, priceGaps } from '@/lib/hotel-terms'
+import { byHotelName, gapLabels, stayPriceGaps } from '@/lib/hotel-terms'
 import { cityLabel } from '@/lib/i18n'
 import { banFor, banLabel, isBanned } from '@/lib/hotel-bans'
 import { approvalState, confirmDeadline, daysToConfirm } from '@/lib/hotel-approval'
@@ -1056,7 +1056,15 @@ function BlockProofPanel({ city, scope }: { city: string | null; scope: 'mine' |
     }
     // A hotel without its price terms is never blocked: the system could not tell what it will invoice.
     const hotel = hotelById(target.hotelId)
-    const missing = hotel ? priceGaps(hotel) : []
+    const missing = hotel
+      ? [
+          ...new Set(
+            list
+              .filter(({ stay }) => target.stayIds.includes(stay.id))
+              .flatMap(({ r, stay }) => stayPriceGaps(hotel, r.negotiation?.[stay.id])),
+          ),
+        ]
+      : []
     if (missing.length) {
       return void toast.error(`${hotel!.nameEs}: ${t.priceGapsBlock(missing.map((g) => gapLabels(t)[g]).join(', '))}`, { duration: 12000 })
     }

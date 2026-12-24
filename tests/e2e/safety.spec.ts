@@ -2106,8 +2106,14 @@ test.describe('hotel invoice', () => {
     await expect
       .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].checks.invoiceReceived?.evidence?.path)
       .toMatch(/^evidence\//)
+    // The checked total is the hotel's amount for the agency's finance, waiting for their check.
+    await expect
+      .poll(async () => (await mock('/__state')).hotel_ledger.filter((e: { kind: string; reservation_id: string }) => e.kind === 'charge' && e.reservation_id === 'E2E-2'))
+      .toMatchObject([{ stay_id: 'E2E-2-s1', amount: 2200, status: 'pending' }])
 
     // The agency opens it.
+    const before = await mock('/__state')
+    await mock('/__set', { profiles: before.profiles.map((p: { email: string }) => (p.email === 'agency@test.local' ? { ...p, finance: true } : p)) })
     const agencyContext = await browser.newContext()
     await signIn(agencyContext, 'agency')
     const agency = await agencyContext.newPage()
@@ -2117,6 +2123,12 @@ test.describe('hotel invoice', () => {
     await agency.getByRole('dialog').getByRole('button', { name: '인보이스 보기' }).click()
     // The stand-in storage serves one sample file; the download itself is what matters here.
     expect(await download).toBeTruthy()
+    await agency.keyboard.press('Escape')
+    // Finance: the hotel's amount and its invoice in the hotel's settlement.
+    await agency.getByRole('button', { name: /재경 · 호텔 정산 열기/ }).click()
+    const line = agency.getByRole('dialog').getByRole('region', { name: 'Hotel Prueba' }).getByRole('listitem').filter({ hasText: 'Claim Group' })
+    await expect(line).toContainText('€2,200.00 (확인 필요)')
+    await expect(line.getByRole('button', { name: '인보이스 보기' })).toBeVisible()
     await agencyContext.close()
   })
 })

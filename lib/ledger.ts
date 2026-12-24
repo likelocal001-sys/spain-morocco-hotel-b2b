@@ -52,6 +52,8 @@ export interface StaySettlement {
   /** Paid beyond the bill: credit it left. */
   excess: number
   pendingCharges: number
+  /** The amount of the charges waiting for the agency's finance member (the checked invoice). */
+  pendingAmount: number
 }
 
 export interface HotelBalance {
@@ -102,8 +104,12 @@ export function hotelBalances(entries: LedgerEntry[]): HotelBalance[] {
           due: 0,
           excess: 0,
           pendingCharges: 0,
+          pendingAmount: 0,
         } satisfies StaySettlement)
-      if (e.kind === 'charge' && e.status === 'pending') s.pendingCharges++
+      if (e.kind === 'charge' && e.status === 'pending') {
+        s.pendingCharges++
+        s.pendingAmount = cents(s.pendingAmount + e.amount)
+      }
       if (e.status === 'confirmed') {
         if (e.kind === 'charge') {
           s.charged += e.amount

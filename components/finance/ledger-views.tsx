@@ -185,6 +185,7 @@ export function HotelLedgerCard({
                 ? t.fin.stDue(money(s.due, cur, lang))
                 : t.fin.stSettled
             const key = `${b.reservation.id}-${b.stay.id}`
+            const invoice = stayInvoice(b)
             // The last transfer recorded for this stay.
             const lastPaid = balance?.entries.find(
               (e) => e.kind === 'payment' && e.status === 'confirmed' && e.reservationId === b.reservation.id && e.stayId === b.stay.id,
@@ -201,8 +202,12 @@ export function HotelLedgerCard({
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-mono tabular-nums">
-                      {t.fin.charged} {s?.settled ? money(s.charged, cur, lang) : '—'} · {t.fin.paid} {money((s?.paid ?? 0) + (s?.applied ?? 0), cur, lang)}
+                      {t.fin.charged}{' '}
+                      {s?.settled ? money(s.charged, cur, lang) : s?.pendingCharges ? t.fin.chargedPending(money(s.pendingAmount, cur, lang)) : '—'} · {t.fin.paid}{' '}
+                      {money((s?.paid ?? 0) + (s?.applied ?? 0), cur, lang)}
                     </span>
+                    {/* The hotel's invoice, to check before paying. */}
+                    {invoice.length > 0 && <EvidenceLinks files={invoice} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />}
                     <Badge variant={s?.settled && s.due > 0 ? 'destructive' : 'secondary'} className="text-[10px]">
                       {status}
                     </Badge>

@@ -203,3 +203,22 @@ export function hotelBill(r: Reservation, hotel: Hotel, { bookedOnly = false }: 
   const total = Math.round(stays.reduce((sum, s) => sum + s.total, 0) * 100) / 100
   return { stays, total, complete: stays.every((s) => s.complete) }
 }
+
+/** The hotel asks for a deposit before the stay (at the % the agency confirmed, else the quote's). */
+export function stayHasDeposit(r: Pick<Reservation, 'hotelApprovals' | 'negotiation'>, stay: Pick<Stay, 'id' | 'hotelId'>): boolean {
+  const n = r.negotiation?.[stay.id]
+  const approval = r.hotelApprovals?.[stay.id]
+  const percent = (approval?.hotelId === stay.hotelId ? approval?.deposit : undefined) ?? n?.deposit ?? 0
+  return percent > 0 || Boolean(n?.depositSchedule?.some((p) => p.percent > 0))
+}
+
+/**
+ * A hotel without a deposit sends its proforma only once it has the final rooming list: it is not asked for one
+ * before the agency gives it to us (the rooming list uploaded, or applied at every hotel).
+ */
+export function proformaWaitsForRooming(
+  r: Pick<Reservation, 'hotelApprovals' | 'negotiation' | 'roomingList' | 'roomsFinal'>,
+  stay: Pick<Stay, 'id' | 'hotelId'>,
+): boolean {
+  return !stayHasDeposit(r, stay) && !r.roomingList && !r.roomsFinal
+}

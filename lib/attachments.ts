@@ -33,7 +33,8 @@ export const ATTACHMENT_EXTENSIONS: Record<AttachmentFolder, string[]> = {
   rooming: ['xlsx', 'xls', 'pdf'],
   voucher: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
   // Screenshots of hotel / agency emails that prove a checklist step was really done.
-  evidence: ['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+  // Hotel invoices may come as Word documents.
+  evidence: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'doc', 'docx'],
   // The agency's order Excel (수배서), linked from every booking imported from it.
   order: ['xlsx'],
   // Bank receipts and hotel emails uploaded by an agency's finance members.

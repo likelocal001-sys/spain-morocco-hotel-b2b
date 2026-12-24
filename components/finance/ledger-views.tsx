@@ -14,7 +14,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { formatShortDate, toISODate } from '@/lib/format'
 import { cityCurrency, currencyLabel } from '@/lib/currency'
 import { useMoneyText } from '@/components/money'
-import { recordFiles } from '@/lib/hotel-approval'
+import { invoiceVersions, recordFiles } from '@/lib/hotel-approval'
+import { InvoiceVersionLinks } from '@/components/invoice-versions'
 import { cityLabel } from '@/lib/i18n'
 import { paymentPlan, type HotelBalance, type LedgerEntry } from '@/lib/ledger'
 import { useApp } from '@/lib/store'
@@ -224,7 +225,7 @@ export function HotelLedgerCard({
                       <td className="px-2 py-1.5">
                         {/* The hotel's invoice, to check before paying. */}
                         {invoice.length > 0 ? (
-                          <EvidenceLinks files={invoice} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+                          <InvoiceVersionLinks versions={invoiceVersions(b.reservation.negotiation?.[b.stay.id])} city={b.stay.city} className="text-xs" />
                         ) : (
                           <span className="text-[10px] text-muted-foreground">{t.fin.depNoInvoice}</span>
                         )}
@@ -336,7 +337,11 @@ export function PendingCharges({ entries, ledger, stays }: { entries: LedgerEntr
                     {b && <RoomBreakdown reservation={b.reservation} stay={b.stay} hotelId={b.hotelId} className="items-end whitespace-nowrap text-right" />}
                   </td>
                   <td className="px-2 py-1.5">
-                    <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+                    {b && invoiceVersions(b.reservation.negotiation?.[b.stay.id]).length > 0 ? (
+                      <InvoiceVersionLinks versions={invoiceVersions(b.reservation.negotiation?.[b.stay.id])} city={b.stay.city} className="text-xs" />
+                    ) : (
+                      <EvidenceLinks files={e.files} label={t.fin.viewInvoice} icon={FileText} className="text-xs" />
+                    )}
                   </td>
                   <td className="px-2 py-1.5">
                     <span className="flex flex-col items-start gap-1">

@@ -1,9 +1,9 @@
 // The deposits an agency has to pay hotels ahead of the stay: one line per booked stay whose hotel asks for one,
 // with the %, the amount, the date to pay by, the hotel's invoice and what was already transferred.
 import { cityCurrency, type Currency } from './currency'
-import { confirmDeadline, expectedInvoice, internalCheck, recordFiles } from './hotel-approval'
+import { confirmDeadline, expectedInvoice, internalCheck, invoiceVersions, recordFiles } from './hotel-approval'
 import type { LedgerEntry } from './ledger'
-import type { AttachedFile, Hotel, Reservation, Stay } from './types'
+import type { AttachedFile, CheckRecord, Hotel, Reservation, Stay } from './types'
 
 export interface DepositLine {
   reservation: Reservation
@@ -30,6 +30,8 @@ export interface DepositLine {
   deadlineKind?: 'deposit' | 'payment' | 'confirm'
   /** The hotel's invoice (step 5), else nothing. */
   invoice: AttachedFile[]
+  /** Every invoice the hotel sent for the stay, oldest first (invoice 1, 2, 3…). */
+  invoiceVersions: CheckRecord[]
   /** The hotel's email with the terms (the quote). */
   quoteMail: AttachedFile[]
   /**
@@ -98,6 +100,7 @@ export function depositLines(
         deadline: p.due,
         deadlineKind: p.due ? kind : undefined,
         invoice: n?.steps.includes('invoiceReceived') ? recordFiles(n.checks?.invoiceReceived) : [],
+        invoiceVersions: invoiceVersions(n),
         quoteMail: recordFiles(n?.quote),
         paid,
         lastPaidOn: paid > 0 ? lastPaidOn : undefined,

@@ -1,7 +1,7 @@
 'use client'
 
 import { LinkedText, ProductUrlText } from '@/components/product-url'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { BadgeCheck, Check, FileCheck2, Receipt, ChevronDown, ChevronsDownUp, ChevronsUpDown, Lock, LockOpen, Mail, Phone } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
@@ -68,7 +68,10 @@ import { assignHotelPatch, MIN_PLAUSIBLE_RATE, runNightsToFollow } from '@/lib/i
 import { banFor, banLabel } from '@/lib/hotel-bans'
 import { EvidenceLinks } from '@/components/evidence-links'
 import { DraftTextarea } from '@/components/draft-field'
-import { approvalState, confirmDeadline, daysToConfirm, internalCheck, recordFiles } from '@/lib/hotel-approval'
+import { approvalState, confirmDeadline, daysToConfirm, internalCheck, invoiceVersions, recordFiles } from '@/lib/hotel-approval'
+import { InvoiceVersionLinks } from '@/components/invoice-versions'
+import { uploadAttachment, validateAttachment } from '@/lib/attachments'
+import { splitFiles, MAX_CAPTURES } from '@/components/evidence-links'
 import { InternalCheck } from './internal-check'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
@@ -560,6 +563,8 @@ function StayCard({
   const [quoting, setQuoting] = useState(false)
   // Step 5: the invoice just attached (or the one there), waiting for its total to be checked.
   const [invoicing, setInvoicing] = useState<CheckRecord | null>(null)
+  // A new invoice from the hotel (a final proforma after the deposit one): the current one becomes an earlier one.
+  const [invoicingNew, setInvoicingNew] = useState(false)
   const [blocking, setBlocking] = useState<Partial<StayNegotiation> | null>(null)
   const hotelRates = hotel?.rates ?? {}
   const isDefault = (type: RoomType) => hotelRates[type] != null && rateFor(type) === hotelRates[type]
@@ -929,7 +934,17 @@ function StayCard({
           </fieldset>
 
           {hotel && negotiation.steps.includes('invoiceReceived') && negotiation.checks?.invoiceReceived && (
-            <InvoiceCheckLine record={negotiation.checks.invoiceReceived} currency={cur} onEdit={() => setInvoicing(negotiation.checks!.invoiceReceived!)} />
+            <InvoiceCheckLine
+              record={negotiation.checks.invoiceReceived}
+              versions={invoiceVersions(negotiation)}
+              city={stay.city}
+              currency={cur}
+              onEdit={() => setInvoicing(negotiation.checks!.invoiceReceived!)}
+              onNew={(record) => {
+                setInvoicingNew(true)
+                setInvoicing(record)
+              }}
+            />
           )}
           {invoicing && hotel && (
             <InvoiceCheckDialog
@@ -938,16 +953,22 @@ function StayCard({
               hotel={hotel}
               initial={invoicing.invoice}
               files={recordFiles(invoicing)}
-              onClose={() => setInvoicing(null)}
+              onClose={() => {
+                setInvoicing(null)
+                setInvoicingNew(false)
+              }}
               onSave={(invoice) => {
+                const previous = negotiation.steps.includes('invoiceReceived') ? negotiation.checks?.invoiceReceived : undefined
                 onPatch(
                   {
                     steps: toggle<NegotiationStep>(negotiation.steps, 'invoiceReceived', true),
                     checks: withRecord(negotiation.checks, 'invoiceReceived', { ...invoicing, invoice }),
+                    ...(invoicingNew && previous ? { invoiceHistory: [...(negotiation.invoiceHistory ?? []), previous] } : {}),
                   },
                   true,
                 )
                 setInvoicing(null)
+                setInvoicingNew(false)
                 toast.success(t.ic.saved)
               }}
             />
@@ -1033,28 +1054,84 @@ function StayCard({
 }
 
 /** Under step 5: the invoice's total against the system's, or a warning that it was never checked. */
-function InvoiceCheckLine({ record, currency, onEdit }: { record: CheckRecord; currency: Currency; onEdit: () => void }) {
-  const { t, lang } = useApp()
+function InvoiceCheckLine({
+  record,
+  versions,
+  city,
+  currency,
+  onEdit,
+  onNew,
+}: {
+  record: CheckRecord
+  versions: CheckRecord[]
+  city: string
+  currency: Currency
+  onEdit: () => void
+  /** The hotel sent another invoice: uploaded, it is checked like the first. */
+  onNew: (record: CheckRecord) => void
+}) {
+  const { t, lang, profile } = useApp()
   const money = useMoneyText()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
   const check = record.invoice
+  async function upload(files: File[]) {
+    if (!files.length) return
+    const bad = files.map((f) => validateAttachment(f, 'evidence')).find(Boolean)
+    if (bad) return void toast.error(bad === 'type' ? t.evidenceFileError : t.errFileSize)
+    setUploading(true)
+    try {
+      const saved = await Promise.all(files.slice(0, MAX_CAPTURES).map((f) => uploadAttachment(f, 'evidence')))
+      const by = staffRef(profile)
+      onNew({ at: new Date().toISOString(), byId: by.id, byName: by.name, ...splitFiles(saved) })
+    } catch {
+      toast.error(t.uploadFailed)
+    } finally {
+      setUploading(false)
+    }
+  }
   return (
-    <div
-      className={cn(
-        'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 text-[11px]',
-        !check || check.mismatch ? 'border-destructive/50 bg-destructive/10' : 'border-success/40 bg-success/10',
-      )}
-    >
-      {check ? (
-        <span className="font-mono font-medium">
-          {t.ic.shown(money(check.total, currency, lang), check.expected != null ? money(check.expected, currency, lang) : '—')}
-        </span>
-      ) : (
-        <span className="font-medium text-destructive">{t.ic.title}</span>
-      )}
-      {check?.mismatch && <span className="font-medium text-destructive">{t.ic.accepted(check.mismatch.byName, check.mismatch.reason)}</span>}
-      <Button type="button" variant="outline" size="xs" onClick={onEdit}>
-        {t.ic.edit}
-      </Button>
+    <div className="flex flex-col gap-1.5">
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 text-[11px]',
+          !check || check.mismatch ? 'border-destructive/50 bg-destructive/10' : 'border-success/40 bg-success/10',
+        )}
+      >
+        {check ? (
+          <span className="font-mono font-medium">
+            {t.ic.shown(money(check.total, currency, lang), check.expected != null ? money(check.expected, currency, lang) : '—')}
+          </span>
+        ) : (
+          <span className="font-medium text-destructive">{t.ic.title}</span>
+        )}
+        {check?.mismatch && <span className="font-medium text-destructive">{t.ic.accepted(check.mismatch.byName, check.mismatch.reason)}</span>}
+        <Button type="button" variant="outline" size="xs" onClick={onEdit}>
+          {t.ic.edit}
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <InvoiceVersionLinks versions={versions} city={city} />
+        <Button type="button" variant="outline" size="xs" disabled={uploading} onClick={() => fileRef.current?.click()}>
+          <Receipt aria-hidden="true" />
+          {uploading ? t.uploading : t.invoiceAddNew}
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+          multiple
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            const picked = [...(e.target.files ?? [])]
+            e.target.value = ''
+            void upload(picked)
+          }}
+        />
+      </div>
+      <p className="text-[10px] text-muted-foreground">{t.invoiceAddedHint}</p>
     </div>
   )
 }

@@ -158,6 +158,11 @@ export interface StayNegotiation {
   /** The agency's copy of a Moroccan stay (public.agency_view): only the steps, no costs. */
   hidden?: boolean
   checks?: Partial<Record<NegotiationStep, CheckRecord>>
+  /**
+   * Step 5's earlier invoices from this hotel, oldest first (the deposit proforma, then each final proforma that
+   * replaced it); the current one is checks.invoiceReceived. Shown as invoice 1, 2, 3… to operations and finance.
+   */
+  invoiceHistory?: CheckRecord[]
   clientProof?: ClientProof
   /** Request key (a request tag, 'note' or 'general') → the hotel's answer. */
   requestReplies?: Record<string, RequestReply>

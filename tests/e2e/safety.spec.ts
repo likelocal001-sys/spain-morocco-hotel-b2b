@@ -2118,6 +2118,26 @@ test.describe('hotel invoice', () => {
       .poll(async () => (await mock('/__state')).hotel_ledger.filter((e: { kind: string; reservation_id: string }) => e.kind === 'charge' && e.reservation_id === 'E2E-2'))
       .toMatchObject([{ stay_id: 'E2E-2-s1', amount: 2200, status: 'pending' }])
 
+    // The hotel sends a changed (final) proforma, as a Word file: uploaded as invoice 2, checked like the first.
+    await expect(dialog.getByRole('group', { name: '인보이스' }).getByRole('button')).toHaveCount(1)
+    const newInvoice = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: '바뀐 인보이스 올리기' }).click()
+    await (await newInvoice).setFiles({ name: 'proforma final.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('docx') })
+    const check2 = page.getByRole('dialog', { name: '인보이스 총액 확인' })
+    await check2.getByLabel('인보이스 총액 (세금 포함)').fill('2200')
+    await check2.getByRole('button', { name: '저장', exact: true }).click()
+    await expect(check2).toBeHidden()
+    const versions = dialog.getByRole('group', { name: '인보이스' })
+    await expect(versions.getByRole('button')).toHaveCount(2)
+    await expect(versions.getByRole('button', { name: /인보이스 2 .*최신/ })).toBeVisible()
+    await expect
+      .poll(async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'])
+      .toMatchObject({ checks: { invoiceReceived: { evidence: { name: 'proforma final.docx' } } }, invoiceHistory: [{ evidence: { path: expect.stringMatching(/^evidence\//) } }] })
+    // Finance's waiting amount follows the newest invoice (one charge, its file).
+    await expect
+      .poll(async () => (await mock('/__state')).hotel_ledger.filter((e: { kind: string; reservation_id: string }) => e.kind === 'charge' && e.reservation_id === 'E2E-2'))
+      .toMatchObject([{ amount: 2200, status: 'pending', files: [{ name: 'proforma final.docx' }] }])
+
     // The agency opens it.
     const before = await mock('/__state')
     await mock('/__set', { profiles: before.profiles.map((p: { email: string }) => (p.email === 'agency@test.local' ? { ...p, finance: true } : p)) })
@@ -2126,23 +2146,29 @@ test.describe('hotel invoice', () => {
     const agency = await agencyContext.newPage()
     await agency.goto('/')
     await agency.getByRole('button', { name: /인보이스 1\/1/ }).click()
-    const download = agency.waitForEvent('download')
-    await agency.getByRole('dialog').getByRole('button', { name: '인보이스 보기' }).click()
-    // The stand-in storage serves one sample file; the download itself is what matters here.
-    expect(await download).toBeTruthy()
+    // Both invoices of the hotel, numbered; the Word one opens in its own tab.
+    const invoices = agency.getByRole('dialog').getByRole('group', { name: '인보이스' })
+    await expect(invoices.getByRole('button')).toHaveCount(2)
+    await invoices.getByRole('button', { name: /인보이스 2 .*최신/ }).click()
+    await expect(agency.getByRole('link', { name: /proforma final\.docx 열기/ })).toBeVisible()
+    await agency.keyboard.press('Escape')
     await agency.keyboard.press('Escape')
     // Finance: the hotel's amount and its invoice in the hotel's settlement.
     await agency.getByRole('button', { name: /재경 · 호텔 정산 열기/ }).click()
     const line = agency.getByRole('dialog').getByRole('region', { name: 'Hotel Prueba' }).getByRole('row').filter({ hasText: 'Claim Group' })
     await expect(line).toContainText('€2,200.00 (확인 필요)')
-    await expect(line.getByRole('button', { name: '인보이스 보기' })).toBeVisible()
+    // Every invoice the hotel sent, numbered: 1 (the first), 2 (the newest).
+    await expect(line.getByRole('group', { name: '인보이스' }).getByRole('button')).toHaveCount(2)
+    await line.getByRole('button', { name: /인보이스 1 / }).click()
+    await expect(agency.getByRole('dialog', { name: /인보이스 1 / })).toBeVisible()
+    await agency.keyboard.press('Escape')
     // How the amount is made: rooms × rate × nights and the total, under the amount.
     await expect(line.getByTestId('room-breakdown')).toContainText('객실 총액 €2,200.00')
     await expect(line.getByTestId('room-breakdown')).toContainText(/\(S × \d+\)/)
     // The amount to confirm above: the same columns, the invoice and the rooms.
     const pendingRow = agency.getByRole('dialog').getByRole('region', { name: /확인할 호텔 최종 금액/ }).getByRole('row').filter({ hasText: 'Claim Group' })
     await expect(pendingRow).toContainText('E2E-2')
-    await expect(pendingRow.getByRole('button', { name: '인보이스 보기' })).toBeVisible()
+    await expect(pendingRow.getByRole('group', { name: '인보이스' }).getByRole('button')).toHaveCount(2)
     await expect(pendingRow.getByTestId('room-breakdown')).toContainText('객실 총액 €2,200.00')
     await agency.getByRole('dialog').screenshot({ path: 'test-results/finance-breakdown.png' })
     await agencyContext.close()

@@ -276,8 +276,14 @@ function ledgerInvoiceCharges(row) {
     const chk = neg?.checks?.invoiceReceived
     const total = chk?.invoice?.total
     if (!stay.hotelId || isMorocco(stay.city) || !neg?.steps?.includes('invoiceReceived') || typeof total !== 'number' || total <= 0) continue
-    if (state.hotel_ledger.some((e) => e.reservation_id === row.id && e.stay_id === stay.id && e.kind === 'charge' && e.status !== 'void')) continue
     const files = [chk.evidence, ...(chk.extra ?? [])].filter((f) => f?.path && f?.name)
+    const old = state.hotel_ledger.filter((e) => e.reservation_id === row.id && e.stay_id === stay.id && e.kind === 'charge' && e.status !== 'void').at(-1)
+    if (old) {
+      // A newer invoice takes the place of the one finance has not confirmed yet.
+      if (old.status === 'pending' && old.created_by == null && (old.amount !== Math.round(total * 100) / 100 || JSON.stringify(old.files) !== JSON.stringify(files)))
+        Object.assign(old, { amount: Math.round(total * 100) / 100, files, created_by_name: chk.byName ?? null })
+      continue
+    }
     const st = ledgerStay(row.id, stay.id)
     if (!files.length || !st) continue
     ledgerInsert({ ...st.base, kind: 'charge', amount: Math.round(total * 100) / 100, status: 'pending', files, note: null, created_by_name: chk.byName ?? null }, { id: null, full_name: null })

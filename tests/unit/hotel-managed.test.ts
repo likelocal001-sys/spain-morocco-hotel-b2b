@@ -1,7 +1,7 @@
 // Hotels a wholesaler (HOTUSA, LUSANOVA) handles get no direct email. Run: pnpm test:unit
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { directMailBlocked, hotelMailRecipients, hotelManager, managedFromMark, managedMailMark } from '@/lib/hotel-managed'
+import { directMailBlocked, hotelMailRecipients, hotelManager, managedFromMark, managedMailMark, managerOfEmail, managerOfEmails } from '@/lib/hotel-managed'
 import { noticeGroups } from '@/lib/hotel-notice'
 import type { Hotel } from '@/lib/types'
 
@@ -41,4 +41,22 @@ test('managed: the Like Local notice skips wholesaler hotels', () => {
     noticeGroups([base, other]).map((g) => g.key),
     ['h1'],
   )
+})
+
+test('wholesaler domains are recognised', () => {
+  assert.equal(managerOfEmail('grupos@hotusagroups.com'), 'HOTUSA')
+  assert.equal(managerOfEmail('x@grupohotusa.com'), 'HOTUSA')
+  assert.equal(managerOfEmail('reservas@eurostarshotels.com'), 'HOTUSA')
+  assert.equal(managerOfEmail('info@exetartessos.com'), 'HOTUSA')
+  assert.equal(managerOfEmail('a@hotelexecampus.com'), 'HOTUSA')
+  assert.equal(managerOfEmail('grupos@lusanova.pt'), 'LUSANOVA')
+  assert.equal(managerOfEmail('info@hotelmadrid.com'), undefined)
+  assert.equal(managerOfEmail(''), undefined)
+  assert.equal(managerOfEmails(['a@hotel.es', 'b@lusanova.pt']), 'LUSANOVA')
+})
+
+test('a hotel is blocked by its setting or by a contact address', () => {
+  assert.equal(hotelManager({ managedBy: 'HOTUSA' }), 'HOTUSA')
+  assert.equal(hotelManager({ contacts: [{ email: 'g@eurostarsaliados.com' }] } as never), 'HOTUSA')
+  assert.equal(directMailBlocked({ contacts: [{ email: 'info@hotelmadrid.com' }] } as never), false)
 })

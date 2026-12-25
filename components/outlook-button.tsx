@@ -5,7 +5,7 @@ import { MailX } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { hotelManager } from '@/lib/hotel-managed'
+import { hotelManager, managerOfEmails } from '@/lib/hotel-managed'
 import { useApp } from '@/lib/store'
 import type { Hotel } from '@/lib/types'
 import {
@@ -48,11 +48,12 @@ export function OutlookButton({
 }: {
   draft: OutlookDraft
   /** The hotel the email goes to: hotels a wholesaler handles (HOTUSA, LUSANOVA) may not be written to. */
-  hotel?: Pick<Hotel, 'managedBy'> | null
+  hotel?: (Pick<Hotel, 'managedBy'> & { contacts?: Hotel['contacts'] }) | null
   children: ReactNode
 } & Omit<ComponentProps<typeof Button>, 'onClick' | 'children'>) {
   const { t, profile } = useApp()
-  const manager = hotelManager(hotel)
+  // Blocked by the hotel's setting, or by any recipient on a wholesaler's domain (whatever the hotel says).
+  const manager = hotelManager(hotel) ?? managerOfEmails(draft.to)
   if (manager)
     return (
       <span title={t.managedMailBlockedHint(manager)} className="inline-flex" data-testid="mail-blocked">

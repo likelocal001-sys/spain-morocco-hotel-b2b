@@ -677,8 +677,8 @@ test('hotel notice: Spain and Portugal only, one email per address, sent once ev
   ])
   assert.deepEqual(
     groups.map((g) => [g.hotels.map((x: { id: string }) => x.id), g.emails, g.shared, g.sent]),
+    // G has a LUSANOVA contact: a wholesaler handles it, so it gets no email at all.
     [
-      [['G'], ['g@g.pt'], 0, false],
       [['A'], ['central@chain.pt'], 1, false],
       [['C'], ['c@c.es'], 0, true],
       [['B'], ['central@chain.pt', 'b@b.pt'], 1, false],

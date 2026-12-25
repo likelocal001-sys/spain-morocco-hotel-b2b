@@ -149,7 +149,7 @@ function HotelNoticeDialog({ groups, onClose }: { groups: NoticeGroup[]; onClose
               <div className="flex flex-wrap items-center gap-2">
                 {/* Opening the email marks the hotel as sent: untick it if the email was not sent after all. */}
                 <span onClickCapture={() => !g.sent && mark(g, true)}>
-                  <OutlookButton size="sm" variant={g.sent ? 'outline' : 'default'} draft={{ to: g.emails, subject: NOTICE_SUBJECT, body }}>
+                  <OutlookButton hotel={g.hotels[0]} size="sm" variant={g.sent ? 'outline' : 'default'} draft={{ to: g.emails, subject: NOTICE_SUBJECT, body }}>
                     {t.openMail}
                   </OutlookButton>
                 </span>

@@ -920,6 +920,11 @@ const ko = {
   memoPlaceholder: '호텔 답변, 조건, 다음 액션 등',
   noContacts: '등록된 담당자 없음',
   negotiationHotel: '협상 호텔',
+  otherCity: {
+    label: '배정 도시 (일정과 다른 도시에서 자면 바꾸세요)',
+    own: (city: string) => `${city} (일정 도시)`,
+    note: (stay: string, city: string) => `일정은 ${stay} 그대로 두고 ${city} 호텔을 배정합니다.`,
+  },
   favoriteHotels: (n: number) => `⭐ 즐겨쓰는 호텔 ${n}`,
   otherHotels: (n: number) => `그 외 호텔 ${n}`,
   close: '닫기',
@@ -3124,6 +3129,11 @@ const es: Dict = {
   memoPlaceholder: 'Respuesta del hotel, condiciones, próximos pasos…',
   noContacts: 'Sin contactos registrados',
   negotiationHotel: 'Hotel en negociación',
+  otherCity: {
+    label: 'Ciudad del hotel (cámbiela si el grupo duerme en otra ciudad)',
+    own: (city: string) => `${city} (ciudad del itinerario)`,
+    note: (stay: string, city: string) => `El itinerario sigue en ${stay}; se asigna un hotel de ${city}.`,
+  },
   favoriteHotels: (n: number) => `⭐ Hoteles habituales ${n}`,
   otherHotels: (n: number) => `Otros hoteles ${n}`,
   close: 'Cerrar',

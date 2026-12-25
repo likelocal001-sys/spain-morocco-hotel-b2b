@@ -74,6 +74,7 @@ import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { splitFiles, MAX_CAPTURES } from '@/components/evidence-links'
 import { InternalCheck } from './internal-check'
 import { HotelCancelMail } from './hotel-cancel-mail'
+import { listedCity, OtherCityPicker } from './other-city-hotels'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
 import { InvoiceCheckDialog } from './invoice-check-dialog'
@@ -525,12 +526,15 @@ function StayCard({
   const hotel = hotelById(stay.hotelId)
   const favorites = useFavoriteHotels()
   // The city's most used hotels (⭐) come first, then the others, each alphabetical.
-  const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
+  // Hotels of the stay's city, or of another city the group sleeps in (the itinerary city stays as it is).
+  const [chosenCity, setChosenCity] = useState<string | null>(null)
+  const hotelCity = listedCity(stay.city, chosenCity, hotel)
+  const cityHotels = hotels.filter((h) => h.city === hotelCity).sort(byHotelName)
   const favoriteHotels = cityHotels.filter((h) => favorites.has(h.id))
   const otherHotels = cityHotels.filter((h) => !favorites.has(h.id))
   const hotelItems = [
     { value: 'none', label: t.hotelNone },
-    ...[...favoriteHotels, ...otherHotels].map((h) => ({
+    ...[...favoriteHotels, ...otherHotels, ...(hotel && hotel.city !== hotelCity ? [hotel] : [])].map((h) => ({
       value: h.id,
       label: `${banFor(h, reservation.groupName) ? '⛔ ' : ''}${favorites.has(h.id) ? '⭐ ' : ''}${h.nameEs} · ${h.stars}★${h.parador ? ' · Parador' : ''}${priceGaps(h).length ? ` · ${t.priceGapsOption}` : hotelInfoGaps(h).length ? ` · ${t.hotelIncompleteOption}` : ''}${(() => {
         const ban = banFor(h, reservation.groupName)
@@ -674,6 +678,7 @@ function StayCard({
             <Label htmlFor={`${fieldId}-hotel`} className="text-xs">
               {t.negotiationHotel}
             </Label>
+            <OtherCityPicker id={`${fieldId}-hotel-city`} stayCity={stay.city} value={hotelCity} onChange={setChosenCity} />
             <Select
               items={hotelItems}
               value={stay.hotelId ?? 'none'}

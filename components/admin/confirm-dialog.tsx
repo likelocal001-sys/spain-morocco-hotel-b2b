@@ -410,7 +410,8 @@ function StayPaymentRow({
   const fx = useFx()
   const { stay } = draft
   const hotelItems = hotels
-    .filter((h) => h.city === stay.city)
+    // The hotel already chosen stays in the list even when it is in another city (the group sleeps elsewhere).
+    .filter((h) => h.city === stay.city || h.id === stay.hotelId)
     .sort((a, b) => Number(b.stars === stay.stars) - Number(a.stars === stay.stars))
     .map((h) => {
       const ban = banFor(h, reservation.groupName)

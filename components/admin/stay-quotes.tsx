@@ -2,6 +2,7 @@
 
 // Hotels' quotes for one stay (lib/stay-quotes.ts), typed by staff from the hotels' emails, like the staff's
 // comparison spreadsheet: cheapest first, and one is chosen. Operations only: the agency never sees this list.
+import { listedCity, OtherCityPicker } from './other-city-hotels'
 import { useState } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
@@ -246,8 +247,11 @@ function QuoteDialog({
 }) {
   const { t, lang, hotels, saveHotel, profile } = useApp()
   const cur = cityCurrency(stay.city)
-  const cityHotels = hotels.filter((h) => h.city === stay.city).sort(byHotelName)
   const [hotelId, setHotelId] = useState(quote?.hotelId ?? '')
+  // A group can sleep in another city than the itinerary's: its hotels can be quoted too.
+  const [chosenCity, setChosenCity] = useState<string | null>(null)
+  const hotelCity = listedCity(stay.city, chosenCity, hotels.find((h) => h.id === quote?.hotelId))
+  const cityHotels = hotels.filter((h) => h.city === hotelCity).sort(byHotelName)
   const text = (v?: number) => (v == null ? '' : String(v))
   const [rates, setRates] = useState<Record<RoomType, string>>(() => ({
     single: text(quote?.rates.single),
@@ -354,6 +358,17 @@ function QuoteDialog({
           <Label htmlFor="cq-hotel" className="text-xs">
             {t.cq.hotel}
           </Label>
+          {!quote && (
+            <OtherCityPicker
+              id="cq-hotel-city"
+              stayCity={stay.city}
+              value={hotelCity}
+              onChange={(c) => {
+                setChosenCity(c)
+                setHotelId('')
+              }}
+            />
+          )}
           <Select items={hotelItems} value={hotelId || null} onValueChange={(v) => v && setHotelId(v as string)} disabled={Boolean(quote)}>
             <SelectTrigger id="cq-hotel" className="w-full" aria-invalid={(tried && (!hotelId || duplicate)) || undefined}>
               <SelectValue placeholder={t.cq.hotelPick} />

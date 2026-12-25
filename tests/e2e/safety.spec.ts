@@ -2600,7 +2600,7 @@ test.describe('releasing a block the agency was asked to confirm', () => {
     const confirm = release.getByRole('button', { name: '사유 남기고 해제' })
     await expect(confirm).toBeDisabled()
     // Cancelled: nothing changes.
-    await release.getByRole('button', { name: '취소' }).click()
+    await release.getByRole('button', { name: '취소', exact: true }).click()
     const steps = async () => (await mock('/__state')).reservations.find((r: { id: string }) => r.id === 'E2E-2').data.negotiation['E2E-2-s1'].steps
     expect(await steps()).toContain('optionHeld')
     await dialog.getByRole('checkbox', { name: /호텔 조건 메일 → 고객사 확정 요청/ }).click()

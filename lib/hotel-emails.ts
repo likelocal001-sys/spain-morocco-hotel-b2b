@@ -365,3 +365,59 @@ export function buildInvoiceRequestEmail(r: Reservation, group: HotelGroup, bill
   ].join('\n')
   return { subject, body }
 }
+
+/**
+ * Email cancelling the group's rooms at a hotel the team is moving away from (the hotel was already confirmed or
+ * blocked). The reason is written by the staff member, in the hotel's language: French for Moroccan hotels,
+ * Spanish otherwise.
+ */
+export function buildHotelCancelEmail(r: Reservation, group: HotelGroup, reason: string, lang: 'es' | 'fr') {
+  const { stays } = group
+  const first = stays[0]
+  const why = reason.trim()
+  const rooms = totalRooms(r.rooms)
+  if (lang === 'fr') {
+    const dates = (s: Stay) => {
+      const n = nightsBetween(s.checkIn, s.checkOut)
+      const d = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+      return `arrivée ${d(s.checkIn)} – départ ${d(s.checkOut)} (${n} nuit${n === 1 ? '' : 's'})`
+    }
+    const subject = `${[cityName(first.city, 'es'), monthAbbr(first.checkIn).toUpperCase(), group.hotel?.nameEs, r.groupName].filter(Boolean).join(' / ')} / ANNULATION`
+    const body = [
+      'Bonjour,',
+      '',
+      `De la part de ${HOTEL_CLIENT}, nous vous informons que nous annulons la réservation du groupe suivant. Merci de libérer les chambres :`,
+      '',
+      `Groupe : ${r.groupName}`,
+      ...stays.map((s) => `Dates : ${dates(s)}`),
+      `Chambres : ${rooms}`,
+      '',
+      `Motif : ${why}`,
+      '',
+      "Nous vous remercions de bien vouloir nous confirmer l'annulation et de nous indiquer si des frais s'appliquent.",
+      '',
+      'Cordialement,',
+      '',
+      '',
+      '',
+    ].join('\n')
+    return { subject, body }
+  }
+  const subject = `${hotelEmailSubject(first.city, first.checkIn, group.hotel?.nameEs, [r.groupName])} / CANCELACION`
+  const body = [
+    'Estimados:',
+    '',
+    `De parte de ${HOTEL_CLIENT}, les informamos de que cancelamos la reserva del siguiente grupo. Les rogamos que liberen las habitaciones:`,
+    '',
+    `Grupo: ${r.groupName}`,
+    ...stays.map((s) => `Fechas: ${stayDates(s)}`),
+    `Habitaciones: ${rooms}`,
+    '',
+    `Motivo: ${why}`,
+    '',
+    'Les agradeceríamos que nos confirmaran la cancelación y nos indicaran si se aplica algún gasto.',
+    '',
+    ...signatureLines(),
+  ].join('\n')
+  return { subject, body }
+}

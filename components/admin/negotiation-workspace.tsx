@@ -73,6 +73,7 @@ import { InvoiceVersionLinks } from '@/components/invoice-versions'
 import { uploadAttachment, validateAttachment } from '@/lib/attachments'
 import { splitFiles, MAX_CAPTURES } from '@/components/evidence-links'
 import { InternalCheck } from './internal-check'
+import { HotelCancelMail } from './hotel-cancel-mail'
 import { StayQuoteDialog } from './stay-quote-dialog'
 import { InvoiceRequestButton } from './invoice-request-button'
 import { InvoiceCheckDialog } from './invoice-check-dialog'
@@ -210,6 +211,15 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
     if (askedAgency(stayId)) return void setSwitching({ stayId, hotelId: quote.hotelId, quote })
     applyHotel(r, stayId, quote.hotelId, quote)
   }
+
+  // The hotel being left, and its nights that move with the change: the cancellation email is about these.
+  const switchFrom = switching ? getStays(r).find((s) => s.id === switching.stayId) : undefined
+  const switchInternal = switchFrom ? internalCheck(switchFrom) : false
+  const switchStays = (() => {
+    if (!switching || !switchFrom) return []
+    const ids = switching.hotelId ? [switching.stayId, ...runNightsToFollow(r, switching.stayId, switchFrom.hotelId)] : [switching.stayId]
+    return getStays(r).filter((s) => ids.includes(s.id) && s.hotelId === switchFrom.hotelId)
+  })()
 
   async function confirmSwitch() {
     if (!r || !switching) return
@@ -448,10 +458,10 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               </DialogDescription>
             </DialogHeader>
             <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive text-pretty">
-              {t.switchWarn}
+              {switchInternal ? t.internalSwitchWarn : t.switchWarn}
             </p>
             <Label htmlFor="switch-reason" className="text-xs">
-              {t.releaseReason}
+              {switchInternal ? t.internalReleaseReason : t.releaseReason}
             </Label>
             <Textarea
               id="switch-reason"
@@ -460,6 +470,7 @@ export function NegotiationWorkspace({ reservationId, onClose, onConfirm, onEmai
               onChange={(e) => setSwitchReason(e.target.value)}
               className="min-h-20 text-sm"
             />
+            <HotelCancelMail reservation={r} hotel={hotelById(switchFrom?.hotelId)} stays={switchStays} />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setSwitching(null)} disabled={switchBusy}>
                 {t.cancel}
@@ -993,7 +1004,7 @@ function StayCard({
                     <LockOpen className="size-5" aria-hidden="true" />
                     {t.releaseTitle}
                   </DialogTitle>
-                  <DialogDescription>{t.releaseDesc(hotel.nameEs)}</DialogDescription>
+                  <DialogDescription>{internalCheck(stay) ? t.internalReleaseDesc(hotel.nameEs) : t.releaseDesc(hotel.nameEs)}</DialogDescription>
                 </DialogHeader>
                 {negotiation.confirmBy && (
                   <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-semibold text-destructive">
@@ -1001,7 +1012,7 @@ function StayCard({
                   </p>
                 )}
                 <Label htmlFor={`${fieldId}-release`} className="text-xs">
-                  {t.releaseReason}
+                  {internalCheck(stay) ? t.internalReleaseReason : t.releaseReason}
                 </Label>
                 <Textarea
                   id={`${fieldId}-release`}
@@ -1010,6 +1021,7 @@ function StayCard({
                   onChange={(e) => setReleaseReason(e.target.value)}
                   className="min-h-20 text-sm"
                 />
+                <HotelCancelMail reservation={reservation} hotel={hotel} stays={[stay]} />
                 <div className="flex justify-end gap-2">
                   <Button variant="outline" onClick={() => setReleasing(false)}>
                     {t.cancel}
@@ -1022,7 +1034,7 @@ function StayCard({
                       const ok = await releaseBlock(reservation.id, stay.id, releaseReason.trim())
                       setReleaseBusy(false)
                       if (!ok) return
-                      toast.success(t.releaseDone, { duration: 8000 })
+                      toast.success(internalCheck(stay) ? t.internalReleaseDone : t.releaseDone, { duration: 8000 })
                       setReleasing(false)
                       setReleaseReason('')
                     }}

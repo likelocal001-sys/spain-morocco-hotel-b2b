@@ -320,6 +320,21 @@ const ko = {
   agencyContactAll: '전체',
   agencyContactSaved: '고객사 담당을 바꿨습니다',
   agencyContactNotMember: '이 회사의 회원만 담당으로 지정할 수 있습니다',
+  internalSwitchWarn:
+    '모로코 호텔입니다. 바꾸면 기존 블록이 해제되고 사유는 내부 기록으로만 남습니다 (고객사에는 보이지 않고 매니저에게 알림). 새 호텔은 4단계를 다시 체크한 뒤 매니저가 다시 확인합니다.',
+  internalReleaseReason: '해제 사유 (필수 · 내부 기록, 고객사에는 보이지 않습니다)',
+  internalReleaseDesc: (hotel: string) => `${hotel}: 모로코 호텔의 블록을 해제합니다. 고객사에는 알리지 않고 매니저가 다시 확인합니다.`,
+  internalReleaseDone: '블록을 해제했습니다. 사유는 내부 기록에 남고 매니저에게 알림이 갔습니다.',
+  cancelMail: {
+    title: '기존 호텔에 보낼 취소 메일',
+    reason: (lang: 'es' | 'fr') => `호텔에 보낼 취소 사유 (필수 · ${lang === 'fr' ? '프랑스어' : '스페인어'}로 적으세요)`,
+    placeholder: (lang: 'es' | 'fr'): string =>
+      lang === 'fr' ? '예: Le client a changé le programme du circuit.' : 'Ej.: el cliente ha cambiado el programa del circuito.',
+    hint: '메일 본문에 이 사유가 그대로 들어갑니다. Outlook에서 확인한 뒤 보내세요.',
+    open: '취소 메일 Outlook으로 열기',
+    noAddress: '이 호텔에 등록된 메일 주소가 없습니다.',
+    reasonNeeded: '취소 사유를 3자 이상 적어야 메일을 열 수 있습니다.',
+  },
   releaseTitle: '블록(4단계)을 해제합니다',
   switchTitle: '블록 확보된 호텔을 바꿉니다',
   switchWarn: '고객사에 이 호텔 확인을 이미 요청했습니다. 바꾸면 기존 블록이 해제되고, 사유가 대화창과 알림으로 고객사에 전달됩니다. 새 호텔은 4단계를 새 호텔 메일 캡처로 다시 체크해야 고객사에 다시 확인 요청이 갑니다. 기존 호텔에는 블록 해제를 따로 알려 주세요.',
@@ -2508,6 +2523,21 @@ const es: Dict = {
   agencyContactSaved: 'Contacto de la agencia cambiado',
   agencyContactNotMember: 'Solo un miembro de esta agencia puede ser el contacto',
   releaseTitle: 'Liberar el bloqueo (paso 4)',
+  internalSwitchWarn:
+    'Hotel de Marruecos. Al cambiarlo se libera el bloqueo y el motivo queda solo en el registro interno (la agencia no lo ve; se avisa al responsable). Con el hotel nuevo se vuelve a marcar el paso 4 y el responsable lo confirma de nuevo.',
+  internalReleaseReason: 'Motivo (obligatorio · registro interno, la agencia no lo ve)',
+  internalReleaseDesc: (hotel: string) => `${hotel}: se libera el bloqueo de un hotel de Marruecos. No se avisa a la agencia; el responsable lo confirma de nuevo.`,
+  internalReleaseDone: 'Bloqueo liberado. El motivo queda en el registro interno y se avisó al responsable.',
+  cancelMail: {
+    title: 'Correo de cancelación al hotel anterior',
+    reason: (lang: 'es' | 'fr') => `Motivo para el hotel (obligatorio · escríbalo en ${lang === 'fr' ? 'francés' : 'español'})`,
+    placeholder: (lang: 'es' | 'fr') =>
+      lang === 'fr' ? 'Ex. : Le client a changé le programme du circuit.' : 'Ej.: el cliente ha cambiado el programa del circuito.',
+    hint: 'El motivo va tal cual en el correo. Revíselo en Outlook antes de enviarlo.',
+    open: 'Abrir correo de cancelación en Outlook',
+    noAddress: 'Este hotel no tiene correo registrado.',
+    reasonNeeded: 'Escriba un motivo de al menos 3 caracteres para abrir el correo.',
+  },
   switchTitle: 'Cambiar el hotel con bloqueo asegurado',
   switchWarn: 'Ya se pidió a la agencia que confirmara este hotel. Al cambiarlo se libera el bloqueo y el motivo llega a la agencia por el chat y un aviso. Con el hotel nuevo hay que volver a marcar el paso 4 con la captura de su correo para pedir de nuevo la confirmación. Avise aparte al hotel anterior de que se libera el bloqueo.',
   switchReasonPlaceholder: 'Ej.: cambiamos a un hotel con mejores condiciones / el hotel se eligió por error',
